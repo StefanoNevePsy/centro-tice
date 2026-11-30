@@ -2916,6 +2916,9 @@ function closeModeDropdown() {
 
 window.selectModeFromDropdown = (modeKey) => {
     modeKey = normalizzaModo(modeKey); // «chi_lo_fa» / «cosa_fa» (vecchi) -> «chi_cosa»
+    // i parametri di un avvio dal programma (topologia, memoria di lavoro…) valgono solo per quell'avvio
+    state.opzioniGioco = null;
+    if (state._topoCompState) state._topoCompState.daLancio = false;
     const select = document.getElementById('mode-select');
     if (select) { select.value = modeKey; }
     closeModeDropdown();
@@ -3289,6 +3292,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Ascolto del tasto indietro sul browser e su Android gestito come popstate
     window.addEventListener('popstate', (e) => {
+        // Un foglio del Centro TICE chiuso dall'app (es. «Somministra con l'app», che apre subito il gioco): la voce
+        // di cronologia era sua, non va letta come un «indietro» dal gioco appena avviato
+        if (window._popDelCentro > 0) { window._popDelCentro--; return; }
         // Se c'è un modal aperto, chiudiamolo
         goBackOrClose();
     });

@@ -3843,10 +3843,17 @@ function renderTopologiaComp(items, stage) {
     }
 
     const prev = state._topoCompState;
-    const prevSubMode = (prev && prev.subMode) || localStorage.getItem('topo_comp_submode') || 'random';
+    // Avvio dal programma: concetti, personaggi e suggerimento scelti per il target (valgono per questo avvio,
+    // non cambiano le preferenze salvate); alla ripartenza («Nuovo giro») restano quelli già in uso.
+    const _ov = state.opzioniGioco && state.opzioniGioco.mode === 'topologia_comp' && !state.opzioniGioco.usata ? state.opzioniGioco.opz || {} : null;
+    if (_ov) state.opzioniGioco.usata = true;
+    const _daLancio = !!_ov || !!(prev && prev.daLancio);
+    const _posOv = _ov && Array.isArray(_ov.concetti) && _ov.concetti.length
+        ? Object.keys(TOPO_POSITIONS).filter(k => _ov.concetti.includes(TOPO_POSITIONS[k].cat)) : null;
+    const prevSubMode = (_ov && _ov.sub) || (prev && prev.subMode) || localStorage.getItem('topo_comp_submode') || 'random';
     const prevPersonaggio = prev ? prev.personaggio : null;
-    const enabledPositions = _topoCompGetEnabledPositions();
-    const hintMode = (prev && prev.hintMode) || localStorage.getItem('topo_comp_hint') || 'cat';
+    const enabledPositions = _posOv && _posOv.length ? _posOv : (!_ov && prev && prev.daLancio && prev.enabledPositions ? prev.enabledPositions : _topoCompGetEnabledPositions());
+    const hintMode = (_ov && _ov.hint) || (prev && prev.hintMode) || localStorage.getItem('topo_comp_hint') || 'cat';
 
     const pool = [...items].sort(() => Math.random() - 0.5);
     state._topoCompState = {
@@ -3856,6 +3863,7 @@ function renderTopologiaComp(items, stage) {
         subMode: prevSubMode,
         personaggio: prevPersonaggio,
         enabledPositions: enabledPositions,
+        daLancio: _daLancio,
         currentPosition: null,
         currentChar: null,
         currentRef: null,
@@ -5680,8 +5688,11 @@ function _memLavShuffle(arr) {
 }
 
 function renderMemoriaLavoro(items, stage) {
-    const savedTheme = state._memLavState?.theme || 'cubetti';
-    const savedSpan = state._memLavState?.span || 3;
+    // Avvio dal programma: materiale e span scelti per il target (solo al primo avvio)
+    const _ov = state.opzioniGioco && state.opzioniGioco.mode === 'memoria_lavoro' && !state.opzioniGioco.usata ? state.opzioniGioco.opz || {} : null;
+    if (_ov) state.opzioniGioco.usata = true;
+    const savedTheme = (_ov && MEM_LAV_THEMES[_ov.tema] && _ov.tema) || state._memLavState?.theme || 'cubetti';
+    const savedSpan = (_ov && _ov.span) || state._memLavState?.span || 3;
 
     state._memLavState = {
         theme: savedTheme,

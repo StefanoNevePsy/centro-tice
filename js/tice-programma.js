@@ -90,6 +90,86 @@
     return modoCanonico((target && target.mode) || att.mode || null);
   }
 
+  // ---------- giochi che non usano un set ----------
+  // Alcuni giochi non si giocano su un set dell'archivio: le immagini vengono dai tag (pool, topologia…) o il gioco
+  // ha già i suoi contenuti (memoria di lavoro). Un target (o un'attività) si collega a loro con `mode` e, se serve,
+  // `opzioniGioco` (i parametri del gioco), senza `setId`. «Cerca-trova» è l'opposto: funziona con qualsiasi set.
+  var CONCETTI_TOPOLOGIA = [
+    ['vert', 'sopra / sotto'], ['lat', 'destra / sinistra'], ['dist', 'vicino / lontano'],
+    ['prof', 'davanti / dietro'], ['cont', 'dentro / fuori'], ['dim', 'grande / piccolo']
+  ];
+  var PARAM_TAG = { id: 'tag', tipo: 'tag', nome: 'Immagini dai tag', aiuto: 'Vuoto: tutti i tag dell\'archivio' };
+  var PARAMETRI_GIOCHI = {
+    topologia_comp: [
+      { id: 'concetti', tipo: 'multi', nome: 'Concetti da lavorare', aiuto: 'Vuoto: tutti', scelte: CONCETTI_TOPOLOGIA },
+      { id: 'sub', tipo: 'scelta', nome: 'Personaggi', scelte: [['random', 'Casuali'], ['template', 'Un personaggio fisso']] },
+      { id: 'hint', tipo: 'scelta', nome: 'Suggerimento per chi somministra', scelte: [['cat', 'La coppia (es. grande / piccolo)'], ['full', 'La risposta esatta'], ['off', 'Nessuno']] },
+      PARAM_TAG
+    ],
+    memoria_lavoro: [
+      { id: 'tema', tipo: 'scelta', nome: 'Materiale', scelte: [['cubetti', 'Cubetti colorati'], ['panino', 'Panino'], ['animali', 'Animali in fila']] },
+      { id: 'span', tipo: 'numero', nome: 'Span (quanti elementi)', min: 2, max: 8 }
+    ]
+  };
+  ['pool_random', 'pool_intraverbal', 'intruso', 'categorizzazione', 'ricorda', 'singolare_plurale', 'stroop_numerico', 'go_nogo', 'stroop_etichetta']
+    .forEach(function (m) { PARAMETRI_GIOCHI[m] = [PARAM_TAG]; });
+  /** Giochi che valgono con qualsiasi set dell'archivio (il programma li offre su tutti i set). */
+  var GIOCHI_OGNI_SET = ['search_find'];
+  function eSenzaSet(mode) { return !!mode && Object.prototype.hasOwnProperty.call(PARAMETRI_GIOCHI, modoCanonico(mode)); }
+  function giochiSenzaSet() { return Object.keys(PARAMETRI_GIOCHI); }
+  function eOgniSet(mode) { return GIOCHI_OGNI_SET.indexOf(modoCanonico(mode)) >= 0; }
+  function parametriGioco(mode) { return eSenzaSet(mode) ? PARAMETRI_GIOCHI[modoCanonico(mode)] : []; }
+  /** Solo i parametri che il gioco conosce, con valori validi; i vuoti non restano. */
+  function normalizzaOpzioni(mode, o) {
+    var out = {};
+    if (!o || typeof o !== 'object') return out;
+    parametriGioco(mode).forEach(function (d) {
+      var v = o[d.id];
+      if (d.tipo === 'multi') {
+        var ok = (Array.isArray(v) ? v : []).map(String).filter(function (x, i, a) { return a.indexOf(x) === i && d.scelte.some(function (c) { return c[0] === x; }); });
+        if (ok.length) out[d.id] = ok;
+      } else if (d.tipo === 'scelta') {
+        if (v != null && d.scelte.some(function (c) { return c[0] === String(v); })) out[d.id] = String(v);
+      } else if (d.tipo === 'numero') {
+        var n = parseInt(v, 10);
+        if (isFinite(n)) out[d.id] = Math.max(d.min, Math.min(d.max, n));
+      } else if (d.tipo === 'tag') {
+        var tg = (Array.isArray(v) ? v : []).map(function (x) { return String(x).trim(); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; }).slice(0, 40);
+        if (tg.length) out[d.id] = tg;
+      }
+    });
+    return out;
+  }
+  /** I parametri del gioco di un target: quelli dell'attività, sovrascritti da quelli del target. */
+  function opzioniGioco(att, target) {
+    var mode = modoTarget(att || {}, target);
+    var o = Object.assign({}, att && att.opzioniGioco, target && target.opzioniGioco);
+    return normalizzaOpzioni(mode, o);
+  }
+  /**
+   * Il gioco senza set di un target: { mode, opz } oppure null. Serve un collegamento esplicito: `mode` sul target,
+   * o `opzioniGioco` sull'attività (scritto quando si sceglie un gioco senza set nel modulo dell'attività).
+   */
+  function giocoSenzaSet(att, target) {
+    if (!att || !target || setIdsDi(target).length) return null;
+    var mode = modoTarget(att, target);
+    if (!eSenzaSet(mode)) return null;
+    if (!(target.mode || att.opzioniGioco)) return null;
+    return { mode: mode, opz: opzioniGioco(att, target) };
+  }
+  /** «grande/piccolo», «span 4», «tag animali»: come si dice cosa si lavora (vuoto se non c'è niente di scelto). */
+  function descriviOpzioni(mode, o) {
+    var x = normalizzaOpzioni(mode, o), parti = [];
+    parametriGioco(mode).forEach(function (d) {
+      if (x[d.id] == null) return;
+      if (d.tipo === 'multi') parti.push(x[d.id].map(function (id) { return d.scelte.filter(function (c) { return c[0] === id; })[0][1].replace(/\s*\/\s*/g, '/'); }).join(', '));
+      else if (d.tipo === 'numero') parti.push(d.id + ' ' + x[d.id]);
+      else if (d.tipo === 'tag') parti.push('tag ' + x[d.id].join(', '));
+      else if (d.id === 'tema') parti.push(d.scelte.filter(function (c) { return c[0] === x[d.id]; })[0][1].toLowerCase());
+    });
+    return parti.join(' · ');
+  }
+
   /**
    * Il target su cui si registra oggi: quello in corso; se non c'è, l'ultimo
    * chiuso a criterio (mantenimento, finché non si apre il successivo).
@@ -303,6 +383,7 @@
     };
     if (secondi(dati.tdSeconds) != null) att.tdSeconds = secondi(dati.tdSeconds);
     if (dati.mode) att.mode = String(dati.mode);
+    if (dati.mode && eSenzaSet(dati.mode) && dati.opzioniGioco) att.opzioniGioco = normalizzaOpzioni(dati.mode, dati.opzioniGioco);
     if (dati.mantenimento) att.mantenimento = true;
     if (dati.modalita) { att.modalita = String(dati.modalita); if (dati.variante) att.variante = String(dati.variante).trim(); }
     programma(p).attivita.push(att);
@@ -325,6 +406,12 @@
       t.setId = t.setIds[0];
       if (d.mode) t.mode = String(d.mode);
     }
+    // un gioco che non usa un set (topologia, pool…): il gioco e i suoi parametri, senza setId
+    if (!t.setId && d.mode && eSenzaSet(d.mode)) {
+      t.mode = modoCanonico(String(d.mode));
+      var oo = normalizzaOpzioni(t.mode, d.opzioniGioco);
+      if (Object.keys(oo).length) t.opzioniGioco = oo;
+    }
     if (d.passi && d.passi.length) t.passi = nuoviPassi(d.passi);
     (att.target || (att.target = [])).push(t);
     att.modificato = t.modificato;
@@ -344,16 +431,29 @@
     var prima = sedute(p, att, target);
     target.setId = l[0];
     if (l.length > 1) target.setIds = l; else delete target.setIds;
+    delete target.opzioniGioco;   // i parametri dei giochi senza set non valgono con un set
     if (mode) target.mode = String(mode);
     ancoraSedute(p, att, target, prima);
     target.modificato = att.modificato = new Date().toISOString();
     return target;
   }
-  /** Toglie il collegamento al set: il target resta, con le sue sedute. */
-  function scollegaSet(p, att, target) {
-    if (!target || !target.setId) return target;
+  /** Collega il target a un gioco che non usa un set (topologia, pool…), con i suoi parametri (facoltativi). */
+  function collegaGioco(p, att, target, mode, opz) {
+    if (!target || !eSenzaSet(mode)) return target;
     var prima = sedute(p, att, target);
-    delete target.setId; delete target.setIds; delete target.mode;
+    delete target.setId; delete target.setIds;
+    target.mode = modoCanonico(String(mode));
+    var o = normalizzaOpzioni(target.mode, opz);
+    if (Object.keys(o).length) target.opzioniGioco = o; else delete target.opzioniGioco;
+    ancoraSedute(p, att, target, prima);
+    target.modificato = att.modificato = new Date().toISOString();
+    return target;
+  }
+  /** Toglie il collegamento al set o al gioco: il target resta, con le sue sedute. */
+  function scollegaSet(p, att, target) {
+    if (!target || !(target.setId || (target.mode && eSenzaSet(target.mode)))) return target;
+    var prima = sedute(p, att, target);
+    delete target.setId; delete target.setIds; delete target.mode; delete target.opzioniGioco;
     ancoraSedute(p, att, target, prima);
     target.modificato = att.modificato = new Date().toISOString();
     return target;
@@ -491,6 +591,9 @@
     sedute: sedute, criterioRaggiunto: criterioRaggiunto, criterioDi: criterioDi, seduta: seduta,
     setIdsDi: setIdsDi, setIdDi: setIdDi,
     collegaSet: collegaSet, scollegaSet: scollegaSet, suggerisciSet: suggerisciSet,
+    collegaGioco: collegaGioco, giocoSenzaSet: giocoSenzaSet, opzioniGioco: opzioniGioco, normalizzaOpzioni: normalizzaOpzioni,
+    descriviOpzioni: descriviOpzioni, eSenzaSet: eSenzaSet, eOgniSet: eOgniSet, giochiSenzaSet: giochiSenzaSet, parametriGioco: parametriGioco,
+    CONCETTI_TOPOLOGIA: CONCETTI_TOPOLOGIA, GIOCHI_OGNI_SET: GIOCHI_OGNI_SET,
     nuovaAttivita: nuovaAttivita, aggiungiTarget: aggiungiTarget,
     chiudiTarget: chiudiTarget, rendiCorrente: rendiCorrente, spostaTarget: spostaTarget,
     attiveOggi: attiveOggi

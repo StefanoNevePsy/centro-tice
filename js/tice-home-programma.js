@@ -36,8 +36,8 @@
         };
         const riga = (tg) => h`<li class="${CHIUSI.includes(tg.stato) ? 'chiuso' : ''}">
                     <span class="punto ${tg.stato}"></span>
-                    <span class="tt">${P.passiDi(tg).length ? h`${icona('list-ol')} ` : ''}${tg.testo}${P.passiDi(tg).length ? h` <span class="sotto piccolo">· ${P.passiDi(tg).length} passi</span>` : ''}${tg.suggerimento ? h` <span class="sotto" title="Ha dei suggerimenti">${icona('lightbulb')}</span>` : ''}${celerazioneTarget(p, att, tg)}${statoMisure(tg)}${tg.setId ? h` <span class="sotto piccolo" title="Il set del gioco collegato a questo target">· gioca con: ${nomiSet(tg)}</span>` : ''}<small>${P.STATI_TARGET[tg.stato] || tg.stato}${tg.fine ? ' il ' + formatoData(tg.fine) : ''}${ultimo(tg)}</small></span>
-                    ${modifica || tg.setId ? h`<button class="ib" data-a="menu-target" data-id="${att.id}" data-t="${tg.id}" aria-label="Opzioni del target">${icona('ellipsis')}</button>` : ''}
+                    <span class="tt">${P.passiDi(tg).length ? h`${icona('list-ol')} ` : ''}${tg.testo}${P.passiDi(tg).length ? h` <span class="sotto piccolo">· ${P.passiDi(tg).length} passi</span>` : ''}${tg.suggerimento ? h` <span class="sotto" title="Ha dei suggerimenti">${icona('lightbulb')}</span>` : ''}${celerazioneTarget(p, att, tg)}${statoMisure(tg)}${tg.setId ? h` <span class="sotto piccolo" title="Il set del gioco collegato a questo target">· gioca con: ${nomiSet(tg)}</span>` : P.giocoSenzaSet(att, tg) ? h` <span class="sotto piccolo" title="Il gioco (senza set) collegato a questo target">· gioca con: ${X.etichettaGioco(att, tg)}</span>` : ''}<small>${P.STATI_TARGET[tg.stato] || tg.stato}${tg.fine ? ' il ' + formatoData(tg.fine) : ''}${ultimo(tg)}</small></span>
+                    ${modifica || tg.setId || P.giocoSenzaSet(att, tg) ? h`<button class="ib" data-a="menu-target" data-id="${att.id}" data-t="${tg.id}" aria-label="Opzioni del target">${icona('ellipsis')}</button>` : ''}
                 </li>`;
         const ultimaS = !t.length ? P.sedute(p, att).slice(-1)[0] : null;
         return h`<div class="scheda" data-prog="${att.id}" style="--col:${P.coloreDi(p, att)}">
@@ -189,7 +189,7 @@
                     impostaField(att, r.field, r.promptVisivo);
                     impostaCondizioni(att, r.cV, r.cP, r.cX, r.cE);
                     targetDaAggiungere(r).forEach((x) => P.aggiungiTarget(att, x, true));
-                    if (r.g_modo) att.mode = r.g_modo;   // la sezione «Gioco»
+                    X.applicaGiocoAtt(att, r);   // la sezione «Gioco»
                     rinominaSedute(p, att);   // nome e categoria delle sedute
                 }
                 att.modificato = new Date().toISOString();
@@ -234,18 +234,23 @@
                 const t = att.target.find((x) => x.id === b.dataset.t);
                 const n = P.sedute(p, att, t).length;
                 const crit = P.criterioDi(p, att, t);
+                const gl = t.setId ? null : P.giocoSenzaSet(att, t);   // gioco senza set collegato al target
                 const r = await foglio(h`<h2>${t.testo}</h2>
                     <p class="sotto">${P.STATI_TARGET[t.stato]}${n ? ` · ${n} sedute` : ''}${crit ? ` · criterio raggiunto il ${formatoData(crit)}` : ''}</p>
                     <div class="opzioni">
                         ${n ? h`<button class="opzione" data-foglio="grafico">${icona('chart-line')}<span class="corpo">Grafico e celerazione<small>Standard Celeration Chart: andamento, fasi, previsione</small></span></button>` : ''}
                         ${!puoProgrammi(p) && t.setId ? h`<button class="opzione" data-foglio="gioca">${icona('play')}<span class="corpo">Somministra con l'app<small>${etichettaModo(P.modoTarget(att, t))} · set ${t.testo}</small></span></button>` : ''}
+                        ${!puoProgrammi(p) && gl ? h`<button class="opzione" data-foglio="gioca">${icona('play')}<span class="corpo">Somministra con l'app<small>${X.etichettaGioco(att, t)}</small></span></button>` : ''}
                         ${!puoProgrammi(p) ? '' : h`${t.stato !== 'attivo' ? h`<button class="opzione" data-foglio="corrente">${icona('play')}<span class="corpo">Lavora su questo target<small>Diventa quello della presa dati</small></span></button>` : ''}
                         ${t.stato === 'attivo' ? h`<button class="opzione" data-foglio="criterio">${icona('flag-checkered')}<span class="corpo">Chiudi a criterio<small>E passa al successivo</small></span></button>` : ''}
                         ${t.stato === 'attivo' || t.stato === 'pianificato' ? h`<button class="opzione" data-foglio="repertorio">${icona('star')}<span class="corpo">Già in repertorio</span></button>` : ''}
                         ${t.setId ? h`<button class="opzione" data-foglio="gioca">${icona('play')}<span class="corpo">Somministra con l'app<small>${etichettaModo(P.modoTarget(att, t))} · set ${t.testo}</small></span></button>`
-                            : h`<button class="opzione" data-foglio="testo">${icona('pen')}<span class="corpo">Modifica il testo</span></button>`}
+                            : h`${gl ? h`<button class="opzione" data-foglio="gioca">${icona('play')}<span class="corpo">Somministra con l'app<small>${X.etichettaGioco(att, t)}</small></span></button>` : ''}
+                                <button class="opzione" data-foglio="testo">${icona('pen')}<span class="corpo">Modifica il testo</span></button>`}
+                        ${gl ? h`<button class="opzione" data-foglio="gioco">${icona('gamepad')}<span class="corpo">Gioco del target<small>${X.etichettaGioco(att, t)}: cambia i parametri o scollega</small></span></button>` : ''}
                         ${t.setId ? h`<button class="opzione" data-foglio="set">${icona('layer-group')}<span class="corpo">Set del target<small>${P.setIdsDi(t).length > 1 ? P.setIdsDi(t).length + ' set usati insieme: cambia o scollega' : 'Cambia, aggiungi altri set da usare insieme o scollega'}</small></span></button>`
-                            : !P.passiDi(t).length && X.setArchivio().length ? h`<button class="opzione" data-foglio="set">${icona('link')}<span class="corpo">Collega a un set del gioco<small>Uno o più set dell'archivio, usati insieme: le sedute già fatte restano di questo target</small></span></button>` : ''}
+                            : gl ? (X.setArchivio().length ? h`<button class="opzione" data-foglio="set">${icona('link')}<span class="corpo">Collega a un set del gioco<small>Al posto del gioco senza set: le sedute già fatte restano di questo target</small></span></button>` : '')
+                            : !P.passiDi(t).length ? h`<button class="opzione" data-foglio="collega">${icona('link')}<span class="corpo">Collega a un gioco<small>Con un set dell'archivio, oppure senza set (topologia, pool, memoria di lavoro…): le sedute già fatte restano di questo target</small></span></button>` : ''}
                         <button class="opzione" data-foglio="passi">${icona('list-ol')}<span class="corpo">${P.passiDi(t).length ? 'Passi della task analysis' : 'Trasforma in task analysis'}<small>${P.passiDi(t).length ? P.passiDi(t).length + ' passi: modifica, aggiungi, riordina' : 'Un passo alla volta in seduta'}</small></span></button>
                         <button class="opzione" data-foglio="suggerimento">${icona('lightbulb')}<span class="corpo">Suggerimenti per questo target<small>${t.suggerimento ? 'Modifica' : 'Note su come somministrarlo, visibili in seduta'}</small></span></button>
                         <button class="opzione" data-foglio="condizioni">${icona('check-double')}<span class="corpo">Cosa vale come ✓, P, ✗ per questo target<small>${t.condizioni ? 'Modifica' : 'Vuoto: valgono quelle dell\'attività'}</small></span></button>
@@ -294,6 +299,21 @@
                     const nuovi = P.nuoviPassi(String(np.p || '').split('\n'), ora);
                     if (nuovi.length) t.passi = nuovi; else delete t.passi;
                     t.modificato = att.modificato = new Date().toISOString();
+                }
+                else if (r === 'collega' || r === 'gioco') {
+                    // un gioco con un set dell'archivio, oppure senza set (con i suoi parametri)
+                    let via = r === 'gioco' ? 'libero' : null;
+                    if (!via) {
+                        const ar = X.setArchivio();
+                        via = await foglio(h`<h2>Collega a un gioco · ${t.testo}</h2>
+                            <div class="opzioni">
+                                ${ar.length ? h`<button class="opzione" data-foglio="set">${icona('layer-group')}<span class="corpo">Con un set dell'archivio<small>Tact, RAN, Cerca-trova (qualsiasi set)…: uno o più set, usati insieme</small></span></button>` : ''}
+                                <button class="opzione" data-foglio="libero">${icona('gamepad')}<span class="corpo">Senza set<small>Topologia compositiva, pool, memoria di lavoro…: scegli il gioco e i suoi parametri (es. grande / piccolo)</small></span></button>
+                            </div><div class="bottoni"><button class="bt" data-foglio="chiudi">Annulla</button></div>`);
+                        if (!via) return;
+                    }
+                    const fatto = via === 'libero' ? await X.cambiaGiocoTarget(p, att, t) : await cambiaSetTarget(p, att, t);
+                    if (!fatto) return;
                 }
                 else if (r === 'set') {
                     // collega, cambia o scollega: la scelta dei set e del gioco è nel modulo dell'attività

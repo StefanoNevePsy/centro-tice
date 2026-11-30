@@ -19,10 +19,16 @@
     const listeTA = () => ((typeof state !== 'undefined' && state.savedSets) || []).filter((s) => (s.modes || []).includes('quaderno_task'));
     // le modalità di un set, con quelle derivate (intensive tact per i set con il tact: valgono anche per i set già salvati)
     const modiSet = (x) => (window.TiceGioco ? TiceGioco.modiDelSet(x.modes || []) : (x.modes || []));
-    const modiDi = (sets) => [...new Set(sets.flatMap(modiSet))].filter((m) => !MODI_ESCLUSI.includes(m));
+    // I giochi offerti per i set: quelli dei set e, sempre, quelli che valgono con qualsiasi set (cerca-trova)
+    const modiDi = (sets) => {
+        const l = [...new Set(sets.flatMap(modiSet))].filter((m) => !MODI_ESCLUSI.includes(m));
+        if (sets.length) P.GIOCHI_OGNI_SET.forEach((m) => { if (!l.includes(m)) l.push(m); });
+        return l;
+    };
     // Il gioco per uno o più set insieme: quello voluto se va bene per tutti, altrimenti il primo che va bene
     function modoPerSet(scelti, voluto) {
         if (window.normalizzaModo) voluto = normalizzaModo(voluto);
+        if (voluto && P.eOgniSet(voluto)) return voluto;   // cerca-trova: va bene con tutti i set
         if (!scelti.length) return voluto || '';
         const comuni = modiSet(scelti[0]).filter((m) => !MODI_ESCLUSI.includes(m) && scelti.every((x) => modiSet(x).includes(m)));
         return comuni.includes(voluto) ? voluto : (comuni[0] || voluto || '');
@@ -33,9 +39,10 @@
     function elencoSet(pre, sets, scelti, senzaUnione) {
         return h`<input type="search" placeholder="Cerca un set" data-filtro-set autocomplete="off" style="margin-bottom:6px">
             <div class="opzioni" style="max-height:34vh;overflow-y:auto" data-elenco-set>
-                ${sets.map((x) => h`<label class="opzione" data-nome="${String(x.name + ' ' + nomeCategoria(x)).toLowerCase()}" data-modi="${modiSet(x).join(' ')}">
+                ${sets.map((x) => h`<label class="opzione" data-nome="${String(x.name + ' ' + nomeCategoria(x)).toLowerCase()}" data-modi="${modiSet(x).join(' ')}" data-img="${(x.items || []).some((i) => i && i.url) ? 1 : 0}">
                     <input type="checkbox" name="${pre + 's'}" value="${x.id}" ${(scelti || []).includes(x.id) ? grezzo('checked') : ''}><span class="corpo">${x.name}<small>${nomeCategoria(x)}${x.items ? ' · ' + x.items.length + ' elementi' : ''}</small></span></label>`)}
             </div>
+            <span class="sotto piccolo avviso-doppione" data-img-nota></span>
             <div class="campo ma-unione" data-unione hidden style="margin-top:8px"><span>${icona('layer-group')} Con più set scelti</span>
                 ${senzaUnione ? h`<span class="sotto piccolo">I set scelti si usano insieme in questo target: il gioco usa gli stimoli di tutti e il risultato è unico, con il dettaglio per set.</span>` : h`<div class="scelta verticale">
                     <label><input type="radio" name="${pre + 'unione'}" value="separati" checked><span>Set separati <small class="sotto">· un target per ogni set, uno dopo l'altro</small></span></label>
@@ -45,6 +52,89 @@
     }
     const sceltaGioco = (nome, modi, corrente, vuoto) => h`<select name="${nome}">${vuoto ? h`<option value="">${vuoto}</option>` : ''}
         ${modi.map((m) => h`<option value="${m}" ${m === corrente ? grezzo('selected') : ''}>${etichettaModo(m)}</option>`)}</select>`;
+    // ---------- giochi senza set: scelta del gioco e dei suoi parametri ----------
+    // Il gioco dell'attività: i giochi con set (quelli dei set dell'archivio) e, a parte, quelli senza set
+    const sceltaGiocoAtt = (nome, modi, corrente, vuoto) => h`<select name="${nome}">${vuoto ? h`<option value="">${vuoto}</option>` : ''}
+        ${modi.length ? h`<optgroup label="Con un set dell'archivio">${modi.map((m) => h`<option value="${m}" ${m === corrente ? grezzo('selected') : ''}>${etichettaModo(m)}</option>`)}</optgroup>` : ''}
+        <optgroup label="Senza set (con i suoi parametri)">${P.giochiSenzaSet().map((m) => h`<option value="${m}" ${m === corrente ? grezzo('selected') : ''}>${etichettaModo(m)}</option>`)}</optgroup></select>`;
+    // I campi dei parametri di un gioco senza set (si leggono con leggiCampiGioco)
+    function campiGioco(mode, opz) {
+        const o = P.normalizzaOpzioni(mode, opz), def = P.parametriGioco(mode);
+        const tags = (typeof state !== 'undefined' && state.allTags) || [];
+        if (!def.length) return '';
+        return h`${def.map((d) => d.tipo === 'multi' || d.tipo === 'tag'
+            ? (() => {
+                const scelte = d.tipo === 'tag' ? tags.map((x) => [x, x]) : d.scelte;
+                return h`<div class="campo" data-opz-campo="${d.id}"><span>${d.nome} <small class="sotto">· ${d.aiuto || 'vuoto: tutti'}</small></span>
+                    ${scelte.length ? h`<div class="opzioni" style="max-height:26vh;overflow-y:auto">${scelte.map(([v, n]) => h`<label class="opzione"><input type="checkbox" data-opz="${d.id}" value="${v}" ${(o[d.id] || []).includes(v) ? grezzo('checked') : ''}><span class="corpo">${n}</span></label>`)}</div>`
+                        : h`<span class="sotto piccolo">Nessun tag nell'archivio: si usano tutte le immagini.</span>`}</div>`;
+            })()
+            : d.tipo === 'scelta' ? h`<label class="campo"><span>${d.nome}</span><select data-opz="${d.id}"><option value="">Come in gioco</option>
+                ${d.scelte.map(([v, n]) => h`<option value="${v}" ${o[d.id] === v ? grezzo('selected') : ''}>${n}</option>`)}</select></label>`
+            : h`<label class="campo"><span>${d.nome}</span><input type="number" data-opz="${d.id}" min="${d.min}" max="${d.max}" inputmode="numeric" placeholder="Come in gioco" value="${o[d.id] != null ? o[d.id] : ''}"></label>`)}`;
+    }
+    function leggiCampiGioco(box) {
+        const o = {};
+        box.querySelectorAll('[data-opz]').forEach((el) => {
+            const id = el.dataset.opz;
+            if (el.type === 'checkbox') { if (el.checked) (o[id] = o[id] || []).push(el.value); } else if (el.value !== '') o[id] = el.value;
+        });
+        return o;
+    }
+    // Tiene aggiornato il campo nascosto (JSON dei parametri) e mostra i campi del gioco scelto nella tendina
+    function agganciaOpzioniGioco(f, sel, box, nascosto, iniziali) {
+        let opz = iniziali || {};
+        const aggiorna = () => { nascosto.value = P.eSenzaSet(sel.value) ? JSON.stringify(leggiCampiGioco(box)) : ''; };
+        const disegnaCampi = () => {
+            const m = sel.value, senza = P.eSenzaSet(m);
+            box.hidden = !senza || !P.parametriGioco(m).length;
+            box.innerHTML = senza ? String(campiGioco(m, opz)) : '';
+            aggiorna();
+        };
+        sel.addEventListener('change', () => { opz = {}; disegnaCampi(); });
+        box.addEventListener('change', aggiorna); box.addEventListener('input', aggiorna);
+        disegnaCampi();
+    }
+    // Il gioco senza set scelto nel modulo dell'attività va sull'attività (i target lo ereditano, salvo il loro)
+    function applicaGiocoAtt(att, r) {
+        if (!r.g_modo) return;
+        att.mode = r.g_modo;
+        if (P.eSenzaSet(r.g_modo)) {
+            let o = {};
+            try { o = JSON.parse(r.g_opz || '{}'); } catch (e) { o = {}; }
+            att.opzioniGioco = P.normalizzaOpzioni(r.g_modo, o);
+        } else delete att.opzioniGioco;
+    }
+    // Foglio per collegare un target a un gioco senza set: il gioco e i suoi parametri.
+    // Restituisce { mode, opz } oppure 'scollega' oppure null.
+    function scegliGiocoSenzaSet(opz) {
+        const modo = opz.modo && P.eSenzaSet(opz.modo) ? opz.modo : P.giochiSenzaSet().includes('topologia_comp') ? 'topologia_comp' : P.giochiSenzaSet()[0];
+        return foglio(h`<form class="scelta-set"><h2>${opz.titolo}</h2>
+            <p class="sotto piccolo">${opz.intro}</p>
+            <label class="campo"><span>${icona('gamepad')} Gioco</span><select name="modo">${P.giochiSenzaSet().map((m) => h`<option value="${m}" ${m === modo ? grezzo('selected') : ''}>${etichettaModo(m)}</option>`)}</select></label>
+            <div data-gl-campi></div><input type="hidden" name="opz">
+            <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button>
+                ${opz.scollega ? h`<button type="button" class="bt" data-foglio="scollega">${icona('link-slash')} Scollega</button>` : ''}
+                <button class="bt primario">${opz.ok || 'Salva'}</button></div></form>`,
+        { invia: (f) => {
+            const fd = new FormData(f);
+            let o = {};
+            try { o = JSON.parse(fd.get('opz') || '{}'); } catch (e) { o = {}; }
+            return { mode: fd.get('modo'), opz: P.normalizzaOpzioni(fd.get('modo'), o) };
+        }, dopo: (f) => agganciaOpzioniGioco(f, f.querySelector('[name=modo]'), f.querySelector('[data-gl-campi]'), f.querySelector('[name=opz]'), opz.opz) });
+    }
+    // Dal menu di un target: collegarlo a un gioco senza set (o cambiare i suoi parametri, o scollegarlo)
+    async function cambiaGiocoTarget(p, att, t) {
+        const gl = P.giocoSenzaSet(att, t);
+        const r = await scegliGiocoSenzaSet({ modo: gl && gl.mode, opz: gl && gl.opz, scollega: !!(t.mode && P.eSenzaSet(t.mode)),
+            titolo: (gl ? 'Gioco · ' : 'Collega a un gioco senza set · ') + t.testo,
+            intro: 'Il gioco si apre già impostato così. Il nome del target non cambia e le sedute già registrate restano sue.' });
+        if (!r) return false;
+        if (r === 'scollega') { P.scollegaSet(p, att, t); return true; }
+        P.collegaGioco(p, att, t, r.mode, r.opz);
+        if (!att.mode) att.mode = r.mode;
+        return true;
+    }
     // Collega i comportamenti dell'elenco: filtro, «separati / insieme» (compare con due o più set), gioco adatto a tutti
     function agganciaElencoSet(f, pre) {
         const filtro = f.querySelector('[data-filtro-set]');
@@ -54,7 +144,9 @@
         });
         const box = f.querySelector('[data-unione]');
         if (!box) return;
-        const nota = box.querySelector('[data-unione-nota]'), modo = f.querySelector(`[name="${pre}modo"]`);
+        const nota = box.querySelector('[data-unione-nota]'), campoModo = f.querySelector(`[name="${pre}modo"]`);
+        // il gioco: il campo del foglio, oppure quello fisso (foglio dei set di un target, dove il gioco è scelto fuori)
+        const modo = { get value() { return campoModo ? campoModo.value : ((f.querySelector('[data-modo-fisso]') || { dataset: {} }).dataset.modoFisso || ''); } };
         const conto = f.querySelector('[data-g-conto]');
         const aggiorna = () => {
             const scelti = [...f.querySelectorAll('[data-elenco-set] input:checked')];
@@ -62,8 +154,14 @@
             if (conto) conto.textContent = scelti.length ? `· ${scelti.length} ${scelti.length === 1 ? 'scelto' : 'scelti'}` : '';
             const radio = box.querySelector(`[name="${pre}unione"]:checked`);
             const insieme = !box.hidden && (!radio || radio.value === 'insieme');
-            const manca = insieme && modo && modo.value ? scelti.filter((i) => !String(i.closest('label').dataset.modi || '').split(' ').includes(modo.value)).map((i) => i.closest('label').querySelector('.corpo').firstChild.textContent.trim()) : [];
+            const ogni = !!(modo.value && P.eOgniSet(modo.value));
+            const nomeDi = (i) => i.closest('label').querySelector('.corpo').firstChild.textContent.trim();
+            const manca = insieme && modo.value && !ogni ? scelti.filter((i) => !String(i.closest('label').dataset.modi || '').split(' ').includes(modo.value)).map(nomeDi) : [];
+            // cerca-trova funziona con qualsiasi set, purché abbia delle immagini
+            const senzaImg = ogni ? scelti.filter((i) => i.closest('label').dataset.img === '0').map(nomeDi) : [];
             nota.textContent = manca.length ? `«${manca.join('», «')}» non ${manca.length === 1 ? 'è adatto' : 'sono adatti'} a questo gioco: scegli un gioco che vada bene per tutti i set.` : '';
+            const notaImg = f.querySelector('[data-img-nota]');
+            if (notaImg) notaImg.textContent = senzaImg.length ? `«${senzaImg.join('», «')}» non ${senzaImg.length === 1 ? 'ha' : 'hanno'} immagini: Cerca-trova potrebbe restare vuoto (lo puoi comunque collegare).` : '';
         };
         f.addEventListener('change', aggiorna);
         aggiorna();
@@ -85,6 +183,11 @@
                 <p class="sotto piccolo">Su tablet e computer, toccando l'attività si apre direttamente il gioco con il set, pronto da somministrare. Per legare target già scritti (es. «Set 1») a un set, usa «Collega i target ai set» dal programma.</p>
                 ${elencoSet('', sets)}
                 <label class="campo" style="margin-top:8px"><span>Con il gioco</span>${sceltaGioco('modo', modi, modoPred)}</label>` : ''}
+            <details class="ta-nuova" data-gl-blocco><summary><b>${icona('gamepad')} Gioco senza set</b> <span class="sotto piccolo">i target scritti sopra si giocano con topologia, pool, memoria di lavoro… e i loro parametri</span></summary>
+                <label class="campo"><span>Gioco</span><select name="gl_modo"><option value="">Nessuno</option>${P.giochiSenzaSet().map((m) => h`<option value="${m}">${etichettaModo(m)}</option>`)}</select></label>
+                <div data-gl-campi hidden></div><input type="hidden" name="gl_opz">
+                <span class="sotto piccolo">Ad esempio «Grande/piccolo» con la topologia compositiva e il concetto grande / piccolo. Il nome del target resta quello che scrivi.</span>
+            </details>
             <details class="ta-nuova" ${ta.length ? '' : grezzo('open')}><summary><b>${icona('list-ol')} Task analysis</b> <span class="sotto piccolo">un target fatto di passi, segnati uno alla volta</span></summary>
                 <label class="campo"><span>Nome</span><input name="ta_nome" placeholder="es. Lavarsi le mani" autocomplete="off"></label>
                 <label class="campo"><span>Passi, uno per riga, nell'ordine</span><textarea name="ta_passi" rows="5" placeholder="Apre il rubinetto&#10;Mette le mani sotto l'acqua&#10;Prende il sapone"></textarea></label>
@@ -100,13 +203,19 @@
                 const numA = String(fd.get('num_a') || '').trim();
                 const numerati = numA ? nomiNumerati(fd.get('num_nome'), fd.get('num_da'), numA).join('\n') : '';
                 return { t: [numerati, fd.get('t') || ''].filter(Boolean).join('\n'), set: fd.getAll('s'), modo: fd.get('modo') || '', unione: fd.get('unione') || 'separati', lista: fd.get('lista') || '',
+                    glModo: fd.get('gl_modo') || '', glOpz: fd.get('gl_opz') || '',
                     taNome: fd.get('ta_nome') || '', taPassi: fd.get('ta_passi') || '', taLista: fd.get('ta_lista') || '' };
             },
-            dopo: (f) => agganciaElencoSet(f, '')
+            dopo: (f) => { agganciaElencoSet(f, ''); agganciaOpzioniGioco(f, f.querySelector('[name=gl_modo]'), f.querySelector('[data-gl-campi]'), f.querySelector('[name=gl_opz]')); }
         });
     }
     function aggiungiTargetDaModulo(att, r) {
-        String(r.t || '').split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => P.aggiungiTarget(att, x, true));
+        // con un gioco senza set scelto, i target scritti si giocano con quello (il nome resta libero)
+        let glOpz = {};
+        try { glOpz = JSON.parse(r.glOpz || '{}'); } catch (e) { glOpz = {}; }
+        const gl = r.glModo && P.eSenzaSet(r.glModo) ? { mode: r.glModo, opzioniGioco: glOpz } : null;
+        String(r.t || '').split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => P.aggiungiTarget(att, gl ? Object.assign({ testo: x }, gl) : x, true));
+        if (gl && !att.mode) att.mode = r.glModo;
         const sets = setArchivio();
         const scelti = r.set.map((id) => sets.find((y) => y.id === id)).filter(Boolean);
         if (r.unione === 'insieme' && scelti.length > 1) {
@@ -143,7 +252,7 @@
     function scegliSet(opz) {
         const archivio = opz.archivio, modi = modiDi(archivio);
         const modoPred = opz.modo && modi.includes(opz.modo) ? opz.modo : (modi.includes('tact') ? 'tact' : modi[0]);
-        return foglio(h`<form class="scelta-set"><h2>${opz.titolo}</h2>
+        return foglio(h`<form class="scelta-set" ${opz.senzaGioco && opz.modoFisso ? grezzo(`data-modo-fisso="${esc(opz.modoFisso)}"`) : ''}><h2>${opz.titolo}</h2>
             <p class="sotto piccolo">${opz.intro}</p>
             ${elencoSet('', archivio, opz.scelti, true)}
             ${opz.senzaGioco ? '' : h`<label class="campo" style="margin-top:8px"><span>${icona('gamepad')} Con il gioco</span>${sceltaGioco('modo', modi, modoPred)}</label>`}
@@ -182,7 +291,7 @@
     // Quanti target dell'attività sono collegati a un set (esclusa la task analysis)
     function statoCollegamenti(att) {
         const tg = (att.target || []).filter((t) => !eTA(t));
-        return { tot: tg.length, collegati: tg.filter((t) => t.setId).length };
+        return { tot: tg.length, collegati: tg.filter((t) => t.setId || P.giocoSenzaSet(att, t)).length };
     }
     // Il foglio «Collega i target ai set»: per ogni target la scelta del set (con una proposta per nome simile
     // da confermare) e un gioco comune all'attività. Restituisce true se il programma è cambiato.
@@ -236,12 +345,13 @@
                 bt.textContent = ids.length ? 'Cambia…' : 'Scegli il set…';
                 if (sg) sg.hidden = !!ids.length || v === '-';
                 const sel = ids.map((id) => archivio.find((x) => x.id === id)).filter(Boolean);
-                const adatto = !sel.length || !modo.value || sel.every((x) => modiSet(x).includes(modo.value));
-                nota.textContent = adatto ? '' : `Non adatto al gioco «${etichettaModo(modo.value)}»: per questo target si userà ${etichettaModo(modoPerSet(sel, modo.value))}.`;
+                const adatto = !sel.length || !modo.value || P.eOgniSet(modo.value) || sel.every((x) => modiSet(x).includes(modo.value));
+                const senzaImg = P.eOgniSet(modo.value) ? sel.filter((x) => !(x.items || []).some((i) => i && i.url)).map((x) => x.name) : [];
+                nota.textContent = senzaImg.length ? `«${senzaImg.join('», «')}» non ha immagini: Cerca-trova potrebbe restare vuoto.` : adatto ? '' : `Non adatto al gioco «${etichettaModo(modo.value)}»: per questo target si userà ${etichettaModo(modoPerSet(sel, modo.value))}.`;
             });
             f.querySelectorAll('[data-ab-scegli]').forEach((b) => b.addEventListener('click', async () => {
                 const el = b.closest('.ab-riga'), t = tgs.find((x) => x.id === el.dataset.tid);
-                const c = await scegliSet({ archivio, scelti: idsDi(el), senzaGioco: true, scollega: !!t.setId || idsDi(el).length > 0, titolo: 'Set per ' + t.testo,
+                const c = await scegliSet({ archivio, scelti: idsDi(el), senzaGioco: true, modoFisso: modo.value, scollega: !!t.setId || idsDi(el).length > 0, titolo: 'Set per ' + t.testo,
                     intro: 'Con più set il gioco usa gli stimoli di tutti insieme, con un risultato unico.', ok: 'Scegli' });
                 if (!c) return;
                 el.querySelector('input[type=hidden]').value = c === 'scollega' ? (t.setId ? '-' : '') : c.s.join(',');
@@ -370,7 +480,7 @@
         righe.forEach((x, i) => P.aggiungiTarget(att, x, i === 0));
         if (passiTA.length && att.target && att.target[0]) att.target[0].passi = P.nuoviPassi(passiTA, []);
         // la sezione «Gioco» del modulo: il gioco dell'attività (i nomi dei target restano quelli scritti)
-        if (r.g_modo) att.mode = r.g_modo;
+        applicaGiocoAtt(att, r);
         await salvaPaziente(p);
         if (r.g_collega && righe.length && !passiTA.length) { if (await abbinaSet(p, att)) await salvaPaziente(p); }
         if (!righe.length) {
@@ -394,7 +504,7 @@
         const chipOpz = (k, ic, nome, on) => h`<button type="button" class="ma-chip ${on ? 'on' : ''}" data-ma-apri="${k}" aria-pressed="${on ? 'true' : 'false'}">${icona(ic)} ${nome}</button>`;
         const chipSpunta = (nomeCampo, ic, nome, on, titolo) => h`<label class="ma-chip ${on ? 'on' : ''}" title="${titolo}"><input type="checkbox" name="${nomeCampo}" ${on ? grezzo('checked') : ''}>${icona(ic)} ${nome}</label>`;
         const archivio = setArchivio(), modiG = modiDi(archivio);
-        if (a.mode && !modiG.includes(a.mode)) modiG.unshift(a.mode);
+        if (a.mode && !modiG.includes(a.mode) && !P.eSenzaSet(a.mode)) modiG.unshift(a.mode);
         const coll = att ? statoCollegamenti(att) : null;
         return foglio(h`<form class="modulo-att ma"><h2>${att ? 'Modifica attività' : 'Nuova attività'}</h2>
             <div class="ma-anteprima" data-ma-anteprima aria-live="polite"></div>
@@ -447,7 +557,9 @@
 
             <section class="ma-card" data-ma-gioco>${testa('gamepad', 'Gioco', coll && coll.tot ? `${coll.collegati} di ${coll.tot} target con un set` : 'facoltativo')}
                 <p class="sotto piccolo">I target li chiami come vuoi. Qui scegli il gioco dell'attività e poi leghi ogni target a un set dell'archivio: in seduta (tablet e computer) parte il gioco con il set già pronto, e il risultato entra nei dati del target. Il nome del target non cambia.</p>
-                <label class="campo"><span>Gioco dell'attività</span>${sceltaGioco('g_modo', modiG, a.mode || '', 'Nessuno (scelgo dopo)')}</label>
+                <label class="campo"><span>Gioco dell'attività</span>${sceltaGiocoAtt('g_modo', modiG, a.mode || '', 'Nessuno (scelgo dopo)')}</label>
+                <div data-g-campi hidden></div><input type="hidden" name="g_opz">
+                <p class="sotto piccolo">«Cerca-trova» si può usare con qualsiasi set. I giochi «senza set» (topologia, pool, memoria di lavoro…) non hanno bisogno di un set: scegli qui i loro parametri, oppure uno diverso per ogni target dal menu ⋯ del target.</p>
                 ${!archivio.length ? h`<p class="sotto piccolo">${icona('circle-info')} L'archivio dei set è vuoto: crea o scarica un set dai giochi per poterlo legare ai target.</p>` : ''}
                 ${archivio.length && att ? h`<button type="button" class="bt piccolo" data-g-collega ${coll.tot ? '' : grezzo('disabled')}>${icona('link')} Collega i target ai set…</button>
                     <span class="sotto piccolo">${coll.tot ? 'Lega «Set 1», «Set 2»… ai set dell\'archivio, in un solo passaggio.' : 'Aggiungi prima dei target.'}</span>` : ''}
@@ -512,6 +624,7 @@
             <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button class="bt primario">Salva</button></div></form>`, {
             dopo: (el) => {
                 agganciaNuove(el);
+                agganciaOpzioniGioco(el, el.querySelector('[name=g_modo]'), el.querySelector('[data-g-campi]'), el.querySelector('[name=g_opz]'), att && att.opzioniGioco);
                 const bc = el.querySelector('[data-g-collega]');
                 if (bc) bc.addEventListener('click', async () => {
                     if (!await abbinaSet(p, att)) return;
@@ -646,7 +759,7 @@
     }
 
     // Quello che serve al nucleo e agli altri moduli (correzioni, programma…)
-    const funzioni = { abbinaSet, cambiaSetTarget, statoCollegamenti, scegliSet, moduloAttivita, creaAttivitaDaModulo, moduloTarget, aggiungiTargetDaModulo, numerazione, nomiNumerati, targetDaAggiungere,
+    const funzioni = { abbinaSet, cambiaSetTarget, cambiaGiocoTarget, applicaGiocoAtt, campiGioco, leggiCampiGioco, agganciaOpzioniGioco, statoCollegamenti, scegliSet, moduloAttivita, creaAttivitaDaModulo, moduloTarget, aggiungiTargetDaModulo, numerazione, nomiNumerati, targetDaAggiungere,
         impostaField, impostaMisure, risolviNuovaModalita, modalitaDaModulo, campiCondizioni, rigaSotto, agganciaModuloAttivita };
     Object.assign(X, funzioni);
     TiceHome.estendi({ aggancio: funzioni });

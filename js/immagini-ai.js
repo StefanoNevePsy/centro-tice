@@ -206,14 +206,117 @@
     const so = String((it && it.soggetto) || '').replace(/\s+/g, ' ').trim();
     return (so ? so + ' ' : '') + az;
   }
-  // gruppi = [{ indici:[…], conImmagine:[…] }]: una carta per gruppo; n varianti per gruppo.
-  // Il riferimento ruota fra le immagini della carta che esistono già (coerenza + un po' di varietà).
-  function pianifica(gruppi, n) {
+  // ---------------------------------------------------------------------------------------------
+  // Concetto → N descrizioni diverse. Le varianti NON sono ritocchi della stessa immagine: «nonno» dà N signori anziani
+  // diversi, «beve» N persone diverse che bevono, «mela» N mele diverse. La variazione è scritta nel testo di ogni immagine
+  // (descrittori pescati da liste, in inglese: i modelli rendono meglio) e ogni immagine ha anche un seme diverso.
+  // ---------------------------------------------------------------------------------------------
+  const ARTICOLI = /^(?:(?:il|lo|la|un|uno|una|i|gli|le|dei|degli|delle)\s+|(?:l|un)'\s*)/i;
+  const norm = (t) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
+  const senzaArticolo = (t) => norm(norm(t).toLowerCase().replace(ARTICOLI, ''));
+  // persone: base inglese, fascia d'età (per capelli e aspetto), sesso
+  const PERSONE = {
+    nonno: ['an elderly man', 'anziano', 'm'], nonna: ['an elderly woman', 'anziano', 'f'], nonni: ['an elderly man', 'anziano', 'm'],
+    anziano: ['an elderly man', 'anziano', 'm'], anziana: ['an elderly woman', 'anziano', 'f'], signore: ['an elderly man', 'anziano', 'm'], signora: ['an elderly woman', 'anziano', 'f'], vecchietto: ['an elderly man', 'anziano', 'm'], vecchietta: ['an elderly woman', 'anziano', 'f'],
+    mamma: ['a mother, an adult woman', 'adulto', 'f'], madre: ['a mother, an adult woman', 'adulto', 'f'], papà: ['a father, an adult man', 'adulto', 'm'], papa: ['a father, an adult man', 'adulto', 'm'], padre: ['a father, an adult man', 'adulto', 'm'],
+    uomo: ['an adult man', 'adulto', 'm'], donna: ['an adult woman', 'adulto', 'f'], zio: ['an adult man', 'adulto', 'm'], zia: ['an adult woman', 'adulto', 'f'],
+    maestro: ['a male teacher', 'adulto', 'm'], maestra: ['a female teacher', 'adulto', 'f'], dottore: ['a doctor', 'adulto', 'm'], dottoressa: ['a female doctor', 'adulto', 'f'], medico: ['a doctor', 'adulto', 'm'], infermiere: ['a male nurse', 'adulto', 'm'], infermiera: ['a female nurse', 'adulto', 'f'], cuoco: ['a male cook', 'adulto', 'm'], cuoca: ['a female cook', 'adulto', 'f'],
+    bambino: ['a young boy', 'bambino', 'm'], bambina: ['a young girl', 'bambino', 'f'], bimbo: ['a young boy', 'bambino', 'm'], bimba: ['a young girl', 'bambino', 'f'], figlio: ['a young boy', 'bambino', 'm'], figlia: ['a young girl', 'bambino', 'f'], fratellino: ['a young boy', 'bambino', 'm'], sorellina: ['a young girl', 'bambino', 'f'],
+    ragazzo: ['a teenage boy', 'ragazzo', 'm'], ragazza: ['a teenage girl', 'ragazzo', 'f'], fratello: ['a teenage boy', 'ragazzo', 'm'], sorella: ['a teenage girl', 'ragazzo', 'f'],
+    neonato: ['a baby', 'bambino', 'm']
+  };
+  const ETNIE = ['of Northern European descent', 'of East Asian descent', 'of African descent', 'of South Asian descent', 'of Latin American descent', 'of Middle Eastern descent', 'of Mediterranean descent', 'of Southeast Asian descent', 'of North African descent', 'of Indigenous American descent', 'of Eastern European descent', 'of mixed heritage'];
+  const ABITI = ['wearing a blue cardigan', 'wearing a red checked shirt', 'wearing a green sweater', 'wearing a yellow raincoat', 'wearing a white blouse', 'wearing a gray jacket', 'wearing a denim jacket', 'wearing a purple sweater', 'wearing an orange t-shirt', 'wearing a brown coat'];
+  const CAPELLI = {
+    anziano: ['with white hair', 'with short gray hair', 'bald with a white mustache', 'with long white hair tied back', 'with thin gray hair', 'with curly white hair', 'with silver hair and a neat parting', 'with a white beard or very short white hair'],
+    adulto: ['with short black hair', 'with long brown hair', 'with curly dark hair', 'with blond hair', 'with red hair', 'with short gray-streaked hair', 'with a shaved head', 'with a ponytail'],
+    ragazzo: ['with short black hair', 'with long brown hair', 'with curly hair', 'with blond hair', 'with red hair', 'with a ponytail', 'with braids', 'with a buzz cut'],
+    bambino: ['with short black hair', 'with curly brown hair', 'with blond hair', 'with pigtails', 'with red hair', 'with a ponytail', 'with braids', 'with a buzz cut']
+  };
+  const ACCESSORI = ['wearing glasses', 'wearing a hat', 'smiling warmly', 'wearing a scarf', 'with a cheerful expression', 'with a calm expression'];
+  const ATTORI = ['a young woman', 'an elderly man', 'a child', 'a middle-aged man', 'a teenager', 'an elderly woman', 'a middle-aged woman', 'a young man', 'a little girl', 'a little boy', 'a father', 'a mother'];
+  const CONTESTI = ['in a bright kitchen', 'in a garden', 'at a park', 'in a living room', 'at a table outdoors', 'in a school classroom', 'on a balcony', 'in a cafe', 'at a picnic', 'in a hallway', 'on a sofa', 'in a sunny yard'];
+  const ASPETTI = ['the typical classic look', 'in a different color', 'a different variety or model', 'a larger one', 'a smaller one', 'a worn, old one', 'a brand new one', 'with a pattern', 'in a bright color', 'in a pastel color', 'in a dark color', 'a decorated one'];
+  const ANGOLI = ['front view', 'seen from the side', 'seen slightly from above', 'three-quarter view', 'close-up view', 'seen from a low angle'];
+  // prime parole delle azioni più comuni (terza persona, anche plurale): serve solo a riconoscere «beve», «mangia la mela»
+  const VERBI = new Set(('beve bevono mangia mangiano dorme dormono corre corrono salta saltano cammina camminano legge leggono scrive scrivono disegna disegnano canta cantano balla ballano gioca giocano lava lavano ' +
+    'cucina cucinano apre aprono chiude chiudono prende prendono guarda guardano ascolta ascoltano parla parlano ride ridono piange piangono abbraccia abbracciano lancia lanciano spazzola pettina veste veste si sveglia siede ' +
+    'vola nuota guida pulisce compra vende porta tira spinge cade sorseggia assaggia morde taglia versa mescola accende spegne suona dipinge sbadiglia starnutisce tossisce sorride saluta bacia ' +
+    'pettinano lavora lavorano studia studiano telefona chiama aspetta cerca trova mette mettono dà da offre beve gattona striscia dondola pedala tuffa tuffano cuoce lavano asciuga stira piega').split(/\s+/));
+  // «nonno» → persona; «beve», «mangia la mela» → azione; «nonno»+«beve» → coppia; altrimenti oggetto.
+  function tipoConcetto(it, forzato) {
+    if (forzato && forzato !== 'auto') return forzato;
+    it = it || {};
+    const so = norm(it.soggetto), az = norm(it.azione), lab = norm(it.label);
+    if (so) {
+      const a = az || (senzaArticolo(lab) === senzaArticolo(so) ? '' : lab);
+      return a ? 'coppia' : 'soggetto';
+    }
+    if (az) return 'azione';
+    const l = senzaArticolo(lab);
+    if (PERSONE[l]) return 'soggetto';
+    if (VERBI.has(l.split(' ')[0]) || (/^si /.test(l) && VERBI.has(l.split(' ')[1]))) return 'azione';
+    return 'oggetto';
+  }
+  function personaDi(testo) { const e = PERSONE[senzaArticolo(testo)]; return e ? { en: e[0], eta: e[1], sesso: e[2] } : null; }
+  // l'indice cambia a ogni passo con passi diversi per lista: nelle prime 12 immagini la combinazione non si ripete mai
+  const pesca = (lista, k, passo) => lista[((k * passo) % lista.length + lista.length) % lista.length];
+  function descrittoriPersona(p, k) {
+    const eta = p.eta in CAPELLI ? p.eta : 'adulto';
+    const v = [pesca(ETNIE, k, 1), pesca(CAPELLI[eta], k, 3), pesca(ABITI, k, 7), pesca(ACCESSORI, k + 1, 5)];
+    return v.join(', ');
+  }
+  function descrittoriAzione(k) { return [pesca(ATTORI, k, 1), pesca(ETNIE, k, 5), pesca(CONTESTI, k, 7)]; }
+  function descrittoriOggetto(k) { return [pesca(ASPETTI, k, 1), pesca(ANGOLI, k, 5)].join(', '); }
+  // La descrizione (in inglese) della k-esima immagine del concetto. `ing(t)`: traduzione dell'italiano (se non c'è, identica).
+  function descriviConcetto(it, k, o) {
+    o = o || {};
+    const ing = o.ingl || ((t) => t);
+    const tipo = tipoConcetto(it, o.tipo);
+    const so = norm(it && it.soggetto), lab = norm(it && it.label), az = norm((it && it.azione) || '');
+    const soggetto = tipo === 'soggetto' && !so ? lab : so;
+    const azione = tipo === 'azione' ? (az || lab) : (az || (senzaArticolo(lab) === senzaArticolo(so) ? '' : lab));
+    const pers = (t) => personaDi(t);
+    if (tipo === 'soggetto') {
+      const p = pers(soggetto);
+      if (p) return p.en + ', ' + descrittoriPersona(p, k);
+      return ing(soggetto) + ', ' + descrittoriOggetto(k);
+    }
+    if (tipo === 'azione') {
+      const d = descrittoriAzione(k);
+      return d[0] + ' ' + ing(azione) + ', ' + d[1] + ', ' + d[2];
+    }
+    if (tipo === 'coppia') {
+      const p = pers(soggetto);
+      if (p) return p.en + ' ' + ing(azione) + ', ' + descrittoriPersona(p, k);
+      const d = descrittoriAzione(k);
+      return ing(soggetto) + ' ' + ing(azione) + ', ' + d[2] + ', ' + ANGOLI[(k * 5) % ANGOLI.length];
+    }
+    return ing(lab || soggetto || azione) + ', ' + descrittoriOggetto(k);
+  }
+  function descrizioniConcetto(it, n, o) { const r = []; for (let k = 0; k < n; k++) r.push(descriviConcetto(it, k, o)); return r; }
+  // il prompt per un modello di testo (facoltativo): una riga diversa per immagine
+  function promptDescrizioni(it, n, o) {
+    o = o || {};
+    const tipo = tipoConcetto(it, o.tipo);
+    const base = testoCarta(it);
+    const regola = tipo === 'soggetto' ? 'different people who all match the category (vary age within the category, looks, clothing, ethnicity, setting)'
+      : tipo === 'azione' ? 'different people in different places all performing the action (vary who, age, ethnicity, setting)'
+      : tipo === 'coppia' ? 'different people matching the subject, all performing the action (vary looks, clothing, ethnicity, setting)'
+      : 'the same kind of object, each one clearly different (color, variety, shape, angle)';
+    return 'Italian concept: "' + base + '". Write ' + n + ' short, concrete image descriptions in English for an image generator: ' + regola + '. Each description is a single subject, one line, under 30 words, all clearly different from each other. Return ONLY a JSON array of ' + n + ' strings.';
+  }
+
+  // gruppi = [{ indici:[…], conImmagine:[…] }]: una carta per gruppo; n immagini per gruppo.
+  // `o.testi[gruppo][k]` = descrizione scelta (o modificata) dall'utente. Il riferimento è usato solo se `o.riferimento` è vero
+  // (di default no: le immagini sono nuove, non ritocchi); allora ruota fra le immagini della carta che esistono già.
+  function pianifica(gruppi, n, o) {
+    o = o || {};
     const compiti = [];
     gruppi.forEach((g, gi) => {
       for (let k = 0; k < n; k++) {
-        const ref = g.conImmagine && g.conImmagine.length ? g.conImmagine[k % g.conImmagine.length] : null;
-        compiti.push({ gruppo: gi, k, rif: ref, base: g.indici[0] });
+        const ref = o.riferimento && g.conImmagine && g.conImmagine.length ? g.conImmagine[k % g.conImmagine.length] : null;
+        compiti.push({ gruppo: gi, k, rif: ref, base: g.indici[0], testo: o.testi && o.testi[gi] ? o.testi[gi][k] : undefined, seme: nuovoSeme() });
       }
     });
     return compiti;
@@ -255,6 +358,6 @@
     NVIDIA_BASE, NVIDIA_MODELLI, NVIDIA_RITIRATI, NVIDIA_PREDEFINITO, modelloNvidia, nvidiaCorpo, nvidiaRichiesta, nvidiaRisposta, nvidiaErrore,
     CLOUDFLARE_MODELLI, CLOUDFLARE_PREDEFINITO, modelloCloudflare, cloudflareCorpo, cloudflareRichiesta, cloudflareRisposta, cloudflareErrore,
     migraPreferenze, ripulisciPersonalizzati,
-    VARIAZIONI, testoVariazione, testoCarta, pianifica, eseguiVarianti, limitaN
+    VARIAZIONI, testoVariazione, testoCarta, tipoConcetto, personaDi, descriviConcetto, descrizioniConcetto, promptDescrizioni, pianifica, eseguiVarianti, limitaN
   };
 });

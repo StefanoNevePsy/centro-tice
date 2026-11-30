@@ -149,15 +149,57 @@ prova('variazioni: testo che cambia a ogni variante; «stile» non aggiunge test
   assert.deepStrictEqual([0, 1, 5, 12, 13, 99, 'x', 3.6].map(A.limitaN), [1, 1, 5, 12, 12, 12, 1, 4]);
   assert.strictEqual(A.testoCarta({ label: 'beve', soggetto: 'nonno' }), 'nonno beve'); assert.strictEqual(A.testoCarta({ label: 'Il nonno beve', azione: 'beve', soggetto: 'nonno' }), 'nonno beve'); assert.strictEqual(A.testoCarta({ label: 'gatto' }), 'gatto');
 });
-prova('pianifica: n compiti per gruppo, riferimento che ruota fra le immagini esistenti, nessuno se non ce ne sono', () => {
-  const c = A.pianifica([{ indici: [0, 1], conImmagine: [0, 1] }, { indici: [2], conImmagine: [] }], 3);
-  assert.strictEqual(c.length, 6);
-  assert.deepStrictEqual(c.slice(0, 3).map((x) => x.rif), [0, 1, 0]); assert.deepStrictEqual(c.slice(3).map((x) => x.rif), [null, null, null]);
+prova('pianifica: n compiti per gruppo, NESSUN riferimento di default, semi diversi, testi scelti dall\'utente', () => {
+  const g = [{ indici: [0, 1], conImmagine: [0, 1] }, { indici: [2], conImmagine: [] }];
+  const c = A.pianifica(g, 3);
+  assert.strictEqual(c.length, 6); assert.ok(c.every((x) => x.rif === null), 'di default niente riferimento');
   assert.deepStrictEqual(c.map((x) => x.gruppo), [0, 0, 0, 1, 1, 1]); assert.strictEqual(c[3].base, 2);
+  assert.ok(c.every((x) => x.seme >= 1) && new Set(c.map((x) => x.seme)).size === 6, 'un seme diverso per immagine');
+  const r = A.pianifica(g, 3, { riferimento: true, testi: [['a', 'b', 'c'], ['d', 'e', 'f']] });
+  assert.deepStrictEqual(r.slice(0, 3).map((x) => x.rif), [0, 1, 0]); assert.deepStrictEqual(r.slice(3).map((x) => x.rif), [null, null, null], 'senza immagini nessun riferimento');
+  assert.deepStrictEqual(r.map((x) => x.testo), ['a', 'b', 'c', 'd', 'e', 'f']);
+});
+prova('concetto: persona (nonno), azione (beve), coppia (nonno + beve), oggetto (mela), anche con l\'articolo', () => {
+  const T = (it, f) => A.tipoConcetto(it, f);
+  assert.strictEqual(T({ label: 'nonno' }), 'soggetto'); assert.strictEqual(T({ label: 'Il nonno' }), 'soggetto'); assert.strictEqual(T({ label: 'nonno', soggetto: 'nonno' }), 'soggetto');
+  assert.strictEqual(T({ label: 'beve' }), 'azione'); assert.strictEqual(T({ label: 'mangia la mela' }), 'azione'); assert.strictEqual(T({ label: 'x', azione: 'corre' }), 'azione');
+  assert.strictEqual(T({ label: 'beve', soggetto: 'nonno' }), 'coppia'); assert.strictEqual(T({ label: 'x', azione: 'beve', soggetto: 'nonno' }), 'coppia');
+  assert.strictEqual(T({ label: 'mela' }), 'oggetto'); assert.strictEqual(T({ label: 'lavagna' }), 'oggetto'); assert.strictEqual(T({ label: 'dama' }), 'oggetto'); assert.strictEqual(T({ label: "l'uovo" }), 'oggetto');
+  assert.strictEqual(T({ label: 'mela' }, 'azione'), 'azione', 'tipo forzato dall\'utente'); assert.strictEqual(T({ label: 'mela' }, 'auto'), 'oggetto');
+});
+prova('descrizioni: «nonno» → signori anziani diversi; «beve» → persone diverse che bevono; «mela» → mele diverse; coppia → entrambi', () => {
+  const ing = (t) => ({ beve: 'drinking water', mela: 'apple', 'mangia la mela': 'eating an apple' }[t] || t);
+  const nonno = A.descrizioniConcetto({ label: 'nonno' }, 12, { ingl: ing });
+  assert.strictEqual(nonno.length, 12); assert.strictEqual(new Set(nonno).size, 12, 'tutte diverse');
+  assert.ok(nonno.every((d) => /^an elderly man, /.test(d)), 'tutte corrispondono alla categoria');
+  assert.ok(new Set(nonno.map((d) => d.split(', ')[1])).size === 12, 'etnia diversa a ogni immagine'); assert.ok(new Set(nonno.map((d) => d.split(', ')[3])).size >= 8, 'abbigliamento variato');
+  assert.ok(nonno.some((d) => /glasses/.test(d)) && nonno.some((d) => /hat|scarf/.test(d)));
+  assert.ok(!nonno.some((d) => /nonno/.test(d)), 'niente italiano per un soggetto noto');
+  const beve = A.descrizioniConcetto({ label: 'beve' }, 6, { ingl: ing });
+  assert.strictEqual(new Set(beve).size, 6); assert.ok(beve.every((d) => /drinking water/.test(d)));
+  assert.ok(new Set(beve.map((d) => d.split(' drinking')[0])).size >= 6, 'persone diverse'); assert.ok(new Set(beve.map((d) => d.split(', ').pop())).size >= 6, 'luoghi diversi');
+  const mele = A.descrizioniConcetto({ label: 'mela' }, 12, { ingl: ing });
+  assert.strictEqual(new Set(mele).size, 12); assert.ok(mele.every((d) => /^apple, /.test(d)));
+  assert.ok(!mele.some((d) => /elderly|descent|wearing/.test(d)), 'un oggetto non diventa una persona');
+  const coppia = A.descrizioniConcetto({ label: 'beve', soggetto: 'nonno' }, 5, { ingl: ing });
+  assert.strictEqual(new Set(coppia).size, 5); assert.ok(coppia.every((d) => /^an elderly man drinking water, /.test(d)), coppia[0]);
+  const c2 = A.descrizioniConcetto({ label: 'x', azione: 'mangia la mela', soggetto: 'bambina' }, 3, { ingl: ing });
+  assert.ok(c2.every((d) => /^a young girl eating an apple, /.test(d)));
+  // senza traduzione resta l'italiano; tipo forzato; stessa k = stessa descrizione (anteprima stabile)
+  assert.ok(/^a young boy gioca, /.test(A.descriviConcetto({ label: 'gioca', soggetto: 'bambino' }, 0)));
+  assert.strictEqual(A.descriviConcetto({ label: 'mela' }, 4), A.descriviConcetto({ label: 'mela' }, 4));
+  assert.ok(/^an elderly man, /.test(A.descriviConcetto({ label: 'signore' }, 0, { tipo: 'soggetto' })));
+  assert.ok(/a different|classic|larger|smaller|pattern|color/.test(A.descriviConcetto({ label: 'sedia' }, 1)));
+  // soggetto non-persona in una coppia: nessun descrittore da persona
+  assert.ok(!/descent|wearing/.test(A.descriviConcetto({ label: 'corre', soggetto: 'cane' }, 2)));
+});
+prova('promptDescrizioni: chiede N righe diverse in inglese a un modello di testo, adatte al tipo', () => {
+  assert.ok(/"nonno"/.test(A.promptDescrizioni({ label: 'nonno' }, 4)) && /4 short/.test(A.promptDescrizioni({ label: 'nonno' }, 4)) && /match the category/.test(A.promptDescrizioni({ label: 'nonno' }, 4)));
+  assert.ok(/performing the action/.test(A.promptDescrizioni({ label: 'beve' }, 3)) && /same kind of object/.test(A.promptDescrizioni({ label: 'mela' }, 3)) && /nonno beve/.test(A.promptDescrizioni({ label: 'beve', soggetto: 'nonno' }, 3)));
 });
 
 // ---- Il ciclo delle varianti ---------------------------------------------------------------------------
-const compiti = (n) => A.pianifica([{ indici: [0], conImmagine: [0] }], n);
+const compiti = (n) => A.pianifica([{ indici: [0], conImmagine: [0] }], n, { riferimento: true });
 const senzaPausa = { dormi: async () => {}, pausaMs: 0 };
 prova('ciclo: N immagini in sequenza, ognuna salvata appena pronta, avanzamento', async () => {
   const salvate = [], fasi = [];

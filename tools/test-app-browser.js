@@ -1104,7 +1104,9 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
       pz.history = (pz.history || []).concat([TiceProgramma.seduta(a, t, { v: 4, x: 1 }, new Date(Date.now() - 86400000).toISOString()), { id: 'imp_c', date: new Date(Date.now() - 2 * 86400000).toISOString(), mode: 'quaderno', setName: 'Tact frutta · Set 3', correct: 2, total: 4, percentage: 50 }]);
       await DB.savePatient(pz); TiceHome.ridisegna(); return { a: a.id, t: t.id }; }); await attesa(500);
     await p.click(`[data-a="menu-target"][data-id="${ids.a}"][data-t="${ids.t}"]`); await attesa(300);
-    ok(/Collega a un set del gioco/.test(await p.locator('.tice-foglio').innerText()), 'menu del target senza set: «Collega a un set del gioco»');
+    ok(/Collega a un gioco/.test(await p.locator('.tice-foglio').innerText()), 'menu del target senza set: «Collega a un gioco»');
+    await p.click('.tice-foglio [data-foglio="collega"]'); await attesa(300);
+    ok(await p.locator('.tice-foglio [data-foglio="set"]').count() === 1 && await p.locator('.tice-foglio [data-foglio="libero"]').count() === 1, '«Collega a un gioco» offre i giochi con set e quelli senza set');
     await p.click('.tice-foglio [data-foglio="set"]'); await attesa(300);
     await p.check('.tice-foglio input[name=s][value=cx3]'); await p.locator('.tice-foglio .bottoni .bt.primario').last().click(); await attesa(500);
     const dopoC = await p.evaluate((i) => { const pz = state.patients.find((x) => x.name === 'Collega C.'), a = pz.programma.attivita[0], t = a.target.find((x) => x.id === i.t); return { set: t.setId, testo: t.testo, n: TiceProgramma.sedute(pz, a, t).length }; }, ids);
@@ -1127,6 +1129,103 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     await p.setViewportSize({ width: 1100, height: 900 }); await attesa(300);
     await p.locator('.tice-foglio [data-foglio="chiudi"]').last().click(); await attesa(300);
     await p.locator('.tice-foglio [data-foglio="chiudi"]').last().click(); await attesa(300);
+    // ---- cerca-trova con qualsiasi set; giochi senza set (topologia compositiva) con i loro parametri ----
+    await p.evaluate(() => { const img = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
+      if (!state.savedSets.some((x) => x.id === 'cxv')) state.savedSets.push({ id: 'cxv', name: 'Frutta vuota', category: 'Frutta', cat: 'Frutta', modes: ['ran'], items: [{ label: 'x' }] });
+      if (!state.savedSets.some((x) => x.id === 'tp1')) state.savedSets.push({ id: 'tp1', name: 'Animali topologia', category: 'Animali', cat: 'Animali', modes: ['tact'], tags: ['animali-test'], items: ['cane', 'gatto', 'topo'].map((label) => ({ label, url: img })) });
+      refreshAllTags(); });
+    const pidCT = await p.evaluate(() => state.patients.find((x) => x.name === 'Collega C.').id);
+    await p.evaluate(async (pid) => { await TiceHome.apri(); TiceHome.vai('programma', pid); }, pidCT); await attesa(500);
+    await p.click('[data-a="nuova-att"]'); await attesa(400);
+    await p.fill('.tice-foglio [name=nome]', 'Cerca e trova');
+    await p.fill('.tice-foglio [name=num_a]', '2');
+    ok(await p.locator('.tice-foglio [name=g_modo] option[value="search_find"]').count() === 1, 'modulo attività: «Cerca-Trova» è fra i giochi anche se nessun set l\'ha fra le sue modalità');
+    ok(await p.locator('.tice-foglio [name=g_modo] optgroup').count() === 2 && await p.locator('.tice-foglio [name=g_modo] option[value="topologia_comp"]').count() === 1, 'modulo attività: i giochi senza set stanno in un gruppo a parte');
+    await p.selectOption('.tice-foglio [name=g_modo]', 'search_find');
+    await p.check('.tice-foglio [name=g_collega]');
+    await salvaFoglio(); await attesa(300);
+    await p.locator('.abbina-set [data-ab-scegli]').first().click(); await attesa(300);
+    ok(await p.locator('.tice-foglio input[name=s]').count() === await p.evaluate(() => TiceHome.strumenti.setArchivio().length), 'cerca-trova: nel foglio dei set compaiono tutti i set dell\'archivio');
+    await p.check('.tice-foglio input[name=s][value=cxv]'); await attesa(200);
+    ok(/non ha immagini/.test(await p.locator('.tice-foglio [data-img-nota]').last().innerText()), 'cerca-trova: un set senza immagini è segnalato, ma si può scegliere');
+    await p.uncheck('.tice-foglio input[name=s][value=cxv]');
+    await p.check('.tice-foglio input[name=s][value=cx1]'); await p.locator('.tice-foglio .bottoni .bt.primario').last().click(); await attesa(300);
+    ok(!/Non adatto/.test(await p.locator('.abbina-set .ab-nota').first().innerText()), 'cerca-trova: un set che non ha la modalità tra le sue non viene dichiarato «non adatto»');
+    await p.locator('.tice-foglio .bottoni .bt.primario').last().click(); await attesa(500);
+    const ct = await p.evaluate(() => { const a = state.patients.find((x) => x.name === 'Collega C.').programma.attivita.find((y) => y.nome === 'Cerca e trova'); return { id: a.id, mode: a.mode, t: a.target.map((t) => t.testo + ':' + t.setId + ':' + t.mode).join() }; });
+    ok(ct.mode === 'search_find' && /^Set 1:cx1:search_find/.test(ct.t), 'cerca-trova: il target «Set 1» è legato a un set solo-tact con il gioco cerca-trova (' + ct.t + ')');
+    const lct = await p.evaluate((id) => { const pz = state.patients.find((x) => x.name === 'Collega C.'), a = pz.programma.attivita.find((y) => y.id === id); TiceHome.strumenti.lancia(pz, a, a.target[0]); return { mode: document.getElementById('mode-select').value, set: state.activeSetId, items: state.items.length, sf: !!document.querySelector('.search-find-container') }; }, ct.id); await attesa(400);
+    ok(lct.mode === 'search_find' && lct.set === 'cx1' && lct.items === 2 && lct.sf, 'cerca-trova: «Somministra con l\'app» apre il gioco con quel set');
+    await foto('cerca-trova-tutti-i-set');
+    await p.evaluate(() => { TiceHome.strumenti.T.lancio = null; sessionStorage.removeItem('tice_lancio'); if (state.session) state.session.active = false; });
+    // topologia compositiva: «Grande/piccolo» senza set, con i concetti e le immagini scelti
+    await p.evaluate(async (pid) => { const pz = state.patients.find((x) => x.id === pid); const ac = TiceProgramma.nuovaAttivita(pz, { nome: 'Concetti spaziali', target: 'Grande/piccolo' }); TiceProgramma.aggiungiTarget(ac, 'Vicino/lontano', true); await DB.savePatient(pz); await TiceHome.apri(); TiceHome.vai('programma', pid); }, pidCT); await attesa(600);
+    const gp = await p.evaluate(() => { const a = state.patients.find((x) => x.name === 'Collega C.').programma.attivita.find((y) => y.nome === 'Concetti spaziali'); return { a: a.id, t: a.target[0].id, t2: a.target[1].id }; });
+    { const dg = await p.evaluate((g) => ({ v: TiceHome.attuale().vista, n: document.querySelectorAll(`[data-a="menu-target"][data-id="${g.a}"]`).length, tot: document.querySelectorAll('[data-a="menu-target"]').length, hid: document.getElementById('tice').hidden, sfondi: document.querySelectorAll('.tice-foglio-sfondo').length, att: document.querySelectorAll('[data-prog]').length }), gp); ok(dg.n === 2, 'programma: i due target della nuova attività hanno il loro menu ' + JSON.stringify(dg)); }
+    await p.click(`[data-a="menu-target"][data-id="${gp.a}"][data-t="${gp.t}"]`); await attesa(300);
+    await p.click('.tice-foglio [data-foglio="collega"]'); await attesa(300);
+    await p.click('.tice-foglio [data-foglio="libero"]'); await attesa(300);
+    ok(await p.inputValue('.tice-foglio [name=modo]') === 'topologia_comp' && await p.locator('.tice-foglio input[data-opz="concetti"]').count() === 6, 'target senza set: gioco topologia compositiva, sei concetti fra cui scegliere');
+    await foto('target-gioco-senza-set');
+    await p.check('.tice-foglio input[data-opz="concetti"][value="dim"]');
+    await p.check('.tice-foglio input[data-opz="tag"][value="animali-test"]');
+    await p.selectOption('.tice-foglio select[data-opz="hint"]', 'full');
+    await p.locator('.tice-foglio .bottoni .bt.primario').last().click(); await attesa(500);
+    const gt = await p.evaluate((g) => { const a = state.patients.find((x) => x.name === 'Collega C.').programma.attivita.find((y) => y.id === g.a), t = a.target.find((x) => x.id === g.t); return JSON.parse(JSON.stringify({ testo: t.testo, setId: t.setId, mode: t.mode, o: t.opzioniGioco, altro: !!a.target[1].mode })); }, gp);
+    ok(gt.testo === 'Grande/piccolo' && !gt.setId && gt.mode === 'topologia_comp' && gt.o.concetti.join() === 'dim' && gt.o.hint === 'full' && gt.o.tag.join() === 'animali-test' && !gt.altro, 'target senza set: collegato alla topologia con concetto grande/piccolo, senza setId, nome invariato');
+    ok(/gioca con: Topologia Compositiva \(grande\/piccolo/.test(await p.locator(`.scheda[data-prog="${gp.a}"]`).innerText()), 'programma: «gioca con: Topologia Compositiva (grande/piccolo…)» accanto al target');
+    await foto('programma-gioco-senza-set');
+    // Somministra con l'app: il gioco parte già impostato; il risultato va nel target
+    const nCT = await p.evaluate(() => state.patients.find((x) => x.name === 'Collega C.').history.length);
+    await p.click(`[data-a="menu-target"][data-id="${gp.a}"][data-t="${gp.t}"]`); await attesa(300);
+    ok(/Gioco del target/.test(await p.locator('.tice-foglio').innerText()) && await p.locator('.tice-foglio [data-foglio="gioca"]').count() === 1, 'target con gioco senza set: «Somministra con l\'app» e «Gioco del target» nel menu');
+    await p.click('.tice-foglio [data-foglio="gioca"]'); await attesa(700);
+    const avT = await p.evaluate(() => ({ mode: document.getElementById('mode-select').value, pos: [...state._topoCompState.enabledPositions].sort().join(), hint: state._topoCompState.hintMode, tag: state.selectedPoolTags.join(), attiva: state.session.active, id: state.activeSetId, nascosta: document.getElementById('tice').hidden, canvas: !!document.getElementById('topo-comp-canvas-area') }));
+    ok(avT.mode === 'topologia_comp' && avT.pos === 'grande,piccolo' && avT.hint === 'full' && avT.tag === 'animali-test' && avT.attiva && avT.canvas && avT.nascosta, 'Somministra: la topologia parte con solo grande/piccolo, il suggerimento scelto e i tag del target (' + JSON.stringify(avT) + ')');
+    await foto('topologia-lanciata');
+    for (const r of [true, true, false, 'prompt']) { await p.evaluate((x) => recordResponse(x), r); await attesa(200); }
+    await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1500);
+    const sg = await p.evaluate(({ n, g }) => { const pz = state.patients.find((x) => x.name === 'Collega C.'), l = pz.history, a = pz.programma.attivita.find((y) => y.id === g.a), t = a.target.find((x) => x.id === g.t); const s = l[l.length - 1]; return { nuove: l.length - n, s: JSON.parse(JSON.stringify(s)), nelTarget: TiceProgramma.sedute(pz, a, t).length, altro: TiceProgramma.sedute(pz, a, a.target[1]).length, opz: state.opzioniGioco }; }, { n: nCT, g: gp });
+    ok(sg.nuove === 1 && sg.s.mode === 'topologia_comp' && sg.s.attivitaId === gp.a && sg.s.targetId === gp.t && sg.s.fonte === 'app-gioco' && sg.s.total === 4 && sg.s.correct === 2 && sg.s.setName === 'Concetti spaziali · Grande/piccolo' && sg.s.topoEnabledPositions.sort().join() === 'grande,piccolo', 'topologia da un target senza set: la seduta è del target (targetId), con nome leggibile e posizioni usate (' + sg.s.setName + ')');
+    ok(sg.nelTarget === 1 && sg.altro === 0 && !sg.opz, 'topologia: la seduta è riconosciuta nel suo target e non in un altro; i parametri dell\'avvio vengono azzerati');
+    // la preferenza salvata nel gioco (tutte le posizioni) non è stata toccata dall'avvio dal target
+    ok(await p.evaluate(() => { try { return localStorage.getItem('topo_comp_positions') === null; } catch (e) { return true; } }), 'topologia: l\'avvio dal target non cambia le posizioni salvate nelle preferenze del gioco');
+    await p.evaluate((pid) => { TiceHome.strumenti.T.bozza = null; localStorage.removeItem('tice_bozza_' + pid); if (state.session) state.session.active = false; }, pidCT);
+    await p.evaluate(async (pid) => { await TiceHome.apri(); TiceHome.vai('cartella', pid); }, pidCT); await attesa(800);
+    ok(/Concetti spaziali · Grande\/piccolo/.test(await p.locator('.cr-corpo').innerText()), 'cartella: la seduta del gioco senza set ha il nome del target');
+    await foto('cartella-gioco-senza-set');
+    await p.evaluate(() => TiceHome.chiudi());
+    // attività con il gioco senza set nel modulo: i target lo ereditano
+    await p.evaluate(async (pid) => { await TiceHome.apri(); TiceHome.vai('programma', pid); }, pidCT); await attesa(500);
+    await p.click(`[data-a="mod-att"][data-id="${gp.a}"]`); await attesa(400);
+    await p.selectOption('.tice-foglio [name=g_modo]', 'topologia_comp'); await attesa(200);
+    await p.check('.tice-foglio input[data-opz="concetti"][value="dist"]');
+    await p.locator('.tice-foglio .bottoni .bt.primario').last().click(); await attesa(500);
+    const ered = await p.evaluate((g) => { const pz = state.patients.find((x) => x.name === 'Collega C.'), a = pz.programma.attivita.find((y) => y.id === g.a); const t2 = a.target.find((x) => x.id === g.t2), t1 = a.target.find((x) => x.id === g.t); return JSON.parse(JSON.stringify({ att: a.opzioniGioco, mode: a.mode, g2: TiceProgramma.giocoSenzaSet(a, t2), g1: TiceProgramma.giocoSenzaSet(a, t1) })); }, gp);
+    ok(ered.mode === 'topologia_comp' && ered.att.concetti.join() === 'dist' && ered.g2.opz.concetti.join() === 'dist' && ered.g1.opz.concetti.join() === 'dim', 'modulo attività: gioco senza set e concetti sull\'attività; il target «Vicino/lontano» li eredita, «Grande/piccolo» tiene i suoi');
+    // gioco avviato direttamente (senza target): entra nella seduta di oggi come per gli altri giochi
+    const nDir = await p.evaluate(() => state.patients.find((x) => x.name === 'Collega C.').history.length);
+    await p.evaluate((pid) => { TiceHome.strumenti.T.bozza = null; localStorage.removeItem('tice_bozza_' + pid); TiceHome.chiudi(); setGlobalPatient(pid); selectModeFromDropdown('topologia_comp'); state.selectedPoolTags = ['animali-test']; startGame(); }, pidCT); await attesa(600);
+    for (const r of [true, false, true]) { await p.evaluate((x) => recordResponse(x), r); await attesa(200); }
+    await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1500);
+    const dd = await p.evaluate(({ pid, n }) => { const l = state.patients.find((x) => x.id === pid); const b = JSON.parse(localStorage.getItem('tice_bozza_' + pid) || 'null'); const v = b && Object.values(b.voci)[0]; return { storico: l.history.length - n, temp: b ? b.temp.map((t) => t.nome) : null, g: v && v.gioco && v.gioco.mode, tot: v && v.v + v.p + v.x }; }, { pid: pidCT, n: nDir });
+    ok(dd.storico === 0 && dd.temp && dd.temp.length === 1 && /Topologia Compositiva/.test(dd.temp[0]) && dd.g === 'topologia_comp' && dd.tot === 3, 'topologia avviata direttamente: va nella seduta di oggi come una tantum (' + JSON.stringify(dd.temp) + ')');
+    await p.evaluate((pid) => { TiceHome.strumenti.T.bozza = null; localStorage.removeItem('tice_bozza_' + pid); if (state.session) state.session.active = false; }, pidCT);
+    // una modalità senza set diversa: la memoria di lavoro con il suo span
+    await p.evaluate(async (g) => { const pz = state.patients.find((x) => x.name === 'Collega C.'), a = pz.programma.attivita.find((y) => y.id === g.a); TiceProgramma.collegaGioco(pz, a, a.target.find((x) => x.id === g.t2), 'memoria_lavoro', { span: 5, tema: 'animali' }); await DB.savePatient(pz); const t = a.target.find((x) => x.id === g.t2); TiceHome.strumenti.lancia(pz, a, t); return 1; }, gp); await attesa(600);
+    ok(await p.evaluate(() => document.getElementById('mode-select').value === 'memoria_lavoro' && state._memLavState && state._memLavState.span === 5 && state._memLavState.theme === 'animali'), 'memoria di lavoro senza set: parte con lo span e il materiale del target');
+    await p.evaluate(() => { TiceHome.strumenti.T.lancio = null; sessionStorage.removeItem('tice_lancio'); if (state.session) state.session.active = false; });
+    // telefono: il foglio dei parametri entra nello schermo
+    await p.evaluate(async (pid) => { await TiceHome.apri(); TiceHome.vai('programma', pid); }, pidCT); await attesa(500);
+    await p.setViewportSize({ width: 390, height: 844 }); await attesa(300);
+    await p.click(`[data-a="menu-target"][data-id="${gp.a}"][data-t="${gp.t}"]`); await attesa(300);
+    await p.click('.tice-foglio [data-foglio="gioco"]'); await attesa(400);
+    ok(await p.evaluate(() => { let fuori = 0; document.querySelectorAll('.tice-foglio *').forEach((e) => { if (e.getBoundingClientRect().right > innerWidth + 1) fuori++; }); return fuori === 0; }), 'parametri del gioco, telefono: il foglio entra nello schermo');
+    await foto('gioco-senza-set-telefono');
+    await p.setViewportSize({ width: 1100, height: 900 }); await attesa(300);
+    await p.locator('.tice-foglio [data-foglio="chiudi"]').last().click(); await attesa(300);
+    while (await p.locator('.tice-foglio').count()) { await p.keyboard.press('Escape'); await attesa(200); }
+
     // ---- Echo to tact: ✓ / E+ / E- / ✗ (E- = ecoico richiesto ma non corretto) ----
     const eco = await p.evaluate(async () => {
       const pz = { id: 'p-eco', name: 'Eco E.', history: [], programma: { attivita: [] } };
@@ -1226,20 +1325,24 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     // 1) una carta (nonno beve), Cloudflare FLUX.2 Klein 4B: l'immagine della carta fa da riferimento
     await vApri(() => p.locator('.ed-gruppo-azione', { hasText: 'beve' }).first().locator('.btn-varianti-carta').click());
     ok(/«nonno beve»/.test(await p.locator('#modal-varianti-ai').innerText()) && await p.locator('#vai-motore option').count() === 1 && await p.locator('#vai-motore').inputValue() === 'cloudflare', 'varianti AI: la finestra nomina la carta e offre solo i generatori configurati (Cloudflare)');
-    ok((await p.locator('#vai-modello').inputValue()) === '@cf/black-forest-labs/flux-2-klein-4b' && await p.locator('#vai-rif').isChecked() && !(await p.locator('#vai-rif').isDisabled()), 'varianti AI: con FLUX.2 Klein la casella del riferimento è attiva e spuntata');
+    ok((await p.locator('#vai-modello').inputValue()) === '@cf/black-forest-labs/flux-2-klein-4b' && !(await p.locator('#vai-rif').isChecked()) && !(await p.locator('#vai-rif').isDisabled()), 'varianti AI: con FLUX.2 Klein la casella del riferimento è disponibile ma spenta (di default immagini nuove, non ritocchi)');
     ok(/consigliato/i.test(await p.locator('#vai-modello option', { hasText: 'Schnell' }).innerText()) && await p.locator('#vai-veloce').isVisible() && await p.locator('#vai-qualita').isVisible(), 'varianti AI: i modelli consigliati (veloce/qualità) sono indicati');
     await p.click('#vai-veloce'); await attesa(80);
     ok((await p.locator('#vai-modello').inputValue()) === '@cf/black-forest-labs/flux-1-schnell' && await p.locator('#vai-rif').isDisabled() && /non accetta/.test(await p.locator('#vai-rif-testo').innerText()), '«Consigliato: veloce» sceglie Schnell, che non accetta il riferimento (la finestra lo dice)');
     await p.click('#vai-qualita'); await attesa(80);
     if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/varianti-ai.png' });
-    await p.fill('#vai-n', '3'); await p.click('.vai-p[data-p="persone"]'); await attesa(80);
+    await p.fill('#vai-n', '3'); await attesa(120);
+    const vRighe = await p.locator('#vai-desc .vai-riga').evaluateAll((e) => e.map((x) => x.value));
+    ok(vRighe.length === 3 && new Set(vRighe).size === 3 && vRighe.every((r) => /^an elderly man beve, /.test(r)) && await p.locator('#vai-desc .vai-tipo').count() === 1, 'varianti AI: l\'anteprima propone 3 descrizioni diverse («an elderly man beve, …» per nonno + beve), modificabili');
+    await p.locator('#vai-desc .vai-riga').nth(1).fill('an elderly man drinking tea, bald, in a kitchen'); await attesa(80);
+    await p.fill('#vai-n', '3'); await attesa(80);
+    ok(await p.locator('#vai-desc .vai-riga').nth(1).inputValue() === 'an elderly man drinking tea, bald, in a kitchen', 'varianti AI: la descrizione scritta a mano resta quando si cambia altro');
     ok(/3 immagini in totale/.test(await p.locator('#vai-stima').innerText()) && /312 neuroni/.test(await p.locator('#vai-stima').innerText()), 'varianti AI: la stima dice quante immagini e quanti neuroni (3 × 104)');
     const vN0 = await vNum();
     await p.click('#vai-avvia'); await vFine('3 varianti aggiunte su 3');
     ok(await vNum() === vN0 + 3 && vRete.cf.length === 3, 'varianti AI: 3 richieste in sequenza, 3 immagini nuove nell\'elenco (' + vRete.cf.length + ' richieste)');
-    ok(vRete.cf.every((c) => c.model === '@cf/black-forest-labs/flux-2-klein-4b' && c.images.length === 1 && c.steps === 4 && c.width === 1024 && c.seed >= 1) && new Set(vRete.cf.map((c) => c.seed)).size === 3, 'varianti AI: ogni richiesta ha il modello, un riferimento (immagine della carta) e un seme diverso');
-    ok(vRete.cf.every((c) => /^the same subject, same character design and same visual style as the reference image: nonno beve/.test(c.prompt)) && new Set(vRete.cf.map((c) => c.prompt)).size === 3 && /different person/.test(vRete.cf[0].prompt), 'varianti AI: il testo è «nonno beve» + la variazione «persone diverse», diversa a ogni variante');
-    ok(vRete.cf.every((c) => /^[A-Za-z0-9+/=]{20,}$/.test(c.images[0])), 'varianti AI: il riferimento è base64 puro (senza «data:»)');
+    ok(vRete.cf.every((c) => c.model === '@cf/black-forest-labs/flux-2-klein-4b' && !c.images && c.steps === 4 && c.width === 1024 && c.seed >= 1) && new Set(vRete.cf.map((c) => c.seed)).size === 3, 'varianti AI: ogni richiesta ha il modello, NESSUN riferimento (immagini nuove) e un seme diverso');
+    ok(vRete.cf.every((c) => /^an elderly man/.test(c.prompt)) && new Set(vRete.cf.map((c) => c.prompt)).size === 3 && vRete.cf.some((c) => /drinking tea, bald, in a kitchen/.test(c.prompt)) && !vRete.cf.some((c) => /same subject/.test(c.prompt)), 'varianti AI: 3 descrizioni diverse di signori anziani che bevono (una modificata dall\'utente), senza il testo del riferimento');
     const vNuove = await p.evaluate((vN0) => state.editingItems.slice(vN0).map((i) => [i.label, i.soggetto, i.azione || '', /^data:image\//.test(i.url || '')].join('|')), vN0);
     ok(vNuove.join() === 'beve|nonno||true,beve|nonno||true,beve|nonno||true', 'varianti AI: le nuove hanno lo stesso nome e soggetto e un\'immagine (' + vNuove.join() + ')');
     ok(await p.locator('.ed-gruppo-azione', { hasText: 'beve' }).first().locator('.editor-item').count() === 4 && /4 varianti/.test(await p.locator('.ed-gruppo-azione', { hasText: 'beve' }).first().innerText()), 'varianti AI: restano nel gruppo «nonno › beve», che ora ha 4 varianti');
@@ -1252,7 +1355,7 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     ok(await p.locator('#vai-n').inputValue() === '3', 'varianti AI: il numero scelto l\'altra volta è già proposto');
     await vImp(2, 'cloudflare', '@cf/black-forest-labs/flux-1-schnell', () => p.fill('#vai-testo', 'in cucina'));
     await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
-    ok(vRete.cf.length === 2 && vRete.cf.every((c) => c.model === '@cf/black-forest-labs/flux-1-schnell' && !c.images && !c.seed && c.steps === 4 && /mamma beve.*in cucina/.test(c.prompt)), 'varianti AI: con Schnell nessun riferimento né seme, testo «mamma beve» + indicazione libera');
+    ok(vRete.cf.length === 2 && vRete.cf.every((c) => c.model === '@cf/black-forest-labs/flux-1-schnell' && !c.images && !c.seed && c.steps === 4 && /^a mother, an adult woman beve.*in cucina/.test(c.prompt)), 'varianti AI: con Schnell nessun riferimento né seme, testo «mamma beve» + indicazione libera');
     await p.click('#vai-chiudi');
 
     // 3) NVIDIA: nessun riferimento, endpoint e corpo del modello (FLUX.3 Image Klein = qualità)
@@ -1261,9 +1364,9 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     ok(await p.locator('#vai-motore option').count() === 2, 'varianti AI: con una chiave NVIDIA compare anche NVIDIA');
     await vImp(2, 'nvidia', 'black-forest-labs/flux.3-image-klein');
     ok(await p.locator('#vai-rif').isDisabled() && /non accetta/.test(await p.locator('#vai-rif-testo').innerText()), 'varianti AI: NVIDIA non offre il riferimento e la finestra lo spiega');
-    await p.click('.vai-p[data-p="pose"]'); await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
-    ok(vRete.nv.length === 2 && vRete.nv.every((c) => c.url === 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.3-image-klein' && c.auth === 'Bearer nvapi-prova' && c.corpo.steps === 50 && c.corpo.cfg_scale === 3.5 && c.corpo.mode === 'Image Generation' && /mangia la mela/.test(c.corpo.prompt) && c.corpo.prompt.indexOf('nonno') >= 0), 'varianti AI: NVIDIA FLUX.3 chiamato con il suo endpoint, steps 50, cfg 3.5, testo della carta');
-    ok(new Set(vRete.nv.map((c) => c.corpo.seed)).size === 2 && new Set(vRete.nv.map((c) => c.corpo.prompt)).size === 2, 'varianti AI: semi e variazioni di posa diversi a ogni richiesta');
+    await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
+    ok(vRete.nv.length === 2 && vRete.nv.every((c) => c.url === 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.3-image-klein' && c.auth === 'Bearer nvapi-prova' && c.corpo.steps === 50 && c.corpo.cfg_scale === 3.5 && c.corpo.mode === 'Image Generation' && /^an elderly man mangia la mela/.test(c.corpo.prompt)), 'varianti AI: NVIDIA FLUX.3 chiamato con il suo endpoint, steps 50, cfg 3.5, testo della carta');
+    ok(new Set(vRete.nv.map((c) => c.corpo.seed)).size === 2 && new Set(vRete.nv.map((c) => c.corpo.prompt)).size === 2, 'varianti AI: semi e descrizioni diversi a ogni richiesta');
     await p.click('#vai-chiudi');
 
     // 4) tutte le azioni di un soggetto: N per ogni carta
@@ -1273,7 +1376,15 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     ok(/2 carte/.test(await p.locator('#modal-varianti-ai').innerText()) && /Il numero vale per ogni carta/.test(await p.locator('#modal-varianti-ai').innerText()), 'varianti AI: dal soggetto si genera per ogni sua carta (2 carte)');
     await vImp(2, 'cloudflare', '@cf/black-forest-labs/flux-2-klein-4b');
     await p.click('#vai-avvia'); await vFine('4 varianti aggiunte su 4');
-    ok(await vNum() === vN4 + 4 && vRete.cf.filter((c) => /mangia la mela/.test(c.prompt)).length === 2 && vRete.cf.filter((c) => /nonno beve/.test(c.prompt)).length === 2, 'varianti AI: 2 per «nonno beve» e 2 per «nonno mangia la mela»');
+    ok(await vNum() === vN4 + 4 && vRete.cf.filter((c) => /mangia la mela/.test(c.prompt)).length === 2 && vRete.cf.filter((c) => /elderly man beve/.test(c.prompt)).length === 2, 'varianti AI: 2 per «nonno beve» e 2 per «nonno mangia la mela»');
+    await p.click('#vai-chiudi');
+
+    // 4b) riferimento facoltativo: spuntando la casella (FLUX.2) l'immagine della carta viene inviata come riferimento
+    vRete.cf.length = 0;
+    await vApri(() => p.evaluate(() => variantiAIRiga(0)));
+    await vImp(2, 'cloudflare', '@cf/black-forest-labs/flux-2-klein-4b');
+    await p.check('#vai-rif'); await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
+    ok(vRete.cf.length === 2 && vRete.cf.every((c) => c.images && c.images.length === 1 && /^[A-Za-z0-9+/=]{20,}$/.test(c.images[0]) && /^the same subject, same character design and same visual style as the reference image: an elderly man/.test(c.prompt)), 'varianti AI: spuntando «parti dall\'immagine della carta» il riferimento (base64 puro) viene inviato');
     await p.click('#vai-chiudi');
 
     // 5) quota Cloudflare finita alla terza immagine: si ferma, le prime restano e il messaggio è chiaro
@@ -1304,7 +1415,7 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     await vImp(1, 'cloudflare', '@cf/black-forest-labs/flux-2-klein-4b');
     ok(await p.locator('#vai-rif').isDisabled() && /Nessuna immagine di partenza/.test(await p.locator('#vai-rif-testo').innerText()), 'varianti AI: se la carta non ha ancora un\'immagine il riferimento non si offre');
     await p.click('#vai-avvia'); await vFine('1 variante aggiunta su 1');
-    ok(vRete.cf.length === 1 && !vRete.cf[0].images && /zia dorme/.test(vRete.cf[0].prompt), 'varianti AI: genera dal solo testo («zia dorme»)');
+    ok(vRete.cf.length === 1 && !vRete.cf[0].images && /^an adult woman dorme/.test(vRete.cf[0].prompt), 'varianti AI: genera dal solo testo («zia dorme» → donna adulta che dorme)');
     await p.click('#vai-chiudi');
     const vTot = await vNum();
     await p.evaluate(() => saveEditorChanges()); await attesa(500);

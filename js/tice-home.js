@@ -307,7 +307,7 @@
             const chiudi = (v, daIndietro) => {
                 if (!sfondo.isConnected) return;
                 sfondo.remove(); document.removeEventListener('keydown', tasto); risolvi(v);
-                if (!daIndietro && history.state && history.state.tf) { T.saltaPop = (T.saltaPop || 0) + 1; history.back(); }
+                if (!daIndietro && history.state && history.state.tf) { T.saltaPop = (T.saltaPop || 0) + 1; window._popDelCentro = (window._popDelCentro || 0) + 1; history.back(); }
             };
             sfondo._chiudiIndietro = () => lascia();
             // Toccare fuori o Esc con un modulo modificato: prima si chiede (un tocco
@@ -537,7 +537,8 @@
         // ogni presa dati arriva a criterio per conto suo; l'attività quando ci arrivano tutte
         const critM = ms.map((m) => (valuta && !m.mantenimento ? P.criterioRaggiunto(P.sedute(p, att, senzaTarget ? undefined : t, m.id), att.criterio) : null));
         const nCrit = critM.filter(Boolean).length, nAcq = ms.filter((m) => !m.mantenimento).length;
-        const giocabile = t && t.setId && setGiocabili(t);
+        const glt = t && !t.setId ? P.giocoSenzaSet(att, t) : null;
+        const giocabile = t && ((t.setId && setGiocabili(t)) || glt);
         const giaOggi = !att.temporanea && t ? P.sedute(p, att, t).filter((x) => P.giorno(x.date) === b.data) : [];
         const oggiV = giaOggi.reduce((n, x) => n + (x.correct || 0), 0), oggiT = giaOggi.reduce((n, x) => n + (x.total || 0), 0);
         const prev = ms.length ? null : previsione(p, att, v);
@@ -558,7 +559,7 @@
                         ${mant ? h` <span class="pill arancio" title="${att.mantenimento ? 'Il dato si prende ma non entra nelle statistiche' : 'Il target ha già raggiunto il criterio: si registra come mantenimento finché non si apre il prossimo'}">mantenimento</span>` : ''}
                         ${aCriterio ? h` <span class="pill verde">${icona('flag-checkered')} criterio</span>` : nCrit ? h` <span class="pill verde chiara" title="${ms.filter((m, i) => critM[i]).map((m) => m.nome).join(', ')} a criterio">${icona('flag-checkered')} ${nCrit} di ${nAcq}</span>` : ''}
                     </span>
-                    ${t ? h`<span class="target target-ora">${t.setId ? h`${icona(giocabile ? 'layer-group' : 'triangle-exclamation')} ` : ''}<span class="nome-testo">${t.testo}</span>${t.setId ? h` · ${etichettaModo(P.modoTarget(att, t))}` : ''}</span>` : (senzaTarget ? ''
+                    ${t ? h`<span class="target target-ora">${t.setId ? h`${icona(giocabile ? 'layer-group' : 'triangle-exclamation')} ` : glt ? h`${icona('gamepad')} ` : ''}<span class="nome-testo">${t.testo}</span>${t.setId ? h` · ${etichettaModo(P.modoTarget(att, t))}` : glt ? h` · ${etichettaGioco(att, t)}` : ''}</span>` : (senzaTarget ? ''
                         : !att.temporanea ? h`<span class="target"><i>Nessun target in corso: aggiungilo dal programma.</i></span>` : '')}
                     ${modVar(att)}
                     ${att.promptVisivo ? h`<span class="target riga-prompt">P: ${casellePrompt(att.promptVisivo)}</span>` : ''}
@@ -578,7 +579,7 @@
             </div>` : ''}
             ${aperta ? h`<div class="att-corpo">
                 ${EST.dettaglioGioco ? EST.dettaglioGioco(p, att, v) : ''}
-                ${giocabile ? h`<button class="bt primario largo" style="margin-bottom:10px" data-a="gioca" data-id="${att.id}">${icona('play')} Somministra con l'app · ${etichettaModo(P.modoTarget(att, t))}</button>` : ''}
+                ${giocabile ? h`<button class="bt primario largo" style="margin-bottom:10px" data-a="gioca" data-id="${att.id}">${icona('play')} Somministra con l'app · ${etichettaGioco(att, t)}</button>` : ''}
                 ${t && t.setId && !giocabile ? h`<p class="sotto piccolo">Il set «${t.testo}» non è su questo dispositivo: scaricalo dai materiali o segna qui sotto.</p>` : ''}
                 ${att.cronometro ? cronometro(att, v) : ''}
                 ${st ? h`<div class="ta-ora in-scheda">
@@ -1525,6 +1526,13 @@
     const etichettaModo = (m) => (typeof getModeLabel === 'function' ? getModeLabel(m) : m);
     // Il target è collegato a uno o più set (insieme) e almeno uno è su questo dispositivo?
     const setGiocabili = (t) => { const ar = setArchivio(); return P.setIdsDi(t).some((id) => ar.some((x) => x.id === id)); };
+    // Il gioco di un target come si dice a chi somministra: «Tact», oppure (senza set) «Topologia Compositiva (grande/piccolo)»
+    function etichettaGioco(att, t) {
+        const gl = t && !t.setId ? P.giocoSenzaSet(att, t) : null;
+        if (!gl) return etichettaModo(P.modoTarget(att, t));
+        const d = P.descriviOpzioni(gl.mode, gl.opz);
+        return etichettaModo(gl.mode) + (d ? ' (' + d + ')' : '');
+    }
 
     // Il nome delle sedute segue quello dell'attività e del target
     function rinominaSedute(p, att) {
@@ -1706,7 +1714,41 @@
 
     // ---------- somministrare con l'app un target collegato a un set ----------
     const schermoGrande = () => window.matchMedia('(min-width: 768px)').matches;
+    // Un gioco senza set (topologia, pool, memoria di lavoro): si apre già impostato sui parametri del target.
+    // Il risultato torna sempre al target (targetId), anche senza set.
+    function lanciaSenzaSet(p, att, t, gl) {
+        const v = bozza(p.id).voci[att.id];
+        const tipo = (v && v.sessionType) || att.sessionType || 'independent';
+        T.lancio = { pid: p.id, attId: att.id, targetId: t.id, setId: '', mode: gl.mode, n: (p.history || []).length, nome: att.nome, testo: t.testo };
+        salvaLancio();
+        chiudi();
+        try {
+            if (typeof setGlobalPatient === 'function') setGlobalPatient(p.id);
+            if (typeof populateGlobalPatientSelect === 'function') populateGlobalPatientSelect();
+            selectModeFromDropdown(gl.mode);
+            const campo = document.getElementById('session-type-select');
+            if (campo) { campo.value = tipo === 'timedelay' ? 'timedelay' : 'independent'; onSessionTypeChange(); }
+            const secCtrl = document.getElementById('td-seconds-ctrl');
+            const td = tdOggi(att, v, t);
+            if (secCtrl && td != null) secCtrl.value = td;
+            // i parametri valgono per questo avvio (selectModeFromDropdown li azzera, quindi si impostano dopo)
+            state.opzioniGioco = { mode: gl.mode, opz: gl.opz };
+            if (gl.mode !== 'memoria_lavoro') {
+                const tutti = state.allTags || [];
+                const scelti = (gl.opz.tag || []).filter((x) => tutti.includes(x));
+                state.selectedPoolTags = scelti.length ? scelti : tutti.slice();
+                if (typeof renderPoolTagSelector === 'function') renderPoolTagSelector();
+            }
+            startGame();
+        } catch (e) {
+            console.error(e);
+            avviso('Non sono riuscito ad aprire il gioco: ' + e.message, 'errore');
+        }
+        aggiornaLinguetta();
+    }
     function lancia(p, att, t) {
+        const gl = !t.setId ? P.giocoSenzaSet(att, t) : null;
+        if (gl) { lanciaSenzaSet(p, att, t, gl); return; }
         const modo = P.modoTarget(att, t);
         // più set insieme: il gioco gira con gli stimoli di tutti (quelli che mancano su questo dispositivo si dicono)
         const ids = P.setIdsDi(t), archivio = setArchivio();
@@ -1790,14 +1832,18 @@
                 // la seduta aperta è di un altro giorno (registrazione a posteriori): anche il gioco va in quel giorno
                 const bz = T.bozza && T.bozza.pid === L.pid ? T.bozza : leggiBozza(L.pid);
                 const giornoSeduta = bz && bz.data && bz.data !== oggi() ? bz : null;
+                const attL = P.attivita(p, L.attId), tgL = attL && (attL.target || []).find((x) => x.id === L.targetId);
                 nuove.forEach((s) => {
                     s.attivitaId = L.attId; s.targetId = L.targetId; s.fonte = 'app-gioco';
+                    // gioco senza set: la seduta porta il nome del target («Attività · Target»), non quello dei tag
+                    if (tgL && !tgL.setId && P.giocoSenzaSet(attL, tgL)) s.setName = P.nomeSet(attL, tgL);
                     if (giornoSeduta && window.TiceData) s.date = TiceData.quando(giornoSeduta.data, giornoSeduta.ora);
                 });
             }
             const r = await originale(p);
             if (nuove.length) {
                 T.lancio = null;
+                if (typeof state !== 'undefined') state.opzioniGioco = null;
                 salvaLancio();
                 const tot = nuove.reduce((n, s) => n + (s.total || 0), 0), ok = nuove.reduce((n, s) => n + (s.correct || 0), 0);
                 setTimeout(async () => {
@@ -2013,7 +2059,7 @@
             if (T.tocco) { T.ridisegnaDopo = true; return; }
             T.mantieniScroll = true; disegna();
         },
-        strumenti: { agganci: EST, riepilogoEco, haDati, misure, convertiVoce, oggi, msDi, eliminaBozza, timbro, riassunto, episodiBozza, statoLU, classePct, sceltePersone, agganciaChi, celerazioneTarget, stampa, lancia, graficoSCC, proponiProssimo: (...a) => proponiProssimo(...a), perCategoria, opzioniModalita, scegliModalita, rinominaSedute, setArchivio, etichettaModo, impostaCondizioni, allineaMembri, sec, nuovoBambino: (...a) => (EST.nuovoBambino ? EST.nuovoBambino(...a) : undefined), salvaDizionario, sceltaCategoria, campoNuovaCategoria, agganciaNuove, stessaModalita, stessaCategoria, nomeCategoria, categoriaDalModulo, creaModalita, creaCategoria, viste: VISTE, iniziali, pazientiAula, azioni, attivitaDi, voce, ecoico, attPerVoce, passiVoce, statoTA, aggiornaScheda, annullaUltima, baseId, dizionario: () => dizionario(), ETICHETTE_STATO, moduloAttivita: (p, att, base) => moduloAttivita(p, att, base), creaAttivitaDaModulo: (p, r) => creaAttivitaDaModulo(p, r), bozza, salvaBozza, ultimeDi, eGruppo, testoPiede, tastoAnnulla, secMmss, radice, disegna, h, grezzo, icona, foglio, conferma, avviso, barra, vai: (v, pid) => vai(v, pid), paz, pazienti, pazientiAula, salvaPaziente, esc, chiOpera: () => chiOpera(), puoProgrammi: (p) => puoProgrammi(p), formatoData, T, stampa, statoSeduta, testata, limitato: () => limitato(), banner: () => (EST.banner ? EST.banner() : '') }
+        strumenti: { agganci: EST, riepilogoEco, haDati, misure, convertiVoce, oggi, msDi, eliminaBozza, timbro, riassunto, episodiBozza, statoLU, classePct, sceltePersone, agganciaChi, celerazioneTarget, stampa, lancia, graficoSCC, proponiProssimo: (...a) => proponiProssimo(...a), perCategoria, opzioniModalita, scegliModalita, rinominaSedute, setArchivio, etichettaModo, etichettaGioco, impostaCondizioni, allineaMembri, sec, nuovoBambino: (...a) => (EST.nuovoBambino ? EST.nuovoBambino(...a) : undefined), salvaDizionario, sceltaCategoria, campoNuovaCategoria, agganciaNuove, stessaModalita, stessaCategoria, nomeCategoria, categoriaDalModulo, creaModalita, creaCategoria, viste: VISTE, iniziali, pazientiAula, azioni, attivitaDi, voce, ecoico, attPerVoce, passiVoce, statoTA, aggiornaScheda, annullaUltima, baseId, dizionario: () => dizionario(), ETICHETTE_STATO, moduloAttivita: (p, att, base) => moduloAttivita(p, att, base), creaAttivitaDaModulo: (p, r) => creaAttivitaDaModulo(p, r), bozza, salvaBozza, ultimeDi, eGruppo, testoPiede, tastoAnnulla, secMmss, radice, disegna, h, grezzo, icona, foglio, conferma, avviso, barra, vai: (v, pid) => vai(v, pid), paz, pazienti, pazientiAula, salvaPaziente, esc, chiOpera: () => chiOpera(), puoProgrammi: (p) => puoProgrammi(p), formatoData, T, stampa, statoSeduta, testata, limitato: () => limitato(), banner: () => (EST.banner ? EST.banner() : '') }
     };
     if (document.readyState === 'complete') avvia();
     else window.addEventListener('load', avvia);

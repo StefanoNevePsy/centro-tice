@@ -1,8 +1,9 @@
 // «Genera N varianti» nell'editor dei set: da una riga/immagine, da una carta (soggetto + azione) o da tutte le carte di un
-// soggetto. Chiede quante (1–12), il generatore e il modello, una breve indicazione di variazione e genera in sequenza
-// immagini nuove con lo stesso label/soggetto/azione, aggiunte come varianti. Con un modello che accetta un'immagine di
-// riferimento (Cloudflare FLUX.2) usa l'immagine della carta per restare coerente; altrimenti stesso testo, semi diversi e
-// il testo di variazione. La logica pura (pianificazione, ciclo, errori) sta in js/immagini-ai.js.
+// soggetto. Le varianti NON sono ritocchi della stessa immagine: sono N immagini nuove che corrispondono al concetto («nonno» →
+// N signori anziani diversi, «beve» → N persone diverse che bevono, «mela» → N mele diverse). Per ogni immagine c'è una
+// descrizione diversa (descrittori pescati da liste, oppure scritta da un modello di testo se l'utente lo chiede), visibile e
+// modificabile prima di generare, più un seme diverso. L'immagine della carta come riferimento è facoltativa (spenta di default).
+// La logica pura (descrizioni, pianificazione, ciclo, errori) sta in js/immagini-ai.js.
 (function () {
     'use strict';
     const A = window.ImmaginiAI;
@@ -76,7 +77,7 @@
                 <h3 style="margin:0; color:var(--text-primary); font-size:1.05rem;"><i class="fa-solid fa-clone" style="color:var(--accent-color);"></i> Genera varianti</h3>
                 <button class="btn btn-ghost" id="vai-x" style="padding:6px 10px;" aria-label="Chiudi"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p style="margin:0 0 12px; font-size:0.82rem; color:var(--text-secondary);">Nuove immagini per ${esc(titoloGruppi(gruppi))}, con lo stesso nome${gruppi.some((g) => state.editingItems[g.indici[0]].soggetto) ? ', soggetto e azione' : ''}: si aggiungono all&rsquo;elenco come varianti.${gruppi.length > 1 ? ' Il numero vale per ogni carta.' : ''}</p>
+            <p style="margin:0 0 12px; font-size:0.82rem; color:var(--text-secondary);">Nuove immagini per ${esc(titoloGruppi(gruppi))}: non ritocchi della stessa immagine, ma immagini diverse che corrispondono al concetto (per esempio &laquo;nonno&raquo; &rarr; tanti signori anziani diversi). Si aggiungono all&rsquo;elenco come varianti, con lo stesso nome${gruppi.some((g) => state.editingItems[g.indici[0]].soggetto) ? ', soggetto e azione' : ''}.${gruppi.length > 1 ? ' Il numero vale per ogni carta.' : ''}</p>
             ${motori.length ? `
             <div id="vai-form">
                 <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
@@ -96,11 +97,15 @@
                 <label id="vai-rif-riga" style="display:flex; align-items:flex-start; gap:6px; font-size:0.8rem; color:var(--text-primary); margin-bottom:10px; cursor:pointer;">
                     <input type="checkbox" id="vai-rif" style="width:16px; height:16px; margin-top:2px; accent-color:var(--accent-color);">
                     <span id="vai-rif-testo"></span></label>
-                <label style="font-size:0.78rem; color:var(--text-secondary);">Come devono variare <span style="opacity:0.7;">(facoltativo)</span></label>
-                <div id="vai-preset" style="display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 6px;">
-                    ${Object.keys(A.VARIAZIONI).map((k) => `<span class="tag-suggestion vai-p" data-p="${k}" role="button" tabindex="0" style="cursor:pointer;">${A.VARIAZIONI[k].etichetta}</span>`).join('')}
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <label style="font-size:0.78rem; color:var(--text-secondary);">Descrizioni delle immagini <span style="opacity:0.7;">(in inglese, modificabili)</span></label>
+                    <span style="display:flex; gap:6px;">
+                        <button class="btn btn-ghost" id="vai-rimescola" style="padding:3px 9px; font-size:0.74rem;" title="Propone altre descrizioni, tenendo quelle che hai scritto tu"><i class="fa-solid fa-shuffle"></i> Altre idee</button>
+                        ${typeof canCallTextModel === 'function' && canCallTextModel() ? `<button class="btn btn-ghost" id="vai-ai-testo" style="padding:3px 9px; font-size:0.74rem;" title="Le descrizioni le scrive il modello di testo (Gemini o altro configurato)"><i class="fa-solid fa-pen-fancy"></i> Scrivile con l&rsquo;AI</button>` : ''}
+                    </span>
                 </div>
-                <input type="text" id="vai-testo" value="${esc(pref.testo || '')}" placeholder="oppure scrivi: es. persone di età diverse" style="${inp}">
+                <div id="vai-desc" style="max-height:230px; overflow-y:auto; margin:6px 0; padding-right:2px;"></div>
+                <input type="text" id="vai-testo" value="${esc(pref.testo || '')}" placeholder="Da aggiungere a tutte (facoltativo), es. in cucina" style="${inp}">
                 <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center;">
                     <label style="flex:1 1 160px; font-size:0.78rem; color:var(--text-secondary);">Stile
                         <select id="vai-stile" style="${inp} margin-top:3px;"><option value="">Come descritto</option>${(typeof POLL_STYLES !== 'undefined' ? POLL_STYLES : []).map((s) => `<option value="${s.id}">${esc(s.label)}</option>`).join('')}</select></label>
@@ -123,13 +128,62 @@
         modal.querySelector('#vai-x').onclick = modal.querySelector('#vai-chiudi').onclick = chiudiFinestra;
         if (!motori.length) return;
         const $ = (id) => modal.querySelector('#' + id);
-        let preset = pref.preset || '';
-        const evidenzia = () => modal.querySelectorAll('.vai-p').forEach((e) => { const on = e.dataset.p === preset; e.style.outline = on ? '2px solid var(--accent-color)' : ''; e.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-        modal.querySelectorAll('.vai-p').forEach((e) => {
-            const f = () => { preset = preset === e.dataset.p ? '' : e.dataset.p; evidenzia(); };
-            e.onclick = f; e.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); f(); } };
-        });
-        evidenzia();
+        // descrizioni: per ogni carta N righe (concetto → descrittori diversi), modificabili; quelle toccate dall'utente si tengono
+        const ingl = {};
+        const inglese = (t) => ingl[t] || t;
+        const stato = gruppi.map(() => ({ tipo: 'auto', righe: [], tocche: [] }));
+        let sfalsa = 0;
+        const propostaK = (gi, k) => A.descriviConcetto(state.editingItems[gruppi[gi].indici[0]], k + sfalsa, { ingl: inglese, tipo: stato[gi].tipo });
+        function costruisciDescrizioni(ricalcola) {
+            const n = A.limitaN($('vai-n').value);
+            const box = $('vai-desc');
+            // prima si salvano i testi scritti a mano
+            box.querySelectorAll('.vai-riga').forEach((e) => { const g = +e.dataset.g, k = +e.dataset.k; if (e.value !== stato[g].righe[k]) { stato[g].righe[k] = e.value; stato[g].tocche[k] = true; } });
+            gruppi.forEach((g, gi) => {
+                const st = stato[gi];
+                st.righe.length = n; st.tocche.length = n;
+                for (let k = 0; k < n; k++) if (!st.tocche[k] || ricalcola === gi) { st.righe[k] = propostaK(gi, k); if (ricalcola === gi) st.tocche[k] = false; }
+            });
+            box.innerHTML = gruppi.map((g, gi) => {
+                const it = state.editingItems[g.indici[0]];
+                const tipoAuto = A.tipoConcetto(it);
+                return `<div style="margin-bottom:8px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; font-size:0.78rem; color:var(--text-primary);">
+                        <b>${esc(A.testoCarta(it) || '(senza etichetta)')}</b>
+                        <select class="vai-tipo" data-g="${gi}" style="${inp} width:auto; padding:3px 6px; font-size:0.74rem;" title="Che cosa rappresenta: cambia il tipo di variazione">
+                            ${[['auto', 'Tipo: automatico (' + ({ soggetto: 'persona', azione: 'azione', coppia: 'persona che agisce', oggetto: 'oggetto' }[tipoAuto]) + ')'], ['soggetto', 'Persona'], ['azione', 'Azione'], ['coppia', 'Persona che agisce'], ['oggetto', 'Oggetto']].map(([v, e]) => `<option value="${v}"${v === stato[gi].tipo ? ' selected' : ''}>${esc(e)}</option>`).join('')}
+                        </select>
+                    </div>
+                    ${stato[gi].righe.map((r, k) => `<input type="text" class="vai-riga" data-g="${gi}" data-k="${k}" value="${esc(r)}" style="${inp} margin-bottom:3px; font-size:0.78rem;" aria-label="Descrizione ${k + 1}">`).join('')}
+                </div>`;
+            }).join('');
+            box.querySelectorAll('.vai-tipo').forEach((e) => { e.onchange = () => { stato[+e.dataset.g].tipo = e.value; costruisciDescrizioni(+e.dataset.g); }; });
+        }
+        $('vai-rimescola').onclick = () => { sfalsa += A.limitaN($('vai-n').value); costruisciDescrizioni(); };
+        if ($('vai-ai-testo')) $('vai-ai-testo').onclick = async () => {
+            const b = $('vai-ai-testo'); b.disabled = true; const prima = b.innerHTML; b.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scrivo...';
+            try {
+                const n = A.limitaN($('vai-n').value);
+                costruisciDescrizioni();
+                for (let gi = 0; gi < gruppi.length; gi++) {
+                    const lista = await callTextJSON(A.promptDescrizioni(state.editingItems[gruppi[gi].indici[0]], n, { tipo: stato[gi].tipo }));
+                    const righe = (Array.isArray(lista) ? lista : (lista && (lista.descriptions || lista.descrizioni)) || []).map((x) => String(x || '').trim()).filter(Boolean);
+                    for (let k = 0; k < n && k < righe.length; k++) { stato[gi].righe[k] = righe[k]; stato[gi].tocche[k] = true; }
+                }
+                costruisciDescrizioni();
+            } catch (e) { alert('Il modello di testo non ha risposto: ' + ((e && e.message) || e) + '. Restano le descrizioni proposte.'); }
+            b.disabled = false; b.innerHTML = prima;
+        };
+        modal._descrizioni = () => { costruisciDescrizioni(); return stato.map((st) => st.righe.slice()); };
+        // traduzione di soggetto/azione/etichetta (se c'è un modello di testo): poi le righe non toccate si ricalcolano
+        (async () => {
+            try {
+                const parole = []; gruppi.forEach((g) => { const it = state.editingItems[g.indici[0]]; [it.label, it.azione, it.soggetto].forEach((t) => { if (t && String(t).trim()) parole.push(String(t).trim()); }); });
+                const t = (typeof translateLabelsForImageGen === 'function') ? await translateLabelsForImageGen(parole) : {};
+                Object.assign(ingl, t || {});
+                if (document.body.contains(modal) && Object.keys(t || {}).length) costruisciDescrizioni();
+            } catch (e) { /* si resta con l'italiano */ }
+        })();
         const riempiModelli = () => {
             const motore = $('vai-motore').value;
             const lista = modelli();
@@ -143,18 +197,18 @@
         const modelloScelto = () => modelli().find((m) => m.id === $('vai-modello').value) || modelli()[0];
         const aggiorna = () => {
             const m = modelloScelto();
-            const n = A.limitaN($('vai-n').value) * gruppi.length;
+            const nn = A.limitaN($('vai-n').value), n = nn * gruppi.length;
+            costruisciDescrizioni();
             const conImg = gruppi.some((g) => g.conImmagine.length);
             const rif = $('vai-rif');
             if (m.riferimento && conImg) {
                 rif.disabled = false;
-                if (!rif.dataset.toccato) rif.checked = true;
-                $('vai-rif-testo').textContent = 'Usa l’immagine della carta come riferimento (varianti più coerenti)';
+                $('vai-rif-testo').textContent = 'Parti dall’immagine della carta come riferimento (le nuove assomigliano a quella: di solito non serve)';
             } else {
                 rif.disabled = true; rif.checked = false;
                 $('vai-rif-testo').textContent = m.riferimento
-                    ? 'Nessuna immagine di partenza da usare come riferimento: genero dal testo.'
-                    : 'Questo modello non accetta un’immagine di riferimento: uso lo stesso testo con semi diversi e la variazione indicata.';
+                    ? 'Nessuna immagine di partenza da usare come riferimento: genero dalle descrizioni.'
+                    : 'Questo modello non accetta un’immagine di riferimento: genero dalle descrizioni, con semi diversi.';
             }
             let s = n + (n === 1 ? ' immagine' : ' immagini') + ' in totale';
             if (m.neuroni) s += ' · circa ' + (n * m.neuroni) + ' neuroni Cloudflare su 10.000 al giorno' + (rif.checked ? ' (più il riferimento in ingresso)' : '');
@@ -167,7 +221,7 @@
         $('vai-rif').onchange = () => { $('vai-rif').dataset.toccato = '1'; aggiorna(); };
         $('vai-veloce').onclick = () => { const m = modelli().find((x) => x.ruolo === 'veloce'); if (m) { $('vai-modello').value = m.id; aggiorna(); } };
         $('vai-qualita').onclick = () => { const m = modelli().find((x) => x.ruolo === 'qualita'); if (m) { $('vai-modello').value = m.id; aggiorna(); } };
-        $('vai-avvia').onclick = () => avvia(modal, () => preset);
+        $('vai-avvia').onclick = () => avvia(modal);
         riempiModelli();
     };
 
@@ -196,14 +250,13 @@
         });
     }
 
-    async function avvia(modal, leggiPreset) {
+    async function avvia(modal) {
         const $ = (id) => modal.querySelector('#' + id);
         const gruppi = modal._gruppi;
         const items = state.editingItems;
         const motore = $('vai-motore').value;
         const modello = $('vai-modello').value;
         const n = A.limitaN($('vai-n').value);
-        const preset = leggiPreset();
         const testoLibero = $('vai-testo').value.trim();
         const stile = $('vai-stile').value || null;
         const usaRif = !$('vai-rif').disabled && $('vai-rif').checked;
@@ -212,12 +265,14 @@
         const pausa = motore === 'nvidia' ? 1800 : 800;
         const modelli = modelliDi(motore);
         const prefs = prefLeggi();
-        prefs.motore = motore; prefs.n = n; prefs.preset = preset; prefs.testo = testoLibero;
+        prefs.motore = motore; prefs.n = n; prefs.testo = testoLibero;
         prefs.modelli = Object.assign({}, prefs.modelli, { [motore]: modello });
         prefScrivi(prefs);
 
+        const testiGruppi = modal._descrizioni ? modal._descrizioni() : [];
         const basi = gruppi.map((g) => A.testoCarta(items[g.indici[0]]));
         if (basi.some((b) => !b)) { alert('Una delle carte non ha etichetta né azione: scrivila prima di generare varianti.'); return; }
+        if (testiGruppi.some((r) => r.some((t) => !String(t || '').trim()))) { alert('Una descrizione è vuota: scrivila oppure usa «Altre idee».'); return; }
 
         $('vai-form').style.display = 'none';
         $('vai-avvia').style.display = 'none';
@@ -230,20 +285,19 @@
         $('vai-annulla').onclick = () => { corsa.annulla = true; $('vai-annulla').disabled = true; avanzTesto.textContent = 'Annullo dopo l’immagine in corso...'; };
 
         try {
-            // traduzione in inglese (se c'è un motore testo) di descrizioni e variazione, una volta sola
+            // la descrizione di ogni immagine l'ha già scelta (o modificata) l'utente; l'indicazione comune si aggiunge a tutte
             avanzTesto.textContent = 'Preparo le descrizioni...';
             let trad = {};
-            try { trad = (typeof translateLabelsForImageGen === 'function') ? await translateLabelsForImageGen(basi.concat(testoLibero ? [testoLibero] : [])) : {}; } catch (e) { trad = {}; }
-            const inglese = (t) => trad[t] || t;
+            try { trad = (testoLibero && typeof translateLabelsForImageGen === 'function') ? await translateLabelsForImageGen([testoLibero]) : {}; } catch (e) { trad = {}; }
+            const comune = testoLibero ? (trad[testoLibero] || testoLibero) : '';
 
-            const compiti = A.pianifica(gruppi, n);
+            const compiti = A.pianifica(gruppi, n, { riferimento: usaRif, testi: testiGruppi });
             const cacheRif = {};
             const riferimento = async (idx) => {
                 if (idx == null) return null;
                 if (!(idx in cacheRif)) cacheRif[idx] = await ridimensiona((typeof getItemVariantUrl === 'function' ? getItemVariantUrl(items[idx], v) : items[idx].url), 512);
                 return cacheRif[idx];
             };
-            const stili = (typeof POLL_STYLES !== 'undefined' ? POLL_STYLES : []);
             let avvisoRif = '';
 
             const esito = await A.eseguiVarianti({
@@ -258,21 +312,18 @@
                     if (p.fase === 'errore') riga('var(--danger-color)', 'fa-xmark', basi[p.compito.gruppo] + ': ' + ((p.errore && p.errore.message) || 'errore'));
                 },
                 genera: async (c) => {
-                    let testo = inglese(basi[c.gruppo]);
-                    const varia = A.testoVariazione(preset, testoLibero ? inglese(testoLibero) : '', c.k);
+                    let testo = String(c.testo || '').trim();
+                    if (comune) testo += ', ' + comune;
                     let rif = null;
                     if (usaRif) rif = await riferimento(c.rif);
                     if (rif) testo = 'the same subject, same character design and same visual style as the reference image: ' + testo;
-                    if (varia) testo += ', ' + varia;
-                    // «stile diverso»: ogni variante ha il suo stile (se non ne è stato scelto uno fisso)
-                    let idStile = stile;
-                    if (!idStile && preset === 'stile' && stili.length) idStile = stili[c.k % stili.length].id;
+                    const idStile = stile;
                     if (motore === 'cloudflare') {
-                        const r = await generateCloudflareImageEx(testo, idStile, { model: modello, riferimenti: rif ? [rif] : [] });
+                        const r = await generateCloudflareImageEx(testo, idStile, { model: modello, seed: c.seme, riferimenti: rif ? [rif] : [] });
                         if (r.avviso && !avvisoRif) { avvisoRif = r.avviso; riga('var(--warning-color)', 'fa-triangle-exclamation', r.avviso); }
                         return r.dataUrl;
                     }
-                    if (motore === 'nvidia') return generateNvidiaImage(testo, idStile, { model: modello });
+                    if (motore === 'nvidia') return generateNvidiaImage(testo, idStile, { model: modello, seed: c.seme });
                     return generateGeminiImage(testo, idStile);
                 },
                 salva: async (dataUrl, c) => {
