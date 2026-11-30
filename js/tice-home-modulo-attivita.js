@@ -22,6 +22,7 @@
     const modiDi = (sets) => [...new Set(sets.flatMap(modiSet))].filter((m) => !MODI_ESCLUSI.includes(m));
     // Il gioco per uno o più set insieme: quello voluto se va bene per tutti, altrimenti il primo che va bene
     function modoPerSet(scelti, voluto) {
+        if (window.normalizzaModo) voluto = normalizzaModo(voluto);
         if (!scelti.length) return voluto || '';
         const comuni = modiSet(scelti[0]).filter((m) => !MODI_ESCLUSI.includes(m) && scelti.every((x) => modiSet(x).includes(m)));
         return comuni.includes(voluto) ? voluto : (comuni[0] || voluto || '');

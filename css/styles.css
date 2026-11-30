@@ -403,6 +403,12 @@ select optgroup { background: var(--dropdown-deeper); color: var(--text-secondar
 .cf-avviso { display: flex; align-items: flex-start; gap: 8px; margin: 8px 10px 0; padding: 6px 10px; font-size: 0.76rem; border-radius: 8px; background: rgba(245,158,11,0.12); color: var(--warning-color); border: 1px solid rgba(245,158,11,0.3); flex-shrink: 0; }
 .cf-avviso span { flex: 1; min-width: 0; }
 .cf-avviso button { background: none; border: none; color: inherit; cursor: pointer; padding: 0 2px; }
+.cf-varia { display: inline-flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid var(--glass-border); border-radius: 999px; background: rgba(var(--ink-rgb),0.05); }
+.cf-varia-t { font-size: 0.72rem; font-weight: 700; color: var(--text-secondary); padding: 0 4px 0 8px; text-transform: uppercase; letter-spacing: 0.3px; }
+.cf-varia button { border: none; background: transparent; color: var(--text-secondary); font: inherit; font-size: 0.82rem; font-weight: 700; padding: 6px 14px; min-height: 34px; border-radius: 999px; cursor: pointer; }
+.cf-varia button.on { background: var(--accent-color); color: #fff; box-shadow: 0 1px 6px rgba(var(--accent-rgb),0.4); }
+.cf-chip { display: inline-block; vertical-align: middle; margin-left: 4px; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; padding: 1px 7px; border-radius: 999px; background: rgba(var(--accent-rgb),0.15); color: var(--accent-color); }
+.cf-nota { font-size: 0.74rem; color: var(--warning-color); margin-top: 2px; }
 .cf-vuoto { height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px; color: var(--text-secondary); gap: 12px; }
 .cf-vuoto .cf-avviso { text-align: left; max-width: 520px; }
 @media (max-width: 520px) { .cf-campo { gap: 8px; padding: 8px 8px 78px; } .cf-operatore { margin: 6px 8px 0; } }

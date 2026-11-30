@@ -11,8 +11,10 @@ const BUILTIN_MODES = {
     'memory': { label: 'Memory', engine: 'memory' },
     'search_find': { label: 'Cerca-Trova', engine: 'search_find' },
     'intraverbal_scenari': { label: 'Intraverbal-Scenari', engine: 'intraverbal_scenari' },
-    'chi_lo_fa': { label: 'Chi lo fa?', engine: 'chi_lo_fa' },
-    'cosa_fa': { label: 'Cosa fa?', engine: 'cosa_fa' },
+    'chi_cosa': { label: 'Chi fa cosa', engine: 'chi_cosa' },
+    // vecchio disegno (due giochi): restano come alias per le sedute e i set gia' salvati, non si scelgono piu'
+    'chi_lo_fa': { label: 'Chi fa cosa (Chi lo fa?)', engine: 'chi_cosa', legacy: 'chi_cosa' },
+    'cosa_fa': { label: 'Chi fa cosa (Cosa fa?)', engine: 'chi_cosa', legacy: 'chi_cosa' },
     'pool_random': { label: 'Pool Random', engine: 'pool_random' },
     'pool_intraverbal': { label: 'Pool Intraverbal', engine: 'pool_intraverbal' },
     'intruso': { label: 'Intruso', engine: 'intruso' },
@@ -31,6 +33,13 @@ const BUILTIN_MODES = {
     'topologia_comp': { label: 'Topologia Compositiva', engine: 'topologia_comp' },
     'memoria_lavoro': { label: 'Memoria di Lavoro', engine: 'memoria_lavoro' }
 };
+
+// Le modalita' del vecchio disegno e quella che le sostituisce
+const LEGACY_MODES = { chi_lo_fa: 'chi_cosa', cosa_fa: 'chi_cosa' };
+window.LEGACY_MODES = LEGACY_MODES;
+window.normalizzaModo = (m) => LEGACY_MODES[m] || m;
+// Elenco di modalita' senza alias vecchi e senza ripetizioni («chi_lo_fa» + «cosa_fa» -> «chi_cosa» una volta sola)
+window.normalizzaModi = (modes) => Array.isArray(modes) ? [...new Set(modes.map(window.normalizzaModo))] : modes;
 
 // MODES_CONFIG: dynamic map of all modes (built-in + custom)
 // Rebuilt by rebuildModesConfig() on init and after edits
@@ -63,7 +72,7 @@ function rebuildModesConfig() {
 function getDefaultActivityLayout() {
     return {
         groups: [
-            { name: '', modes: ['tact', 'intensive_tact', 'ran', 'ran_intensivo', 'fluenza', 'tombola', 'tombola_sonora', 'memory', 'search_find', 'intraverbal_scenari', 'chi_lo_fa', 'cosa_fa', 'zoom', 'quaderno'] },
+            { name: '', modes: ['tact', 'intensive_tact', 'ran', 'ran_intensivo', 'fluenza', 'tombola', 'tombola_sonora', 'memory', 'search_find', 'intraverbal_scenari', 'chi_cosa', 'zoom', 'quaderno'] },
             { name: 'Avanzate', modes: ['topologia', 'sequenze', 'quaderno_task'] },
             { name: 'Pool da Tag', modes: ['pool_random', 'pool_intraverbal', 'intruso', 'categorizzazione', 'ricorda', 'singolare_plurale'] },
             { name: 'Inibizione', modes: ['stroop_numerico', 'go_nogo', 'stroop_etichetta'] },
@@ -82,6 +91,9 @@ function getActivityLayout() {
             const parsed = JSON.parse(saved);
             if (!parsed.customModes) parsed.customModes = {};
             if (!parsed.modeEmojis) parsed.modeEmojis = {};
+            // «Chi lo fa?» e «Cosa fa?» sono diventate «Chi fa cosa»: nel menu resta una sola voce (al posto della prima)
+            (parsed.groups || []).forEach(g => { if (Array.isArray(g.modes)) g.modes = g.modes.map(m => LEGACY_MODES[m] || m); });
+            { let gia = false; (parsed.groups || []).forEach(g => { if (Array.isArray(g.modes)) g.modes = g.modes.filter(m => m !== 'chi_cosa' || !gia ? (gia = gia || m === 'chi_cosa', true) : false); }); }
             // Auto-inject any new built-in modes not present in any group
             const allModes = (parsed.groups || []).flatMap(g => g.modes || []);
             const defaultLayout = getDefaultActivityLayout();
@@ -106,7 +118,7 @@ function saveActivityLayout(layout) {
 
 // Get the engine (rendering logic) for a mode key
 function getModeEngine(modeKey) {
-    if (BUILTIN_MODES[modeKey]) return modeKey;
+    if (BUILTIN_MODES[modeKey]) return BUILTIN_MODES[modeKey].engine || modeKey;
     const layout = getActivityLayout();
     if (layout.customModes && layout.customModes[modeKey]) return layout.customModes[modeKey].engine;
     return modeKey;

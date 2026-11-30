@@ -1721,7 +1721,7 @@
         try {
             if (typeof setGlobalPatient === 'function') setGlobalPatient(p.id);
             if (typeof populateGlobalPatientSelect === 'function') populateGlobalPatientSelect();
-            selectModeFromDropdown(modo);
+            selectModeFromDropdown(modo); // (accetta anche i nomi vecchi dei giochi)
             const campo = document.getElementById('session-type-select');
             if (campo) { campo.value = tipo === 'timedelay' ? 'timedelay' : 'independent'; onSessionTypeChange(); }
             const secCtrl = document.getElementById('td-seconds-ctrl');

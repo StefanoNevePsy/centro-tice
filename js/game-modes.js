@@ -169,7 +169,7 @@ function renderGameMode(mode, items) {
     else if (engine === 'tombola_sonora') renderTombolaSonora(items, stage);
     else if (engine === 'memory') renderMemory(items, stage);
     else if (engine === 'search_find' || engine === 'intraverbal_scenari') renderSearchFind(items, stage);
-    else if (engine === 'chi_lo_fa' || engine === 'cosa_fa') renderAzioneSoggetto(items, stage, engine === 'cosa_fa' ? 'cosa' : 'chi');
+    else if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine)) renderAzioneSoggetto(items, stage);
     else if (engine === 'pool_random' || engine === 'pool_intraverbal') renderPoolRandom(items, stage);
     else if (engine === 'intruso') renderIntruso(items, stage);
     else if (engine === 'topologia') renderTopologia(items, stage);
@@ -1336,33 +1336,24 @@ window.skipIntrusoRound = () => {
 };
 
 
-// --- CHI LO FA? / COSA FA? (la stessa azione fatta da persone diverse) ---
-// 'chi': esce un'azione, il field mostra le immagini di quell'azione (soggetti diversi), il bersaglio e' una di esse.
-// 'cosa': esce un soggetto, il field mostra lo stesso soggetto che fa azioni diverse.
+// --- CHI FA COSA (soggetti e azioni, ognuno con le sue varianti) ---
+// Ogni immagine ha un soggetto (nonno, mamma…) e un'azione/complemento (beve, mangia la mela). Le immagini con la stessa
+// coppia sono varianti della stessa carta: se ne sceglie una a caso. Un interruttore «Varia: Soggetto | Azione»:
+//  - Soggetto: esce una carta bersaglio, il field mostra soggetti diversi (tutti quelli con la stessa azione) -> «Chi beve?»
+//  - Azione:   esce una carta bersaglio, il field mostra lo stesso soggetto con azioni diverse -> «Il nonno cosa fa?»
 // Risponde il bambino (indica la carta); chi somministra vede domanda e risposta attesa e segna V / P / X come in Tact.
-function renderAzioneSoggetto(items, stage, modo) {
+function _azVariaLeggi() {
+    try { return window.TiceAzioni.variaValida(localStorage.getItem('chi_cosa_varia')); } catch (e) { return 'soggetto'; }
+}
+function _azVariaSalva(v) { try { localStorage.setItem('chi_cosa_varia', v); } catch (e) { /* senza memoria locale: vale per questa partita */ } }
+
+function renderAzioneSoggetto(items, stage) {
     const Z = window.TiceAzioni;
     clearTimeout(state._azSogg && state._azSogg.timer);
     state._azSogg = null;
-    const titolo = modo === 'cosa' ? 'Cosa fa?' : 'Chi lo fa?';
-    const icona = modo === 'cosa' ? 'fa-person-running' : 'fa-user-group';
-    const info = Z.preparaGruppi(items, modo);
-    const avvisi = Z.avvisi(info, modo);
-    const nota = avvisi.length ? `<div class="cf-avviso" role="status"><i class="fa-solid fa-triangle-exclamation"></i><span>${avvisi.map(a => escapeHtml(a)).join(' &middot; ')}</span><button type="button" onclick="this.parentNode.remove()" title="Chiudi" aria-label="Chiudi l'avviso"><i class="fa-solid fa-xmark"></i></button></div>` : '';
-    if (!info.gruppi.length) {
-        stage.innerHTML = `
-            <div class="cf-vuoto">
-                <i class="fa-solid ${icona} fa-3x"></i>
-                <p><b>${titolo}</b>: nessun gruppo giocabile in questo set.<br>${modo === 'cosa'
-                    ? 'Servono immagini con il <b>soggetto</b> assegnato (nell&rsquo;editor del set), con almeno 2 azioni diverse per lo stesso soggetto.'
-                    : 'Servono almeno 2 immagini con la <b>stessa parola</b> (la stessa azione) e soggetti diversi.'}</p>
-                ${nota}
-            </div>`;
-        return;
-    }
     const S = state._azSogg = {
-        modo, info, gruppi: info.gruppi, tutti: Z.bersagli(info.gruppi), mazzo: Z.nuovoMazzo(),
-        turni: [], storico: {}, corrente: null, n: 0, bloccato: false, timer: null, nota
+        info: Z.costruisci(items), varia: _azVariaLeggi(), mazzi: {}, ultimo: null,
+        turni: [], storico: {}, corrente: null, n: 0, bloccato: false, timer: null, avvisoChiuso: false
     };
     prossimoAzSogg(false);
 }
@@ -1371,40 +1362,65 @@ function prossimoAzSogg(avvia) {
     const S = state._azSogg, Z = window.TiceAzioni;
     if (!S) return;
     const stage = document.getElementById('game-stage');
-    const b = Z.estrai(S.mazzo, S.tutti);
-    const gruppo = S.gruppi[b.gruppo];
-    const bers = b.item;
+    const lista = Z.bersagli(S.info, S.varia);
+    if (!lista.length) { S.corrente = null; mostraAzSogg(stage); return; }
+    const mazzo = S.mazzi[S.varia] || (S.mazzi[S.varia] = Z.nuovoMazzo());
+    mazzo.ultimo = S.ultimo; // anche cambiando dimensione, mai la stessa carta di fila
+    const carta = Z.estrai(mazzo, lista);
+    S.ultimo = carta.key;
     const field = parseInt(document.getElementById('num-stimuli').value) || 0;
     S.n++;
-    const campo = Z.campo(gruppo, bers, field);
-    S.corrente = { n: S.n, chiave: 'cf_' + S.n, bers, gruppo, campo, dom: Z.domanda(S.modo, bers), scelta: -1, fatto: null };
+    const t = Z.turno(S.info, S.varia, carta, field);
+    S.corrente = Object.assign(t, { n: S.n, chiave: 'cf_' + S.n, scelta: -1, fatto: null });
     mostraAzSogg(stage);
     if (avvia !== false) window._startTDCountdown();
 }
 
+function _azVariaHtml(S) {
+    const on = (v) => S.varia === v;
+    return `<div class="cf-varia" role="group" aria-label="Che cosa cambia nel field">
+        <span class="cf-varia-t">Varia:</span>
+        <button type="button" class="${on('soggetto') ? 'on' : ''}" aria-pressed="${on('soggetto')}" onclick="setVariaAzSogg('soggetto')" title="Cambia il soggetto: stessa azione, persone diverse">Soggetto</button>
+        <button type="button" class="${on('azione') ? 'on' : ''}" aria-pressed="${on('azione')}" onclick="setVariaAzSogg('azione')" title="Cambia l'azione: stesso soggetto, azioni diverse">Azione</button>
+    </div>`;
+}
+
 function mostraAzSogg(stage) {
-    const S = state._azSogg;
-    if (!S || !S.corrente) return;
+    const S = state._azSogg, Z = window.TiceAzioni;
+    if (!S || !stage) return;
+    const avvisi = Z.avvisi(S.info, S.varia);
+    const nota = avvisi.length && !S.avvisoChiuso ? `<div class="cf-avviso" role="status"><i class="fa-solid fa-triangle-exclamation"></i><span>${avvisi.map(a => escapeHtml(a)).join(' &middot; ')}</span><button type="button" onclick="state._azSogg.avvisoChiuso=true; this.parentNode.remove()" title="Chiudi" aria-label="Chiudi l'avviso"><i class="fa-solid fa-xmark"></i></button></div>` : '';
+    const barra = (conta) => `<div class="cf-bar">
+            <span class="cf-titolo"><i class="fa-solid fa-user-group"></i> Chi fa cosa</span>
+            ${_azVariaHtml(S)}
+            ${conta ? `<span class="cf-conta">Turno ${S.corrente.n}</span>` : ''}
+            ${conta ? `<button class="btn btn-sm btn-ghost" onclick="skipAzSoggRound()" style="padding:3px 10px; font-size:0.7rem;" title="Salta (S)" aria-label="Salta il turno"><i class="fa-solid fa-forward-step"></i></button>` : ''}
+        </div>`;
+    if (!S.corrente) {
+        stage.innerHTML = `<div class="cf-wrap">${barra(false)}
+            <div class="cf-vuoto">
+                <i class="fa-solid fa-user-group fa-3x"></i>
+                <p><b>Chi fa cosa</b> &ndash; ${S.varia === 'azione' ? 'Varia azione' : 'Varia soggetto'}: nessuna carta giocabile.<br>${Z.perche(S.info, S.varia)}</p>
+                ${nota}
+            </div></div>`;
+        return;
+    }
     const c = S.corrente, d = c.dom;
     const n = c.campo.length;
     const w = (stage && stage.clientWidth) || window.innerWidth || 800;
     let cols = n <= 2 ? n : n <= 4 ? 2 : n <= 6 ? 3 : n <= 12 ? 4 : 5;
     if (w < 520) cols = n <= 2 ? n : (n <= 4 ? 2 : (n <= 6 && w >= 430 ? 3 : (n <= 6 ? 2 : 3)));
     const righe = Math.ceil(n / cols);
-    const icona = S.modo === 'cosa' ? 'fa-person-running' : 'fa-user-group';
     stage.innerHTML = `
     <div class="cf-wrap">
-        <div class="cf-bar">
-            <span class="cf-titolo"><i class="fa-solid ${icona}"></i> ${escapeHtml(d.titolo)}</span>
-            <span class="cf-conta">Turno ${c.n}</span>
-            <button class="btn btn-sm btn-ghost" onclick="skipAzSoggRound()" style="padding:3px 10px; font-size:0.7rem;" title="Salta (S)" aria-label="Salta il turno"><i class="fa-solid fa-forward-step"></i></button>
-        </div>
-        ${S.nota || ''}
+        ${barra(true)}
+        ${nota}
         <div class="cf-operatore" aria-label="Per chi somministra">
             <img src="${imgUrl(c.bers)}" alt="" onerror="handleImgError(this, '${jsAttr(c.bers.label)}')">
             <div class="cf-testi">
-                <div class="cf-dom">${escapeHtml(d.domanda)}</div>
+                <div class="cf-dom">${escapeHtml(d.domanda)} <span class="cf-chip">${d.varia === 'azione' ? 'varia azione' : 'varia soggetto'}</span></div>
                 <div class="cf-ris">Risposta attesa: <b>${escapeHtml(d.risposta)}</b></div>
+                ${d.nota ? `<div class="cf-nota"><i class="fa-solid fa-circle-info"></i> ${escapeHtml(d.nota)}</div>` : ''}
             </div>
         </div>
         <div class="cf-campo" id="cf-campo" style="grid-template-columns:repeat(${cols}, minmax(0, 1fr)); grid-template-rows:repeat(${righe}, minmax(90px, 1fr));">
@@ -1417,6 +1433,25 @@ function mostraAzSogg(stage) {
     if (c.fatto !== null) coloraAzSogg(c.fatto);
     if (c.scelta >= 0) { const el = document.getElementById('cf-carta-' + c.scelta); if (el) el.classList.add('cf-scelta'); }
 }
+
+// Il tasto «Varia: Soggetto | Azione»: vale da subito, anche a meta' partita, e si ricorda
+window.setVariaAzSogg = (v) => {
+    const S = state._azSogg, Z = window.TiceAzioni;
+    if (!S) return;
+    v = Z.variaValida(v);
+    if (S.varia === v) return;
+    S.varia = v;
+    _azVariaSalva(v);
+    const cur = S.corrente;
+    if (S.bloccato) { mostraAzSogg(document.getElementById('game-stage')); return; } // risposta appena segnata: il prossimo turno seguira' la nuova scelta
+    clearTimeout(S.timer);
+    // il turno non ancora segnato torna in cima al suo mazzo e se ne estrae uno nuovo
+    if (cur && cur.fatto === null) {
+        const m = S.mazzi[cur.varia];
+        if (m) m.coda.unshift(cur.carta);
+    }
+    prossimoAzSogg();
+};
 
 // il bambino ha toccato una carta: si evidenzia (non e' un punteggio: lo segna chi somministra)
 window.sceltaAzSogg = (i) => {
@@ -1441,7 +1476,7 @@ window._azSoggHandleScore = (result) => {
     const S = state._azSogg, Z = window.TiceAzioni;
     if (!S || !S.corrente || S.bloccato || !state.session.active) return false;
     const c = S.corrente, it = c.bers;
-    const turno = { chiave: c.chiave, label: Z.etichetta(it), azione: Z.azioneDi(it), soggetto: Z.soggettoDi(it) };
+    const turno = { chiave: c.chiave, label: Z.etichetta(it), azione: Z.azioneDi(it), soggetto: Z.soggettoDi(it), varia: c.varia };
     if (it._setId) { turno.setId = it._setId; turno.setName = it._setName; turno.setCat = it._setCat; }
     S.turni = S.turni.filter(t => t.chiave !== c.chiave).concat([turno]);
     S.storico[c.chiave] = c;
@@ -1463,13 +1498,14 @@ window._azSoggUndone = (chiave) => {
     clearTimeout(S.timer);
     const c = S.storico[chiave];
     if (!c) { S.bloccato = false; return; }
-    // il turno gia' estratto ma non segnato torna in cima al mazzo
+    // il turno gia' estratto ma non segnato torna in cima al suo mazzo
     const cur = S.corrente;
-    if (cur && cur !== c && cur.fatto === null) S.mazzo.coda.unshift({ gruppo: S.gruppi.indexOf(cur.gruppo), item: cur.bers });
+    if (cur && cur !== c && cur.fatto === null && S.mazzi[cur.varia]) S.mazzi[cur.varia].coda.unshift(cur.carta);
     S.turni = S.turni.filter(t => t.chiave !== chiave);
     delete S.storico[chiave];
     c.fatto = null; c.scelta = -1;
     S.corrente = c;
+    S.ultimo = c.carta.key;
     S.bloccato = false;
     mostraAzSogg(document.getElementById('game-stage'));
     window._startTDCountdown();
@@ -2553,7 +2589,7 @@ window.undoLastAction = () => {
         if (state.session.scoreHistory && state.session.scoreHistory.length > 0) {
             removedId = state.session.scoreHistory.pop();
 
-            if ((engine === 'chi_lo_fa' || engine === 'cosa_fa') && typeof window._azSoggUndone === 'function') window._azSoggUndone(removedId);
+            if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine) && typeof window._azSoggUndone === 'function') window._azSoggUndone(removedId);
             if (engine === 'intensive_tact' && typeof window._intTactUndone === 'function') window._intTactUndone(removedId);
             const currentIndex = (engine === 'tact') ? state.tactIndex : state.ranIndex;
             if (removedId === currentIndex) {

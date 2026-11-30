@@ -821,7 +821,7 @@ function _updateMultiSetScoreUI() {
 }
 
 // --- LABEL TOGGLE ---
-const LABEL_ENGINES = ['tact', 'intensive_tact', 'ran', 'ran_intensivo', 'tombola', 'topologia', 'zoom', 'chi_lo_fa', 'cosa_fa'];
+const LABEL_ENGINES = ['tact', 'intensive_tact', 'ran', 'ran_intensivo', 'tombola', 'topologia', 'zoom', 'chi_cosa', 'chi_lo_fa', 'cosa_fa'];
 
 window.toggleLabelsVisibility = () => {
     const stage = document.getElementById('game-stage');
@@ -1359,7 +1359,7 @@ window.startGame = () => {
     }
 
     let playItems = state.items.filter(i => !i.hidden);
-    // «Chi lo fa?» / «Cosa fa?»: il field e' il numero di carte per domanda, non un taglio degli stimoli
+    // «Chi fa cosa»: il field e' il numero di carte per domanda, non un taglio degli stimoli
     const _isAzSogg = !!(window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine));
 
     if (_isAzSogg) {
@@ -1686,7 +1686,7 @@ window.recordResponse = (result) => {
             if (typeof showSessionNameInput === 'function') showSessionNameInput();
             return;
         }
-    } else if (engine === 'chi_lo_fa' || engine === 'cosa_fa') {
+    } else if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine)) {
         // un turno = una risposta: il risultato e' registrato dal gioco (con azione e soggetto), poi si passa al turno dopo
         if (typeof window._azSoggHandleScore === 'function') {
             if (!window._azSoggHandleScore(result)) return;
@@ -1943,7 +1943,7 @@ function handleShortcuts(e) {
         const skipEngine = (typeof getModeEngine === 'function') ? getModeEngine(document.getElementById('mode-select').value) : '';
         if (skipEngine === 'intruso' && typeof window.skipIntrusoRound === 'function') window.skipIntrusoRound();
         else if (skipEngine === 'categorizzazione' && typeof window.skipCatRound === 'function') window.skipCatRound();
-        else if ((skipEngine === 'chi_lo_fa' || skipEngine === 'cosa_fa') && typeof window.skipAzSoggRound === 'function') window.skipAzSoggRound();
+        else if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(skipEngine) && typeof window.skipAzSoggRound === 'function') window.skipAzSoggRound();
     }
 }
 
@@ -2331,7 +2331,7 @@ async function _doSaveSession(p, noteText) {
         if (state.mergedSets && state.mergedSets.length > 1 && _intRiep.setBreakdown.length) {
             sessionData.setBreakdown = _intRiep.setBreakdown.map(sb => ({ ...sb, variantIndex: _v }));
         }
-    } else if ((engine === 'chi_lo_fa' || engine === 'cosa_fa') && window.TiceAzioni && state._azSogg) {
+    } else if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine) && state._azSogg) {
         // la coppia azione + soggetto di ogni turno risposto («bere · nonno»); con piu' set insieme anche il set
         const _r = window.TiceAzioni.riepilogo(state._azSogg.turni, state.session.itemResults, (state.mergedSets || []).map(m => m.id));
         if (_r.itemDetails.length) sessionData.itemDetails = _r.itemDetails;
@@ -2564,7 +2564,7 @@ function renderLibCard(s, idxInCat, catLength) {
     // Mode labels
     const modesHtml = (s.modes && s.modes.length > 0)
         ? `<div style="display:flex; gap:3px; flex-wrap:wrap; margin-top:2px;">
-            ${s.modes.map(m => `<span style="font-size:0.6rem; padding:1px 5px; border-radius:4px; background:rgba(99,102,241,0.15); color:var(--accent-color);">${getModeLabel ? getModeLabel(m) : m}</span>`).join('')}
+            ${normalizzaModi(s.modes).map(m => `<span style="font-size:0.6rem; padding:1px 5px; border-radius:4px; background:rgba(99,102,241,0.15); color:var(--accent-color);">${getModeLabel ? getModeLabel(m) : m}</span>`).join('')}
            </div>`
         : '';
 
@@ -2748,7 +2748,7 @@ window.deleteSet = async (id) => {
 const MODE_ICONS = {
     tact: 'fa-hand-pointer', intensive_tact: 'fa-arrows-rotate', ran: 'fa-bolt', ran_intensivo: 'fa-dumbbell', fluenza: 'fa-comment-dots',
     tombola: 'fa-table-cells', tombola_sonora: 'fa-volume-high', memory: 'fa-clone',
-    search_find: 'fa-magnifying-glass', intraverbal_scenari: 'fa-comments', chi_lo_fa: 'fa-user-group', cosa_fa: 'fa-person-running',
+    search_find: 'fa-magnifying-glass', intraverbal_scenari: 'fa-comments', chi_cosa: 'fa-user-group', chi_lo_fa: 'fa-user-group', cosa_fa: 'fa-user-group',
     pool_random: 'fa-shuffle', pool_intraverbal: 'fa-random', intruso: 'fa-ban',
     topologia: 'fa-map-pin', sequenze: 'fa-arrow-right-arrow-left', categorizzazione: 'fa-sitemap',
     zoom: 'fa-search-plus', quaderno: 'fa-book-open', quaderno_task: 'fa-list-check',
@@ -2915,6 +2915,7 @@ function closeModeDropdown() {
 }
 
 window.selectModeFromDropdown = (modeKey) => {
+    modeKey = normalizzaModo(modeKey); // «chi_lo_fa» / «cosa_fa» (vecchi) -> «chi_cosa»
     const select = document.getElementById('mode-select');
     if (select) { select.value = modeKey; }
     closeModeDropdown();
@@ -3063,7 +3064,7 @@ window.resetActivityLayoutEdit = () => { _editingLayout = getDefaultActivityLayo
 
 // --- CUSTOM MODE CREATION ---
 window.openAddCustomMode = () => {
-    const engines = Object.entries(BUILTIN_MODES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+    const engines = Object.entries(BUILTIN_MODES).filter(([k]) => !LEGACY_MODES[k]).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
     const groups = _editingLayout.groups.map((g, i) => `<option value="${i}">${g.name || '(Principale)'}</option>`).join('');
 
     const html = `

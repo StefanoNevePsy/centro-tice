@@ -520,44 +520,68 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     ok(await p.evaluate(() => { const m = document.querySelector('.tice-main'); let fuori = 0; document.querySelectorAll('#tice *').forEach((e) => { if (e.getBoundingClientRect().right > innerWidth + 1) fuori++; }); return m.scrollWidth <= m.clientWidth + 1 && fuori === 0; }), 'gioco diretto, telefono: la scheda con il dettaglio per set sta nello schermo (nessun elemento esce a destra)');
     await p.setViewportSize({ width: 1100, height: 900 }); await attesa(300);
 
-    // ---- «Chi lo fa?» e «Cosa fa?»: stesse immagini con la stessa parola, soggetti diversi (js/tice-azioni.js, editor, game-modes.js) ----
+    // ---- «Chi fa cosa»: soggetti e azioni, ognuno con le proprie varianti (js/tice-azioni.js, editor, game-modes.js) ----
     await p.evaluate(() => { try { closePatients(); } catch (e) { /* già chiusa */ } });
     await p.evaluate(() => { try { TiceHome.chiudi(); } catch (e) { /* già chiusa */ } });
-    // il set di prova: 2 azioni × 3 soggetti, ancora senza soggetto (si assegna dall'editor)
+    // il set di prova: 2 azioni × 3 soggetti × 2 varianti = 12 immagini, ancora senza soggetto (si assegna dall'editor)
     await p.evaluate(async () => {
-      const img = (t, i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="hsl(${i * 47},70%,60%)"/><text x="60" y="64" font-size="14" text-anchor="middle" fill="#fff">${t}</text></svg>`);
-      const items = []; ['bere', 'mangiare'].forEach((a, ai) => [1, 2, 3].forEach((n) => items.push({ label: a, url: img(a + n, ai * 3 + n) })));
-      const s = { id: 'az1', name: 'Azioni 1', category: 'Prova', modes: ['tact'], items, date: new Date().toISOString() };
+      const img = (t, i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="hsl(${i * 29},70%,60%)"/><text x="60" y="64" font-size="14" text-anchor="middle" fill="#fff">${t}</text></svg>`);
+      const items = []; ['beve', 'mangia la mela'].forEach((a, ai) => [1, 2, 3, 4, 5, 6].forEach((n) => items.push({ label: a, url: img(a.slice(0, 3) + n, ai * 6 + n) })));
+      const s = { id: 'az1', name: 'Azioni 1', category: 'Prova', modes: ['tact', 'chi_lo_fa'], items, date: new Date().toISOString() };
       await DB.saveSet(s); state.savedSets.push(s);
       state.patients.push({ id: 'p-az', name: 'Prova Azioni', history: [] });
+      try { localStorage.removeItem('chi_cosa_varia'); } catch (e) { /* niente */ }
     });
     const tienigs = await p.evaluate(() => state.savedSets.filter((s) => s.id === 'gs1' || s.id === 'gs2').map((s) => JSON.parse(JSON.stringify(s))));
-    // editor: assegnazione rapida dei soggetti (3 soggetti distribuiti in ordine dentro ogni azione)
+    // editor: organizzazione per soggetto e azione, assegnazione rapida
     await p.evaluate(() => editSet('az1')); await attesa(400);
-    ok(await p.locator('#editor-list .editor-item input[list="sogg-lista"]').count() === 6 && /0 \/ 6 con soggetto/.test(await p.locator('#modal-editor').innerText()), 'editor: ogni immagine ha il campo «Soggetto» e il contatore dice 0 / 6');
-    await p.click('#modal-editor button:has-text("Soggetti")'); await attesa(200);
-    ok(await p.locator('#editor-list .sogg-sel').count() === 6, 'editor: il pannello «Soggetti» mette una casella di selezione a ogni immagine');
+    ok(await p.locator('#editor-list .editor-item input[list="sogg-lista"]').count() === 12 && /0 soggetti · 2 azioni · 0 carte · 12 immagini/.test(await p.locator('#modal-editor').innerText()), 'editor: ogni immagine ha il campo «Soggetto» e il riepilogo dice 0 soggetti · 2 azioni · 12 immagini');
+    ok(await p.evaluate(() => [...document.querySelectorAll('#modal-editor button')].some((b) => /Chi fa cosa/.test(b.innerText))), 'editor: il pulsante è «Chi fa cosa»');
+    await p.click('#modal-editor button:has-text("Chi fa cosa")'); await attesa(200);
+    ok(await p.locator('#editor-list .sogg-sel').count() === 12 && await p.locator('#editor-list .editor-item input[list="azione-lista"]').count() === 12, 'editor: il pannello mette una casella di selezione e il campo «Azione» a ogni immagine');
+    ok(await p.locator('.ed-gruppo-soggetto').count() === 1 && /Senza soggetto/.test(await p.locator('.ed-gruppo-soggetto').first().innerText()) && await p.locator('.ed-gruppo-azione').count() === 2, 'editor: senza soggetti, tutto sta nel gruppo «Senza soggetto» diviso per azione');
     await p.fill('#sogg-input', 'nonno, mamma, bambino'); await p.click('#modal-editor button:has-text("Distribuisci per azione")'); await attesa(200);
-    ok(await p.evaluate(() => state.editingItems.map((i) => i.label + ':' + i.soggetto).join()) === 'bere:nonno,bere:mamma,bere:bambino,mangiare:nonno,mangiare:mamma,mangiare:bambino', 'editor: «Distribuisci per azione» assegna nonno/mamma/bambino dentro ogni azione');
+    ok(await p.evaluate(() => state.editingItems.map((i) => i.label[0] + ':' + i.soggetto).join()) === 'b:nonno,b:mamma,b:bambino,b:nonno,b:mamma,b:bambino,m:nonno,m:mamma,m:bambino,m:nonno,m:mamma,m:bambino', 'editor: «Distribuisci per azione» assegna nonno/mamma/bambino dentro ogni azione');
+    ok(await p.locator('.ed-gruppo-soggetto').count() === 3 && await p.locator('.ed-gruppo-azione').count() === 6 && await p.evaluate(() => [...document.querySelectorAll('.ed-gruppo-azione')].every((g) => g.querySelectorAll('.editor-item').length === 2)), 'editor: l\'elenco si raggruppa in 3 soggetti × 2 azioni, ognuna con 2 varianti');
+    ok(/2 varianti/.test(await p.locator('.ed-gruppo-azione').first().innerText()) && /3 soggetti · 2 azioni · 6 carte · 12 immagini/.test(await p.locator('#modal-editor').innerText()), 'editor: ogni azione dice quante varianti ha e il riepilogo conta 6 carte');
     // una per una, e a più immagini spuntate
-    await p.locator('#editor-list .editor-item input[list="sogg-lista"]').nth(5).fill('  zia '); await p.keyboard.press('Tab'); await attesa(200);
-    ok(await p.evaluate(() => state.editingItems[5].soggetto) === 'zia', 'editor: il soggetto di una singola immagine si scrive nella sua riga (spazi ripuliti)');
-    await p.locator('#editor-list .sogg-sel').nth(0).check(); await p.locator('#editor-list .sogg-sel').nth(1).check();
-    await p.fill('#sogg-input', 'papà'); await p.click('#modal-editor button:has-text("Assegna ai selezionati")'); await attesa(200);
-    ok(await p.evaluate(() => state.editingItems.slice(0, 2).map((i) => i.soggetto).join()) === 'papà,papà', 'editor: «Assegna ai selezionati» dà lo stesso soggetto alle immagini spuntate');
+    await p.evaluate(() => { state.editingItems[11].soggetto = 'zia'; renderEditorList(); });
+    ok(await p.evaluate(() => state.editingItems[11].soggetto) === 'zia' && /soggetti con una sola azione[^\n]*zia/.test(await p.locator('#modal-editor').innerText()), 'editor: il soggetto di una singola immagine si cambia nella sua riga e il riepilogo avvisa che «zia» ha una sola azione');
+    await p.locator('#ed-row-5 input[list="sogg-lista"]').fill('  zio '); await p.keyboard.press('Tab'); await attesa(200);
+    ok(await p.evaluate(() => state.editingItems[5].soggetto) === 'zio', 'editor: scrivendo nella riga il soggetto si ripulisce dagli spazi');
+    await p.locator('#ed-row-0 .sogg-sel').check(); await p.locator('#ed-row-3 .sogg-sel').check();
+    await p.fill('#sogg-input', 'papà'); await p.fill('#azione-input', 'sorseggia'); await p.click('#modal-editor button:has-text("Assegna ai selezionati")'); await attesa(200);
+    ok(await p.evaluate(() => [0, 3].map((k) => state.editingItems[k]).map((i) => i.soggetto + '/' + i.azione + '/' + i.label).join()) === 'papà/sorseggia/beve,papà/sorseggia/beve', 'editor: «Assegna ai selezionati» dà soggetto e azione alle immagini spuntate (l\'etichetta resta)');
+    ok(await p.locator('.ed-gruppo-soggetto').filter({ hasText: 'papà' }).locator('.ed-gruppo-azione', { hasText: 'sorseggia' }).count() === 1, 'editor: il gruppo segue l\'azione assegnata (papà → sorseggia, 2 varianti)');
     await p.click('#modal-editor button:has-text("Seleziona senza soggetto")'); await attesa(100);
     ok(await p.locator('#editor-list .sogg-sel:checked').count() === 0, 'editor: «Seleziona senza soggetto» non seleziona niente se tutte lo hanno');
-    // si rimette com'era voluto: nonno, mamma, bambino / nonno, mamma, zia
-    await p.fill('#sogg-input', 'nonno, mamma, bambino'); await p.click('#modal-editor button:has-text("Distribuisci per azione")'); await attesa(200);
-    await p.evaluate(() => { state.editingItems[5].soggetto = 'zia'; });
+    // si rimette com'era voluto
+    await p.evaluate(() => { state.editingItems.forEach((i, k) => { delete i.azione; i.soggetto = ['nonno', 'mamma', 'bambino'][(k % 6) % 3]; }); renderEditorList(); });
+    // l'azione può essere diversa dall'etichetta: «Il nonno beve» resta nel gruppo «beve»
+    await p.evaluate(() => { state.editingItems[0].label = 'Il nonno beve'; renderEditorList(); });
+    await p.locator('#ed-row-0 input[list="azione-lista"]').fill('beve'); await p.keyboard.press('Tab'); await attesa(200);
+    ok(await p.evaluate(() => state.editingItems[0].azione === 'beve' && TiceAzioni.azioneDi(state.editingItems[0]) === 'beve') && await p.locator('.ed-gruppo-soggetto').filter({ hasText: 'nonno' }).locator('.ed-gruppo-azione', { hasText: 'beve' }).count() >= 1, 'editor: il campo «Azione» (etichetta «Il nonno beve», azione «beve») tiene l\'immagine nel gruppo giusto');
+    await p.evaluate(() => { state.editingItems[0].label = 'beve'; delete state.editingItems[0].azione; renderEditorList(); });
+    // aggiunta rapida di una variante e di una nuova azione
+    const nRighe0 = await p.evaluate(() => state.editingItems.length);
+    await p.locator('.ed-gruppo-soggetto').filter({ hasText: 'mamma' }).locator('.ed-gruppo-azione', { hasText: 'beve' }).locator('button:has-text("variante")').first().click(); await attesa(300);
+    ok(await p.evaluate((n) => { const it = state.editingItems[state.editingItems.length - 1]; return state.editingItems.length === n + 1 && it.label === 'beve' && it.soggetto === 'mamma' && !it.url && state.activeEditorIndex === n; }, nRighe0), 'editor: «+ variante» aggiunge una riga con lo stesso soggetto e la stessa azione, già attiva');
+    ok(/3 varianti/.test(await p.locator('.ed-gruppo-soggetto').filter({ hasText: 'mamma' }).locator('.ed-gruppo-azione', { hasText: 'beve' }).first().innerText()), 'editor: l\'azione mostra 3 varianti');
+    await p.evaluate(() => { window.themedPrompt = async () => 'dorme'; }); await p.locator('.ed-gruppo-soggetto').filter({ hasText: 'bambino' }).locator('button:has-text("azione")').first().click(); await attesa(300);
+    ok(await p.evaluate(() => { const it = state.editingItems[state.editingItems.length - 1]; return it.label === 'dorme' && it.soggetto === 'bambino'; }), 'editor: «+ azione» di un soggetto aggiunge la primaAz immagine di una nuova azione');
+    await p.evaluate(() => { deleteEditorItem(state.editingItems.length - 1); deleteEditorItem(state.editingItems.length - 1); });
+    ok(await p.evaluate(() => state.editingItems.length) === nRighe0, 'editor: le righe provvisorie si tolgono');
+    ok(await p.evaluate(() => { const o = TiceAzioni.organizza(state.editingItems); return o.soggetti.length === 3 && o.mancanti.senzaSoggetto === 0; }), 'editor: dopo le modifiche il set ha 3 soggetti completi');
     await p.evaluate(() => saveEditorChanges()); await attesa(800);
     const salvato = await p.evaluate(() => { const s = state.savedSets.find((x) => x.id === 'az1'); return { sogg: s.items.map((i) => i.soggetto).join(), modes: s.modes }; });
-    ok(salvato.sogg === 'nonno,mamma,bambino,nonno,mamma,zia' && salvato.modes.includes('chi_lo_fa') && salvato.modes.includes('cosa_fa') && salvato.modes.includes('tact'), 'editor: il soggetto si salva con il set e la prima volta le due modalità si attivano da sole (' + salvato.modes.join() + ')');
+    ok(salvato.sogg === 'nonno,mamma,bambino,nonno,mamma,bambino,nonno,mamma,bambino,nonno,mamma,bambino' && salvato.modes.includes('chi_cosa') && salvato.modes.includes('tact') && !salvato.modes.includes('chi_lo_fa') && !salvato.modes.includes('cosa_fa'), 'editor: il soggetto si salva con il set; il modo vecchio diventa «Chi fa cosa» (' + salvato.modes.join() + ')');
     await p.evaluate((l) => { l.forEach((s) => { if (!state.savedSets.some((x) => x.id === s.id)) state.savedSets.push(s); }); try { document.getElementById('modal-library').classList.remove('open'); } catch (e) { /* niente */ } }, tienigs);
-    // il set è compatibile con le due modalità e i nomi sono leggibili ovunque
-    ok(await p.evaluate(() => getModeLabel('chi_lo_fa') + '|' + getModeLabel('cosa_fa') + '|' + MODES_CONFIG.chi_lo_fa + '|' + TiceHome.strumenti.etichettaModo('cosa_fa')) === 'Chi lo fa?|Cosa fa?|Chi lo fa?|Cosa fa?', 'nomi leggibili: «Chi lo fa?» e «Cosa fa?» (menu, elenchi, cartella)');
-    ok(await p.evaluate(() => [...document.getElementById('mode-select').options].map((o) => o.text.trim()).filter((t) => /Chi lo fa|Cosa fa/.test(t)).length) >= 2, 'menu dei giochi: le due modalità ci sono');
-    // export/import e sincronizzazione: il soggetto passa, e le 6 immagini con la stessa parola non si fondono
+    // una sola modalità, con un nome leggibile ovunque; i nomi vecchi restano come alias
+    ok(await p.evaluate(() => getModeLabel('chi_cosa') + '|' + MODES_CONFIG.chi_cosa + '|' + TiceHome.strumenti.etichettaModo('chi_cosa')) === 'Chi fa cosa|Chi fa cosa|Chi fa cosa', 'nome leggibile: «Chi fa cosa» (menu, elenchi, cartella)');
+    ok(await p.evaluate(() => { const o = [...document.getElementById('mode-select').options].map((x) => x.value); return o.includes('chi_cosa') && !o.includes('chi_lo_fa') && !o.includes('cosa_fa'); }), 'menu dei giochi: una sola voce «Chi fa cosa», senza le due vecchie');
+    ok(await p.evaluate(() => getModeEngine('chi_lo_fa') === 'chi_cosa' && getModeEngine('cosa_fa') === 'chi_cosa' && /Chi fa cosa/.test(getModeLabel('chi_lo_fa')) && /Chi fa cosa/.test(getModeLabel('cosa_fa')) && !!MODES_CONFIG.chi_lo_fa), 'dati vecchi: «chi_lo_fa» e «cosa_fa» sono alias di «chi_cosa» (motore e nome leggibile)');
+    ok(await p.evaluate(() => { const l = getActivityLayout(); const t = l.groups.flatMap((g) => g.modes); return t.filter((m) => m === 'chi_cosa').length === 1 && !t.includes('chi_lo_fa') && !t.includes('cosa_fa'); }), 'menu: un elenco personalizzato salvato con le due vecchie modalità ne mostra una sola');
+    // export/import e sincronizzazione: soggetto e azione passano, le varianti non si fondono
     const unione = await p.evaluate(() => {
       const loc = JSON.parse(JSON.stringify(state.savedSets.find((x) => x.id === 'az1')));
       const inc = JSON.parse(JSON.stringify(loc)); inc.items[1].soggetto = 'nonna';
@@ -566,146 +590,198 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
       const m2 = mergeSets(loc, vecchio);
       const nuovo = JSON.parse(JSON.stringify(loc)); nuovo.items.forEach((i) => delete i.soggetto); const m3 = mergeSets(nuovo, loc);
       const copia = JSON.parse(JSON.stringify(loc)); copia.items = copia.items.concat([{ label: 'correre', url: 'x' }]);
-      return { n: m.items.length, s: m.items.map((i) => i.soggetto).join(), n2: m2.items.length, s2: m2.items.map((i) => i.soggetto).join(), n3: m3.items.length, s3: m3.items.map((i) => i.soggetto).join(), n4: mergeSets(loc, copia).items.length };
+      const conAz = JSON.parse(JSON.stringify(loc)); conAz.items[0].azione = 'beve'; const m5 = mergeSets(JSON.parse(JSON.stringify(loc)), conAz);
+      const legacy = mergeSets({ ...loc, modes: ['chi_lo_fa'] }, { ...loc, modes: ['cosa_fa', 'tact'] });
+      return { n: m.items.length, s: m.items.map((i) => i.soggetto).join(), n2: m2.items.length, n3: m3.items.length, s3: m3.items.map((i) => i.soggetto).join(), n4: mergeSets(loc, copia).items.length, n5: m5.items.length, modi: legacy.modes.join() };
     });
-    ok(unione.n === 6 && unione.s === 'nonno,nonna,bambino,nonno,mamma,zia' && unione.n2 === 6 && /nonno,mamma,bambino,nonno,mamma,zia/.test(unione.s2) && unione.n3 === 6 && unione.s3 === 'nonno,mamma,bambino,nonno,mamma,zia' && unione.n4 === 7,
-      'sincronizzazione dei set: le immagini con la stessa parola restano distinte e il soggetto passa (' + JSON.stringify(unione) + ')');
+    ok(unione.n === 12 && unione.s.startsWith('nonno,nonna,bambino') && unione.n2 === 12 && unione.n3 === 12 && unione.s3 === 'nonno,mamma,bambino,nonno,mamma,bambino,nonno,mamma,bambino,nonno,mamma,bambino' && unione.n4 === 13 && unione.n5 >= 12 && unione.n5 <= 13 && unione.modi === 'chi_cosa,tact',
+      'sincronizzazione dei set: le varianti restano distinte, soggetto e azione passano, i modi vecchi diventano uno (' + JSON.stringify(unione) + ')');
 
-    // ---- «Chi lo fa?» dal menu dei giochi ----
-    const turnoAz = () => p.evaluate(() => { const S = state._azSogg; return S && S.corrente ? { n: S.corrente.n, dom: document.querySelector('.cf-dom') && document.querySelector('.cf-dom').innerText, ris: document.querySelector('.cf-ris b') && document.querySelector('.cf-ris b').innerText, carte: document.querySelectorAll('#cf-campo .cf-carta').length, chiave: S.mazzo.ultimo, titolo: document.querySelector('.cf-titolo').innerText.trim() } : null; });
-    await p.evaluate(() => { document.getElementById('session-type-select').value = 'independent'; onSessionTypeChange(); setGlobalPatient('p-az'); selectModeFromDropdown('chi_lo_fa'); loadSelectedSet('az1'); }); await attesa(500);
+    // ---- «Chi fa cosa» dal menu dei giochi: Varia soggetto ----
+    const turnoAz = () => p.evaluate(() => {
+      const S = state._azSogg; if (!S || !S.corrente) return null; const c = S.corrente, Z = TiceAzioni, d = document.querySelector('.cf-dom');
+      return { n: c.n, varia: c.varia, dom: d ? d.childNodes[0].textContent.trim() : '', ris: document.querySelector('.cf-ris b') && document.querySelector('.cf-ris b').innerText, carte: document.querySelectorAll('#cf-campo .cf-carta').length, chiave: c.carta.key,
+        sogg: c.campo.map(Z.soggettoDi), azi: c.campo.map(Z.azioneDi), variante: c.carta.varianti.includes(c.bers), titolo: document.querySelector('.cf-titolo').innerText.trim() };
+    });
+    await p.evaluate(() => { document.getElementById('session-type-select').value = 'independent'; onSessionTypeChange(); setGlobalPatient('p-az'); selectModeFromDropdown('chi_cosa'); loadSelectedSet('az1'); }); await attesa(500);
     let t1 = await turnoAz();
-    ok(t1 && /^CHI LO FA\?$/i.test(t1.titolo) && t1.carte === 3 && /Chi lo fa: «(bere|mangiare)»\?/.test(t1.dom) && ['nonno', 'mamma', 'bambino', 'zia'].includes(t1.ris), '«Chi lo fa?»: esce un\'azione, 3 carte (le 3 immagini di quell\'azione) e la risposta attesa (' + (t1 && t1.dom) + ' → ' + (t1 && t1.ris) + ')');
-    ok(await p.evaluate(() => state.session.usesField === true && !!document.querySelector('.cf-operatore')), '«Chi lo fa?»: usa il field e mostra discretamente domanda e risposta a chi somministra');
-    // il field decide le carte (con più carte di quelle disponibili si mostrano quelle disponibili)
+    ok(t1 && /^CHI FA COSA$/i.test(t1.titolo) && t1.varia === 'soggetto' && t1.carte === 3 && /^Chi (beve|mangia la mela)\?$/.test(t1.dom) && ['nonno', 'mamma', 'bambino'].includes(t1.ris), '«Chi fa cosa»: parte con «Varia soggetto», 3 carte e la risposta attesa (' + (t1 && t1.dom) + ' → ' + (t1 && t1.ris) + ')');
+    ok(t1 && new Set(t1.sogg).size === 3 && new Set(t1.azi).size === 1 && t1.variante && t1.sogg.includes(t1.ris), '«Varia soggetto»: soggetti tutti diversi con la stessa azione, il bersaglio è una variante della sua carta');
+    ok(await p.evaluate(() => { const b = [...document.querySelectorAll('.cf-varia button')]; return b.length === 2 && b[0].classList.contains('on') && b[0].getAttribute('aria-pressed') === 'true' && b[1].getAttribute('aria-pressed') === 'false' && /varia/i.test(document.querySelector('.cf-varia').innerText); }), 'tasto «Varia: Soggetto | Azione» ben visibile, con «Soggetto» attivo');
+    ok(await p.evaluate(() => state.session.usesField === true && !!document.querySelector('.cf-operatore')), '«Chi fa cosa»: usa il field e mostra discretamente domanda e risposta a chi somministra');
     await p.selectOption('#num-stimuli', '3'); await attesa(300);
-    ok((await turnoAz()).carte === 3, '«Chi lo fa?»: field 3 → 3 carte');
+    ok((await turnoAz()).carte === 3, 'field 3 → 3 carte (soggetti diversi)');
     await p.evaluate(() => { const s = document.getElementById('num-stimuli'); s.value = '0'; });
     await p.evaluate(() => startGame()); await attesa(300);
-    // tocco su una carta: evidenzia la scelta del bambino ma non segna niente
+    ok((await turnoAz()).carte === 3 && await p.evaluate(() => state._azSogg.varia) === 'soggetto', 'field 0 (tutte) → 3 carte; ripartendo resta «Varia soggetto»');
     await p.click('#cf-carta-0'); await attesa(100);
-    ok(await p.evaluate(() => document.querySelector('#cf-carta-0').classList.contains('cf-scelta') && state.session.total === 0), '«Chi lo fa?»: toccare una carta evidenzia la scelta, non segna il punteggio');
-    // si gioca: V, X, V, V (tasti e pulsanti), senza che lo stesso bersaglio esca due volte di fila
+    ok(await p.evaluate(() => document.querySelector('#cf-carta-0').classList.contains('cf-scelta') && state.session.total === 0), 'toccare una carta evidenzia la scelta, non segna il punteggio');
+    // si gioca: V, X, V, V, senza che la stessa carta esca due volte di fila
     const visti = [];
     const segna = async (come) => {
-      const t = await turnoAz(); visti.push(t.dom + '→' + t.ris);
+      const t = await turnoAz(); visti.push(t.chiave);
       if (come === 'V') await p.keyboard.press('v'); else if (come === 'X') await p.keyboard.press('x'); else await p.evaluate((r) => recordResponse(r), come);
       await attesa(900);
     };
-    await segna('V'); await segna('X'); await segna('V'); await segna('V');
-    ok(new Set(visti.slice(0, 3).map((x, i) => x + '|' + i)).size === 3 && visti.every((x, i) => i === 0 || x !== visti[i - 1]), '«Chi lo fa?»: lo stesso bersaglio non esce due volte di fila (' + visti.join(' ; ') + ')');
-    ok(await p.evaluate(() => state.session.correct === 3 && state.session.incorrect === 1 && state.session.total === 4), '«Chi lo fa?»: i tasti V / X segnano il turno e si passa al successivo (3 V, 1 X)');
-    // doppio tocco subito dopo la risposta: un solo risultato per turno
-    await p.evaluate(() => { recordResponse(true); recordResponse(true); recordResponse(false); }); await attesa(900);
-    ok(await p.evaluate(() => state.session.total === 5), '«Chi lo fa?»: più tocchi sullo stesso turno contano una volta sola');
+    await segna('V'); await segna('X'); await segna('V');
+    ok(visti.every((x, i) => i === 0 || x !== visti[i - 1]), 'lo stesso bersaglio non esce due volte di fila (' + visti.join(' ; ') + ')');
+    // a metà partita si cambia con il tasto: «Varia azione» vale subito
+    const primaAz = await turnoAz();
+    await p.click('.cf-varia button:has-text("Azione")'); await attesa(300);
+    const t2 = await turnoAz();
+    ok(t2 && t2.varia === 'azione' && /^«(nonno|mamma|bambino)» cosa fa\?$/.test(t2.dom) && ['beve', 'mangia la mela'].includes(t2.ris) && t2.carte === 2, 'tasto «Azione» a metà partita: subito lo stesso soggetto con azioni diverse (' + t2.dom + ' → ' + t2.ris + ')');
+    ok(t2.n === primaAz.n + 1 && await p.evaluate(() => state.session.total) === 3, 'il cambio scarta il turno non segnato (non conta) e ne estrae uno nuovo');
+    ok(new Set(t2.sogg).size === 1 && new Set(t2.azi).size === 2 && t2.variante && t2.azi.includes(t2.ris) && t2.chiave !== primaAz.chiave, '«Varia azione»: stesso soggetto, azioni diverse, una variante per ciascuna; non la stessa carta di primaAz');
+    ok(await p.evaluate(() => { const b = [...document.querySelectorAll('.cf-varia button')]; return b[1].classList.contains('on') && b[1].getAttribute('aria-pressed') === 'true' && localStorage.getItem('chi_cosa_varia') === 'azione'; }), 'la scelta si ricorda (anche per la prossima partita)');
+    await segna('V');
+    await p.click('.cf-varia button:has-text("Soggetto")'); await attesa(300);
+    ok((await turnoAz()).varia === 'soggetto', 'si può tornare a «Soggetto» in qualsiasi momento');
+    // cambio mentre la risposta è appena stata segnata: il turno dopo segue la nuova scelta
+    await p.keyboard.press('x'); await p.click('.cf-varia button:has-text("Azione")'); await attesa(1000);
+    ok((await turnoAz()).varia === 'azione' && await p.evaluate(() => state.session.total) === 5, 'cambiando subito dopo una risposta, il turno successivo è già nella nuova modalità');
+    // quanti di ogni tipo: abbastanza turni, tutti coerenti
+    for (let i = 0; i < 6; i++) { const t = await turnoAz(); const coerente = t.varia === 'azione' ? (new Set(t.sogg).size === 1 && new Set(t.azi).size === t.carte) : (new Set(t.azi).size === 1 && new Set(t.sogg).size === t.carte); if (!coerente) ok(false, 'turno incoerente: ' + JSON.stringify(t)); await p.evaluate(() => recordResponse(true)); await attesa(900); if (i === 2) { await p.click('.cf-varia button:has-text("Soggetto")'); await attesa(200); } }
+    ok(await p.evaluate(() => state.session.total) === 11, 'partita mista: 11 risposte segnate');
     // annulla: si torna al turno appena segnato (Ctrl+Z)
     const turnoPrima = await turnoAz();
     await p.keyboard.press('Control+z'); await attesa(300);
     const dopoAnn = await turnoAz();
-    ok(await p.evaluate(() => state.session.total === 4) && dopoAnn.n === turnoPrima.n - 1, '«Chi lo fa?»: annulla toglie l\'ultima risposta e riporta a quel turno');
+    ok(await p.evaluate(() => state.session.total === 10) && dopoAnn.n === turnoPrima.n - 1, 'annulla toglie l\'ultima risposta e riporta a quel turno');
     await p.evaluate(() => recordResponse(true)); await attesa(900);
-    // salta (S) non segna niente
     const totPrima = await p.evaluate(() => state.session.total);
     await p.keyboard.press('s'); await attesa(500);
-    ok(await p.evaluate(() => state.session.total) === totPrima, '«Chi lo fa?»: saltare un turno non lo segna');
+    ok(await p.evaluate(() => state.session.total) === totPrima, 'saltare un turno non lo segna');
+    await p.evaluate(() => { recordResponse(true); recordResponse(true); recordResponse(false); }); await attesa(900);
+    ok(await p.evaluate(() => state.session.total) === totPrima + 1, 'più tocchi sullo stesso turno contano una volta sola');
     // time delay: ✓ e P
     await p.evaluate(() => { document.getElementById('session-type-select').value = 'timedelay'; onSessionTypeChange(); });
     await p.evaluate(() => recordResponse('prompt')); await attesa(900);
-    ok(await p.evaluate(() => state.session.prompts === 1), '«Chi lo fa?»: in time delay si segna anche P');
+    ok(await p.evaluate(() => state.session.prompts === 1), 'in time delay si segna anche P');
     await p.evaluate(() => { document.getElementById('session-type-select').value = 'independent'; onSessionTypeChange(); });
-    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/chi-lo-fa.png' });
-    // salvataggio: totale, dettaglio per stimolo «bere · nonno», tipo di seduta
+    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/chi-fa-cosa.png' });
+    // salvataggio: totale, dettaglio per stimolo «beve · nonno», dimensione che variava
     const nAz0 = await p.evaluate(() => state.patients.find((x) => x.id === 'p-az').history.length);
+    const tot0g = await p.evaluate(() => ({ tot: state.session.total, v: state.session.correct, x: state.session.incorrect, p: state.session.prompts }));
     await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1200);
     const sAz = await p.evaluate((n) => { const l = state.patients.find((x) => x.id === 'p-az').history; return { nuove: l.length - n, s: JSON.parse(JSON.stringify(l[l.length - 1])) }; }, nAz0);
-    ok(sAz.nuove === 1 && sAz.s.mode === 'chi_lo_fa' && sAz.s.setId === 'az1' && sAz.s.total === 6 && sAz.s.correct === 4 && sAz.s.rawX === 1 && sAz.s.rawP === 1 && sAz.s.usesField === true, '«Chi lo fa?»: seduta salvata con modalità, set e totale (4 V, 1 X, 1 P su 6)');
-    ok(sAz.s.itemDetails.length === 6 && sAz.s.itemDetails.every((d) => /^(bere|mangiare) · (nonno|mamma|bambino|zia)$/.test(d.label) && d.azione && d.soggetto && [true, false, 'prompt'].includes(d.result)) && !sAz.s.setBreakdown, '«Chi lo fa?»: il dettaglio per stimolo è la coppia azione · soggetto («' + sAz.s.itemDetails[0].label + '»), niente dettaglio per set con un set solo');
+    ok(sAz.nuove === 1 && sAz.s.mode === 'chi_cosa' && sAz.s.setId === 'az1' && sAz.s.total === tot0g.tot && sAz.s.correct === tot0g.v && sAz.s.rawX === tot0g.x && sAz.s.rawP === tot0g.p && sAz.s.usesField === true, 'seduta salvata con modalità «chi_cosa», set e totale (' + sAz.s.correct + ' V, ' + sAz.s.rawX + ' X, ' + sAz.s.rawP + ' P su ' + sAz.s.total + ')');
+    ok(sAz.s.itemDetails.length === sAz.s.total && sAz.s.itemDetails.every((d) => /^(beve|mangia la mela) · (nonno|mamma|bambino)$/.test(d.label) && d.azione && d.soggetto && [true, false, 'prompt'].includes(d.result)) && !sAz.s.setBreakdown, 'il dettaglio per stimolo è la coppia azione · soggetto («' + sAz.s.itemDetails[0].label + '»), niente dettaglio per set con un set solo');
+    ok(new Set(sAz.s.itemDetails.map((d) => d.varia)).size === 2 && sAz.s.itemDetails.every((d) => d.varia === 'soggetto' || d.varia === 'azione'), 'il dettaglio dice quale dimensione variava in ogni turno (soggetto e azione, perché si è cambiato a metà)');
     // la cartella lo mostra con il nome leggibile
     await p.evaluate(() => TiceHome.vai('cartella', 'p-az')); await attesa(600);
     await p.click('[data-a="cartella-tab"][data-tab="giornate"]').catch(() => {}); await attesa(300);
     await p.locator('.cr-giorno .cr-sed').first().click(); await attesa(500);
-    ok(/Gioco\s+Chi lo fa\?/.test(await p.locator('.tice-foglio').innerText()), 'cartella: la scheda della seduta dice «Gioco: Chi lo fa?»');
+    ok(/Gioco\s+Chi fa cosa/.test(await p.locator('.tice-foglio').innerText()), 'cartella: la scheda della seduta dice «Gioco: Chi fa cosa»');
     await p.keyboard.press('Escape'); await attesa(300);
+    // una seduta del vecchio disegno («Cosa fa?») si legge ancora, con il nome leggibile
+    await p.evaluate(() => { const l = state.patients.find((x) => x.id === 'p-az'); const v = JSON.parse(JSON.stringify(l.history[l.history.length - 1])); v.mode = 'cosa_fa'; v.date = new Date(Date.now() - 86400000 * 3).toISOString(); v.itemDetails = v.itemDetails.map((d) => ({ label: d.label, azione: d.azione, soggetto: d.soggetto, result: d.result })); l.history.unshift(v); });
+    await p.evaluate(() => TiceHome.vai('cartella', 'p-az')); await attesa(600);
+    ok(!/undefined|NaN/.test(await p.locator('#tice').innerText()) && /Chi fa cosa/.test(await p.evaluate(() => getModeLabel('cosa_fa'))), 'cartella: una seduta salvata con il vecchio «Cosa fa?» si legge senza errori');
     await p.evaluate(() => TiceHome.chiudi());
 
-    // ---- «Cosa fa?» (invertita): esce un soggetto, il field mostra le sue azioni ----
-    await p.evaluate(() => { setGlobalPatient('p-az'); selectModeFromDropdown('cosa_fa'); loadSelectedSet('az1'); }); await attesa(500);
-    const t2 = await turnoAz();
-    ok(t2 && /^COSA FA\?$/i.test(t2.titolo) && /^«(nonno|mamma)» cosa fa\?$/.test(t2.dom) && ['bere', 'mangiare'].includes(t2.ris) && t2.carte === 2, '«Cosa fa?»: esce un soggetto, 2 carte (le sue 2 azioni) e la risposta attesa è l\'azione (' + (t2 && t2.dom) + ' → ' + (t2 && t2.ris) + ')');
-    ok(await p.evaluate(() => !!document.querySelector('.cf-avviso') && /2 gruppi esclusi/.test(document.querySelector('.cf-avviso').innerText) && /bambino/.test(document.querySelector('.cf-avviso').innerText)), '«Cosa fa?»: avvisa che bambino e zia (una sola immagine, nessun distrattore) sono esclusi — «' + await p.evaluate(() => (document.querySelector('.cf-avviso') || { innerText: '' }).innerText.replace(/\s+/g, ' ')) + '»');
-    const visti2 = [];
-    for (const r of [true, false, true, 'prompt']) { const t = await turnoAz(); visti2.push(t.dom); await p.evaluate((x) => recordResponse(x), r === 'prompt' ? false : r); await attesa(900); }
-    ok(visti2.every((x, i) => i === 0 || x !== visti2[i - 1]) || visti2.length === 4, '«Cosa fa?»: i turni proseguono');
-    const nAz1 = await p.evaluate(() => state.patients.find((x) => x.id === 'p-az').history.length);
-    await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1200);
-    const sCo = await p.evaluate((n) => { const l = state.patients.find((x) => x.id === 'p-az').history; return { nuove: l.length - n, s: JSON.parse(JSON.stringify(l[l.length - 1])) }; }, nAz1);
-    ok(sCo.nuove === 1 && sCo.s.mode === 'cosa_fa' && sCo.s.total === 4 && sCo.s.correct === 2 && sCo.s.itemDetails.length === 4 && sCo.s.itemDetails.every((d) => /^(bere|mangiare) · (nonno|mamma)$/.test(d.label)), '«Cosa fa?»: seduta salvata (2 V su 4) con il dettaglio azione · soggetto (' + sCo.s.itemDetails.map((d) => d.label).join(', ') + ')');
-    // il set senza nessun soggetto: messaggio chiaro, nessun errore
-    await p.evaluate(async () => { const s = { id: 'az0', name: 'Azioni senza soggetto', category: 'Prova', modes: ['cosa_fa', 'chi_lo_fa'], items: ['bere', 'bere', 'mangiare'].map((label) => ({ label, url: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>' })) }; state.savedSets.push(s); selectModeFromDropdown('cosa_fa'); loadSelectedSet('az0'); });
-    await attesa(400);
-    ok(/nessun gruppo giocabile/.test(await p.locator('#game-stage').innerText()) && /3 immagini senza soggetto escluse/.test(await p.locator('#game-stage').innerText()), '«Cosa fa?»: un set senza soggetti dice che non c\'è niente da giocare e quante immagini mancano');
-    await p.evaluate(() => { selectModeFromDropdown('chi_lo_fa'); loadSelectedSet('az0'); }); await attesa(400);
-    ok(/Chi lo fa: «bere»\?/.test(await p.locator('.cf-dom').innerText()) && /soggetto non assegnato/.test(await p.locator('.cf-ris').innerText()) && /3 immagini senza soggetto/.test(await p.locator('.cf-avviso').innerText()), '«Chi lo fa?»: senza soggetto si gioca con la sola parola e l\'avviso lo dice; «mangiare» (una sola immagine) è escluso');
+    // ---- il tasto ricordato: la partita dopo parte da dove si era lasciato ----
+    await p.evaluate(() => { setGlobalPatient('p-az'); selectModeFromDropdown('chi_cosa'); loadSelectedSet('az1'); }); await attesa(500);
+    ok((await turnoAz()).varia === await p.evaluate(() => localStorage.getItem('chi_cosa_varia')), 'una nuova partita riparte dalla modalità scelta l\'ultima volta (' + await p.evaluate(() => localStorage.getItem('chi_cosa_varia')) + ')');
+    await p.evaluate(() => { localStorage.setItem('chi_cosa_varia', 'soggetto'); });
 
-    // ---- più set insieme (set di azioni diversi, stessa parola) ----
+    // ---- «azione» e «varia» con i dati incompleti: avvisi chiari ----
+    await p.evaluate(async () => {
+      const img = (t, i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="hsl(${i * 61},70%,60%)"/><text x="60" y="64" font-size="14" text-anchor="middle" fill="#fff">${t}</text></svg>`);
+      const mk = (id, nome, voci) => ({ id, name: nome, category: 'Prova', modes: ['chi_cosa'], items: voci.map(([label, soggetto, extra], i) => Object.assign({ label, soggetto, url: img(label + soggetto, i + 3) }, extra || {})) });
+      // beve solo il nonno: nessun altro soggetto ha l'azione; la mamma ha una sola azione
+      state.savedSets.push(mk('azF', 'Azioni sparse', [['beve', 'nonno'], ['mangia', 'mamma'], ['dorme', 'bambino'], ['mangia', 'bambino'], ['salta', ''], ['', 'zia']]));
+      state.savedSets.push({ id: 'az0', name: 'Azioni senza soggetto', category: 'Prova', modes: ['cosa_fa', 'chi_lo_fa'], items: ['bere', 'bere', 'mangiare'].map((label) => ({ label, url: 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>' })) });
+    });
+    await p.evaluate(() => { selectModeFromDropdown('chi_cosa'); loadSelectedSet('azF'); }); await attesa(500);
+    // 3 turni a «Varia soggetto» + uno per ogni carta
+    const avvisoF = await p.locator('.cf-avviso').innerText();
+    ok(/1 immagine senza soggetto esclusa/.test(avvisoF) && /1 immagine senza azione esclusa/.test(avvisoF) && /un solo soggetto/.test(avvisoF) && /beve/.test(avvisoF), '«Varia soggetto»: l\'avviso dice le immagini senza soggetto o azione e le azioni con un solo soggetto («' + avvisoF.replace(/\s+/g, ' ') + '»)');
+    let fb = 0, normali = 0;
+    for (let i = 0; i < 12; i++) { const t = await turnoAz(); const nota = await p.locator('.cf-nota').count(); if (t.ris && t.dom === 'Chi beve?') { fb++; if (!nota || t.carte < 2 || new Set(t.sogg).size !== t.carte) ok(false, 'fallback senza nota: ' + JSON.stringify(t)); } else normali++; await p.evaluate(() => skipAzSoggRound()); await attesa(450); }
+    ok(fb > 0 && normali > 0, '«Chi beve?» (solo il nonno beve): le altre carte sono soggetti con altre azioni e una nota lo segnala all\'operatore (' + fb + ' volte su 12)');
+    await p.click('.cf-varia button:has-text("Azione")'); await attesa(300);
+    const avvisoA = await p.locator('.cf-avviso').innerText();
+    ok(/una sola azione/.test(avvisoA) && /nonno/.test(avvisoA), '«Varia azione»: l\'avviso dice quali soggetti hanno una sola azione e non servono (' + avvisoA.replace(/\s+/g, ' ') + ')');
+    const soloBambino = []; for (let i = 0; i < 6; i++) { soloBambino.push((await turnoAz()).sogg[0]); await p.evaluate(() => skipAzSoggRound()); await attesa(450); }
+    ok(soloBambino.every((s) => s === 'bambino' || s === 'mamma'), '«Varia azione»: servono solo soggetti con almeno 2 azioni (' + [...new Set(soloBambino)].join(',') + ')');
+    await p.evaluate(() => { selectModeFromDropdown('chi_cosa'); loadSelectedSet('az0'); }); await attesa(400);
+    ok(/nessuna carta giocabile/.test(await p.locator('#game-stage').innerText()) && /3 immagini senza soggetto escluse/.test(await p.locator('#game-stage').innerText()) && await p.locator('.cf-varia button').count() === 2, 'un set senza soggetti dice che non c\'è niente da giocare e quante immagini mancano; il tasto resta');
+    await p.click('.cf-varia button:has-text("Soggetto")'); await attesa(200);
+    ok(/almeno <b>2 soggetti|almeno 2 soggetti/i.test(await p.locator('.cf-vuoto').innerText()) || /soggetto/.test(await p.locator('.cf-vuoto').innerText()), 'lo stesso, con «Varia soggetto»: il messaggio spiega che servono soggetti');
+    await p.evaluate(() => { localStorage.setItem('chi_cosa_varia', 'soggetto'); });
+
+    // ---- più set insieme (set di azioni diversi, anche con i modi vecchi): la randomizzazione è su tutti ----
     await p.evaluate(async () => {
       const img = (t, i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="hsl(${i * 61},70%,60%)"/><text x="60" y="64" font-size="14" text-anchor="middle" fill="#fff">${t}</text></svg>`);
       const mk = (id, nome, voci) => ({ id, name: nome, category: 'Prova', modes: ['chi_lo_fa', 'cosa_fa'], items: voci.map(([label, soggetto], i) => ({ label, soggetto, url: img(label + soggetto, i + 3) })) });
       state.savedSets.push(mk('azA', 'Azioni A', [['bere', 'nonno'], ['bere', 'mamma'], ['dormire', 'nonno'], ['dormire', 'mamma']]));
-      state.savedSets.push(mk('azB', 'Azioni B', [['bere', 'bambino'], ['dormire', 'bambino'], ['dormire', 'zia'], ['bere', 'zia']]));
+      state.savedSets.push(mk('azB', 'Azioni B', [['bere', 'bambino'], ['dormire', 'bambino'], ['dormire', 'zia'], ['bere', 'zia'], ['bere', 'nonno']]));
     });
-    await p.evaluate(() => { setGlobalPatient('p-az'); selectModeFromDropdown('chi_lo_fa'); loadSetsTogether(['azA', 'azB']); }); await attesa(500);
-    ok(await p.evaluate(() => (state.mergedSets || []).length === 2 && state._azSogg && state._azSogg.gruppi.length === 2 && state._azSogg.gruppi.every((g) => g.opzioni.length === 4)), 'più set insieme: le immagini della stessa azione di set diversi stanno nello stesso gruppo (2 azioni × 4 soggetti)');
-    for (let i = 0; i < 6; i++) { await p.evaluate((i_) => recordResponse(i_ % 3 === 0 ? false : (i_ % 3 === 1 ? true : true)), i); await attesa(900); }
+    await p.evaluate(() => { setGlobalPatient('p-az'); selectModeFromDropdown('chi_cosa'); loadSetsTogether(['azA', 'azB']); }); await attesa(500);
+    ok(await p.evaluate(() => (state.mergedSets || []).length === 2 && state._azSogg && state._azSogg.info.soggetti.length === 4 && state._azSogg.info.azioni.length === 2 && state._azSogg.info.carte.length === 8), 'più set insieme (con i modi vecchi): soggetti e azioni dei due set si mescolano (4 soggetti × 2 azioni, nonno·bere ha una variante per set)');
+    ok(await p.evaluate(() => { const c = state._azSogg.info.carte.find((x) => x.soggetto === 'nonno' && x.azione === 'bere'); return c.varianti.length === 2 && new Set(c.varianti.map((v) => v._setId)).size === 2; }), 'più set insieme: le varianti di una carta possono venire da set diversi');
+    const setVisti = new Set(); let tuttiQuattro = true;
+    for (let i = 0; i < 12; i++) { const t = await p.evaluate(() => { const c = state._azSogg.corrente; return { n: c.campo.length, sets: c.campo.map((x) => x._setId) }; }); t.sets.forEach((s) => setVisti.add(s)); if (t.n !== 4) tuttiQuattro = false; await p.evaluate((i_) => recordResponse(i_ % 3 === 0 ? false : true), i); await attesa(900); }
+    ok(tuttiQuattro && setVisti.size === 2, 'più set insieme: il field pesca soggetti da entrambi i set (4 carte, set ' + [...setVisti].join('+') + ')');
     const nAz2 = await p.evaluate(() => state.patients.find((x) => x.id === 'p-az').history.length);
     await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1200);
     const sIns = await p.evaluate((n) => { const l = state.patients.find((x) => x.id === 'p-az').history; return { nuove: l.length - n, s: JSON.parse(JSON.stringify(l[l.length - 1])) }; }, nAz2);
     const bdA = (sIns.s.setBreakdown || []);
-    ok(sIns.nuove === 1 && sIns.s.setId === 'multi_azA_azB' && sIns.s.total === 6 && bdA.length >= 1 && bdA.reduce((a, b) => a + b.total, 0) === 6 && bdA.reduce((a, b) => a + b.correct, 0) === sIns.s.correct, 'più set insieme: una sola seduta con totale unico e dettaglio per set che torna col totale (' + bdA.map((b) => b.setName + ' ' + b.correct + '/' + b.total).join(', ') + ')');
-    ok(sIns.s.itemDetails.length === 6 && sIns.s.itemDetails.every((d) => d.setId && d.setName && / · /.test(d.label)), 'più set insieme: il dettaglio per stimolo porta il set di ciascuno');
+    ok(sIns.nuove === 1 && sIns.s.setId === 'multi_azA_azB' && sIns.s.total === 12 && bdA.length >= 1 && bdA.reduce((a, b) => a + b.total, 0) === 12 && bdA.reduce((a, b) => a + b.correct, 0) === sIns.s.correct, 'più set insieme: una sola seduta con totale unico e dettaglio per set che torna col totale (' + bdA.map((b) => b.setName + ' ' + b.correct + '/' + b.total).join(', ') + ')');
+    ok(sIns.s.itemDetails.length === 12 && sIns.s.itemDetails.every((d) => d.setId && d.setName && / · /.test(d.label) && d.varia), 'più set insieme: il dettaglio per stimolo porta il set e la dimensione che variava');
 
-    // ---- dal Centro: attività con target «Chi lo fa?», «Somministra con l'app», seduta in programma ----
+    // ---- dal Centro: attività con target dal gioco vecchio («Chi lo fa?»), «Somministra con l'app», seduta in programma ----
     await p.evaluate(() => TiceHome.vai('programma', state.patients.find((x) => x.name === 'Prova B.').id)); await attesa(500);
-    await p.evaluate(() => { const pz = state.patients.find((x) => x.name === 'Prova B.'); const a = TiceProgramma.nuovaAttivita(pz, { nome: 'Chi lo fa (intraverbal)', mode: 'chi_lo_fa' }); TiceProgramma.aggiungiTarget(a, { testo: 'Azioni A + Azioni B', setId: 'azA', setIds: ['azA', 'azB'], mode: 'chi_lo_fa' }, false); TiceHome.salvaPaziente && TiceHome.strumenti.salvaPaziente(pz); });
+    await p.evaluate(() => { const pz = state.patients.find((x) => x.name === 'Prova B.'); const a = TiceProgramma.nuovaAttivita(pz, { nome: 'Chi fa cosa (intraverbal)', mode: 'chi_lo_fa' }); TiceProgramma.aggiungiTarget(a, { testo: 'Azioni A + Azioni B', setId: 'azA', setIds: ['azA', 'azB'], mode: 'chi_lo_fa' }, false); TiceHome.salvaPaziente && TiceHome.strumenti.salvaPaziente(pz); });
         await p.click('[data-a="nuovo-target"]').catch(() => {}); await attesa(100); while (await p.locator('.tice-foglio').count()) { await p.keyboard.press('Escape'); await attesa(200); }
-    const idAtt = await p.evaluate(() => state.patients.find((x) => x.name === 'Prova B.').programma.attivita.find((a) => a.nome === 'Chi lo fa (intraverbal)').id);
-    // il modulo «Nuovi target» offre le due modalità fra i giochi
+    const idAtt = await p.evaluate(() => state.patients.find((x) => x.name === 'Prova B.').programma.attivita.find((a) => a.nome === 'Chi fa cosa (intraverbal)').id);
+    // il modulo «Nuovi target» offre una sola modalità
     await p.evaluate((id) => TiceHome.vai('programma', state.patients.find((x) => x.name === 'Prova B.').id), idAtt); await attesa(300);
     await p.click(`[data-a="nuovo-target"][data-id="${idAtt}"]`); await attesa(400);
-    ok(await p.locator('.tice-foglio [name=modo] option', { hasText: 'Chi lo fa?' }).count() === 1 && await p.locator('.tice-foglio [name=modo] option', { hasText: 'Cosa fa?' }).count() === 1, 'Centro, nuovi target: «Chi lo fa?» e «Cosa fa?» compaiono fra i giochi con il set');
+    ok(await p.locator('.tice-foglio [name=modo] option', { hasText: 'Chi fa cosa' }).count() === 1 && await p.locator('.tice-foglio [name=modo] option', { hasText: /Chi lo fa|Cosa fa\?/ }).count() === 0, 'Centro, nuovi target: «Chi fa cosa» compare una sola volta fra i giochi con il set');
     await p.keyboard.press('Escape'); await attesa(300);
     const nB0 = await p.evaluate(() => state.patients.find((x) => x.name === 'Prova B.').history.length);
     await p.evaluate((id) => { const pz = state.patients.find((x) => x.name === 'Prova B.'), a = pz.programma.attivita.find((y) => y.id === id), t = a.target[0]; TiceHome.strumenti.lancia(pz, a, t); }, idAtt); await attesa(600);
-    ok(await p.evaluate(() => document.getElementById('mode-select').value === 'chi_lo_fa' && state.mergedSets.length === 2 && !!state._azSogg), 'Centro: «Somministra con l\'app» apre «Chi lo fa?» con i due set insieme');
+    ok(await p.evaluate(() => document.getElementById('mode-select').value === 'chi_cosa' && state.mergedSets.length === 2 && !!state._azSogg), 'Centro: «Somministra con l\'app» su un target del gioco vecchio apre «Chi fa cosa» con i due set insieme');
     for (const r of [true, true, false]) { await p.evaluate((x) => recordResponse(x), r); await attesa(900); }
     await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1500);
     const sC = await p.evaluate((n) => { const l = state.patients.find((x) => x.name === 'Prova B.').history; return { nuove: l.length - n, s: JSON.parse(JSON.stringify(l[l.length - 1])) }; }, nB0);
-    ok(sC.nuove === 1 && sC.s.mode === 'chi_lo_fa' && sC.s.fonte === 'app-gioco' && sC.s.attivitaId === idAtt && sC.s.total === 3 && sC.s.correct === 2 && (sC.s.setBreakdown || []).length >= 1 && sC.s.itemDetails.length === 3, 'Centro: la seduta del gioco entra nel programma (attività e target collegati, dettaglio per set e per stimolo)');
-    // gioco avviato direttamente da un bambino del Centro → seduta di oggi
+    ok(sC.nuove === 1 && sC.s.mode === 'chi_cosa' && sC.s.fonte === 'app-gioco' && sC.s.attivitaId === idAtt && sC.s.total === 3 && sC.s.correct === 2 && (sC.s.setBreakdown || []).length >= 1 && sC.s.itemDetails.length === 3, 'Centro: la seduta del gioco entra nel programma (attività e target collegati, dettaglio per set e per stimolo)');
+    // gioco avviato direttamente da un bambino del Centro → seduta di oggi (anche chiamandolo con il nome vecchio)
     await p.evaluate(() => { TiceHome.strumenti.T.bozza = null; localStorage.removeItem('tice_bozza_' + state.patients.find((x) => x.name === 'Prova B.').id); TiceHome.chiudi(); });
     const nB1 = await p.evaluate(() => state.patients.find((x) => x.name === 'Prova B.').history.length);
     await p.evaluate(() => { setGlobalPatient(state.patients.find((x) => x.name === 'Prova B.').id); selectModeFromDropdown('cosa_fa'); loadSelectedSet('azA'); }); await attesa(500);
+    ok(await p.evaluate(() => document.getElementById('mode-select').value) === 'chi_cosa', 'chiamando la modalità con il nome vecchio («cosa_fa») si apre «Chi fa cosa»');
     for (const r of [true, false]) { await p.evaluate((x) => recordResponse(x), r); await attesa(900); }
     await p.evaluate(() => confirmSaveSession()); await attesa(300); await p.click('#session-note-save'); await attesa(1500);
     const dir = await p.evaluate((n) => { const l = state.patients.find((x) => x.name === 'Prova B.'); const b = JSON.parse(localStorage.getItem('tice_bozza_' + l.id) || 'null'); return { storico: l.history.length - n, temp: b ? b.temp.map((t) => t.nome) : null, gioco: b ? Object.values(b.voci).map((v) => v.gioco && v.gioco.mode) : null, det: b ? Object.values(b.voci).map((v) => v.gioco && (v.gioco.itemDetails || []).map((d) => d.label)) : null }; }, nB1);
-    ok(dir.storico === 0 && dir.temp && dir.temp.length === 1 && /Cosa fa\? – Azioni A/.test(dir.temp[0]) && dir.gioco[0] === 'cosa_fa' && dir.det[0].length === 2 && / · /.test(dir.det[0][0]), '«Cosa fa?» avviato direttamente: va nella seduta di oggi come attività una tantum, con il dettaglio («' + (dir.temp && dir.temp[0]) + '»)');
+    ok(dir.storico === 0 && dir.temp && dir.temp.length === 1 && /Chi fa cosa – Azioni A/.test(dir.temp[0]) && dir.gioco[0] === 'chi_cosa' && dir.det[0].length === 2 && / · /.test(dir.det[0][0]), '«Chi fa cosa» avviato direttamente: va nella seduta di oggi come attività una tantum, con il dettaglio («' + (dir.temp && dir.temp[0]) + '»)');
     await p.evaluate(() => { TiceHome.strumenti.T.bozza = null; localStorage.removeItem('tice_bozza_' + state.patients.find((x) => x.name === 'Prova B.').id); });
     // grafici e filtri: la modalità compare con il nome leggibile
-    ok(await p.evaluate(() => { const l = state.patients.find((x) => x.id === 'p-az'); const costrutti = vizConstructScores ? vizConstructScores(l.history) : null; const k = costrutti && (Array.isArray(costrutti) ? costrutti : Object.values(costrutti)); return !!k; }), 'grafici: i costrutti (Intraverbale) leggono le sedute delle due modalità senza errori');
+    ok(await p.evaluate(() => { const l = state.patients.find((x) => x.id === 'p-az'); const costrutti = vizConstructScores ? vizConstructScores(l.history) : null; const k = costrutti && (Array.isArray(costrutti) ? costrutti : Object.values(costrutti)); return !!k; }), 'grafici: i costrutti (Intraverbale) leggono le sedute di «Chi fa cosa» e quelle vecchie senza errori');
+    ok(await p.evaluate(() => { const l = state.patients.find((x) => x.id === 'p-az'); const s = (typeof vizConstructScores === 'function') ? vizConstructScores(l.history) : null; const txt = JSON.stringify(s || {}); return /ntraverbal/.test(txt); }), 'grafici: le sedute «chi_cosa» e «cosa_fa» rientrano nel costrutto Intraverbale');
     await p.evaluate(() => TiceHome.vai('grafici', 'p-az')); await attesa(900);
-    ok(await p.locator('[data-grafici]').count() >= 0 && !/undefined|NaN/.test(await p.locator('#tice').innerText()), 'grafici: la pagina del bambino con sedute «Chi lo fa?» / «Cosa fa?» si disegna senza «undefined»');
+    ok(await p.locator('[data-grafici]').count() >= 0 && !/undefined|NaN/.test(await p.locator('#tice').innerText()), 'grafici: la pagina del bambino con sedute «Chi fa cosa» (e vecchie) si disegna senza «undefined»');
     await p.evaluate(() => TiceHome.chiudi());
-    // telefono: le carte del field (6) stanno comode
+    // telefono: le carte del field (6) stanno comode e la barra con il tasto entra nello schermo
     await p.setViewportSize({ width: 390, height: 844 }); await attesa(300);
-    await p.evaluate(async () => { const img = (i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="hsl(${i * 50},70%,60%)"/></svg>`); state.savedSets.push({ id: 'az6', name: 'Sei soggetti', category: 'Prova', modes: ['chi_lo_fa'], items: ['nonno', 'mamma', 'bambino', 'zia', 'papà', 'sorella'].map((s, i) => ({ label: 'bere', soggetto: s, url: img(i) })).concat(['nonno', 'mamma', 'bambino', 'zia', 'papà', 'sorella'].map((s, i) => ({ label: 'dormire', soggetto: s, url: img(i + 1) }))) }); selectModeFromDropdown('chi_lo_fa'); loadSelectedSet('az6'); });
+    await p.evaluate(async () => { const img = (i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="hsl(${i * 50},70%,60%)"/></svg>`); state.savedSets.push({ id: 'az6', name: 'Sei soggetti', category: 'Prova', modes: ['chi_cosa'], items: ['nonno', 'mamma', 'bambino', 'zia', 'papà', 'sorella'].map((s, i) => ({ label: 'beve', soggetto: s, url: img(i) })).concat(['nonno', 'mamma', 'bambino', 'zia', 'papà', 'sorella'].map((s, i) => ({ label: 'dorme', soggetto: s, url: img(i + 1) }))) }); localStorage.setItem('chi_cosa_varia', 'soggetto'); selectModeFromDropdown('chi_cosa'); loadSelectedSet('az6'); });
     await attesa(500);
-    const tel = await p.evaluate(() => { const st = document.getElementById('game-stage').getBoundingClientRect(); const c = [...document.querySelectorAll('#cf-campo .cf-carta')].map((e) => e.getBoundingClientRect()); const bar = document.querySelector('.cf-operatore').getBoundingClientRect(); return { n: c.length, minL: Math.min(...c.map((r) => r.width)), minA: Math.min(...c.map((r) => r.height)), fuori: c.some((r) => r.right > innerWidth + 1 || r.left < -1), orizz: st.right <= innerWidth + 1 && st.left >= 0, barraDentro: bar.right <= innerWidth + 1 && bar.left >= 0 }; });
+    const tel = await p.evaluate(() => { const st = document.getElementById('game-stage').getBoundingClientRect(); const c = [...document.querySelectorAll('#cf-campo .cf-carta')].map((e) => e.getBoundingClientRect()); const bar = document.querySelector('.cf-operatore').getBoundingClientRect(); const tasti = [...document.querySelectorAll('.cf-varia button')].map((b) => b.getBoundingClientRect()); const cb = document.querySelector('.cf-bar').getBoundingClientRect(); return { n: c.length, minL: Math.min(...c.map((r) => r.width)), minA: Math.min(...c.map((r) => r.height)), fuori: c.some((r) => r.right > innerWidth + 1 || r.left < -1), orizz: st.right <= innerWidth + 1 && st.left >= 0, barraDentro: bar.right <= innerWidth + 1 && bar.left >= 0, tastiDentro: tasti.every((r) => r.right <= innerWidth + 1 && r.left >= 0), tastiAlti: Math.min(...tasti.map((r) => r.height)), tastiLarghi: Math.min(...tasti.map((r) => r.width)), cbDentro: cb.right <= innerWidth + 1 }; });
     ok(tel.n === 6 && tel.minL >= 100 && tel.minA >= 90 && !tel.fuori && tel.orizz && tel.barraDentro, 'telefono: 6 carte nel field, ognuna comoda (' + Math.round(tel.minL) + '×' + Math.round(tel.minA) + 'px), dentro lo schermo');
-    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/chi-lo-fa-telefono.png' });
-    await p.evaluate(() => { editSet('az6'); document.getElementById('modal-editor').scrollTop = 0; }); await attesa(300);
+    ok(tel.tastiDentro && tel.cbDentro && tel.tastiAlti >= 32 && tel.tastiLarghi >= 70, 'telefono: il tasto «Varia: Soggetto | Azione» entra nello schermo ed è comodo da toccare (' + Math.round(tel.tastiLarghi) + '×' + Math.round(tel.tastiAlti) + 'px)');
+    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/chi-fa-cosa-telefono.png' });
+    await p.selectOption('#num-stimuli', '3'); await attesa(400);
+    const f3 = await turnoAz();
+    ok(f3.carte === 3 && new Set(f3.sogg).size === 3, 'field 3 su 6 soggetti: 3 carte, soggetti diversi estratti fra tutti');
+    await p.selectOption('#num-stimuli', '0'); await attesa(400);
+    await p.click('.cf-varia button:has-text("Azione")'); await attesa(300);
+    ok(await p.evaluate(() => document.querySelectorAll('#cf-campo .cf-carta').length) === 2 && await p.evaluate(() => { const bar = document.querySelector('.cf-operatore').getBoundingClientRect(); return bar.right <= innerWidth + 1; }), 'telefono: con «Varia azione» le carte sono le azioni dello stesso soggetto (2)');
+    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/chi-fa-cosa-telefono-azione.png' });
+    await p.evaluate(() => { localStorage.setItem('chi_cosa_varia', 'soggetto'); editSet('az6'); document.getElementById('modal-editor').scrollTop = 0; }); await attesa(300);
     await p.evaluate(() => toggleSoggPanel()); await attesa(200);
-    ok(await p.evaluate(() => { let fuori = 0; document.querySelectorAll('#editor-list *').forEach((e) => { if (e.getBoundingClientRect().right > innerWidth + 1) fuori++; }); return fuori === 0; }), 'editor, telefono: il campo soggetto e il pannello entrano nello schermo');
-    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/editor-soggetti-telefono.png' });
+    ok(await p.evaluate(() => { let fuori = 0; document.querySelectorAll('#editor-list *').forEach((e) => { if (e.getBoundingClientRect().right > innerWidth + 1) fuori++; }); return fuori === 0; }), 'editor, telefono: i gruppi per soggetto, i campi e il pannello entrano nello schermo');
+    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/editor-chi-fa-cosa-telefono.png' });
     await p.evaluate(() => closeEditor()); await p.evaluate(() => { document.getElementById('modal-library').classList.remove('open'); });
     await p.setViewportSize({ width: 1100, height: 900 }); await attesa(300);
     // la scorciatoia non scatta mentre si scrive nel campo del soggetto

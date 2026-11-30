@@ -4,7 +4,7 @@ window.editSet = async (id) => {
     const set = state.savedSets.find(s => s.id === id);
     state.editingSetId = id;
     state.editingItems = JSON.parse(JSON.stringify(set.items));
-    state._soggPanel = false; state._soggSel = {}; state._soggTesto = '';
+    state._soggPanel = false; state._soggSel = {}; state._soggTesto = ''; state._azioneTesto = '';
     state._editingHadSoggetti = set.items.some(i => (i.soggetto || '').trim());
     state._editingVariantNames = set.variantNames ? [...set.variantNames] : [];
     state._editingVariant = 0; // Always start editing the base variant
@@ -15,8 +15,8 @@ window.editSet = async (id) => {
     // Mode checkboxes
     // le modalità derivate (intensive tact) valgono da sole per i set con il tact: non si spuntano
     const _derivate = (window.TiceGioco && TiceGioco.DERIVATE) || {};
-    document.getElementById('edit-modes-container').innerHTML = Object.keys(MODES_CONFIG).filter(k => !_derivate[k]).map(k => {
-        const isChecked = set.modes ? set.modes.includes(k) : true;
+    document.getElementById('edit-modes-container').innerHTML = Object.keys(MODES_CONFIG).filter(k => !_derivate[k] && !LEGACY_MODES[k]).map(k => {
+        const isChecked = set.modes ? normalizzaModi(set.modes).includes(k) : true;
         return `<div class="mode-check ${isChecked ? 'selected' : ''}" data-mode="${k}" onclick="toggleEditMode(this)">
             <i class="fa-solid ${isChecked ? 'fa-check-square' : 'fa-square'}"></i> ${MODES_CONFIG[k]}
         </div>`;
@@ -244,7 +244,7 @@ window.saveEditorChanges = () => {
             state.editingItems.forEach(i => { if (i.soggetto != null) { const v = String(i.soggetto).replace(/\s+/g, ' ').trim(); if (v) i.soggetto = v; else delete i.soggetto; } });
             s.items = state.editingItems;
             if (!state._editingHadSoggetti && state.editingItems.some(i => i.soggetto)) {
-                ['chi_lo_fa', 'cosa_fa'].forEach(m => { if (!modes.includes(m)) modes.push(m); });
+                if (!modes.includes('chi_cosa')) modes.push('chi_cosa');
             }
             s.modes = modes;
             s.tags = [...editingTags]; // Save semantic tags
@@ -322,7 +322,7 @@ function renderEditorList() {
         </div>
     `;
     const soggettoHtml = soggettiEditorHtml();
-    const listHtml = state.editingItems.map((item, idx) => {
+    const rigaHtml = (item, idx) => {
         const isSelected = state.activeEditorIndex === idx;
         const activeStyle = isSelected ? 'border:1px solid var(--accent-color); background:rgba(99, 102, 241, 0.1);' : 'border:1px solid transparent;';
         const opacityStyle = item.hidden ? 'opacity: 0.6;' : 'opacity: 1;';
@@ -350,7 +350,7 @@ function renderEditorList() {
         const thumbBg = showMasked ? 'background:repeating-conic-gradient(#777 0% 25%, #555 0% 50%) 50%/12px 12px;' : '';
 
         return `
-        <div class="editor-item" style="${activeStyle} ${opacityStyle} transition:0.2s; cursor:pointer;" onclick="setActiveItem(${idx})">
+        <div class="editor-item" id="ed-row-${idx}" style="${activeStyle} ${opacityStyle} transition:0.2s; cursor:pointer;" onclick="setActiveItem(${idx})">
             <div class="editor-thumb" style="cursor:pointer; position:relative;${thumbBg}${editVariant > 0 && !hasVariantImg ? ' outline:2px dashed var(--warning-color); outline-offset:-2px;' : ''}" onclick="triggerItemUpload(${idx}); event.stopPropagation();" title="Clicca per caricare">
                 <img src="${displayUrl || getPlaceholderUrl(item.label)}" style="width:100%; height:100%; object-fit:${showMasked ? 'contain' : 'cover'}; pointer-events:none;">
                 ${borrowedBadge}
@@ -371,6 +371,11 @@ function renderEditorList() {
                     onclick="event.stopPropagation()"
                     placeholder="Soggetto (es. nonno)" autocomplete="off" aria-label="Soggetto: chi fa l'azione"
                     style="margin-top:3px; font-size:0.78rem; padding:3px 6px; ${item.soggetto ? 'border-color:var(--accent-color);' : ''}">
+                ${state._soggPanel ? `<input type="text" value="${escapeHtml(item.azione || '')}" list="azione-lista"
+                    onchange="setAzioneItem(${idx}, this.value)"
+                    onclick="event.stopPropagation()"
+                    placeholder="Azione (se diversa dall'etichetta)" autocomplete="off" aria-label="Azione o complemento (vuoto: uguale all'etichetta)"
+                    style="margin-top:3px; font-size:0.78rem; padding:3px 6px; ${item.azione ? 'border-color:var(--accent-color);' : ''}">` : ''}
                 <div style="display:flex; gap:2px; margin-top:2px;">${hasAudio}${hasZoom}${hasSeq}${hasFront}</div>
             </div>
             <input type="number" value="${item.seqNumber || ''}" min="1"
@@ -404,20 +409,30 @@ function renderEditorList() {
                 <i class="fa-solid fa-minus"></i>
             </button>
         </div>`;
-    }).join('');
+    };
+    const listHtml = state._soggPanel ? raggruppatoHtml(rigaHtml) : state.editingItems.map((item, idx) => rigaHtml(item, idx)).join('');
 
     container.innerHTML = counterHtml + soggettoHtml + listHtml;
 }
 
 
-// --- SOGGETTO (chi fa l'azione): per «Chi lo fa?» e «Cosa fa?» ---
-// Campo facoltativo di ogni immagine (item.soggetto). Le immagini della stessa azione hanno la stessa
-// etichetta; il soggetto dice chi la compie (nonno, mamma, bambino…). Non cambia nulla per gli altri giochi.
+// --- CHI FA COSA: soggetti, azioni e varianti ---
+// Ogni immagine ha un soggetto (item.soggetto: nonno, mamma, bambino) e un'azione/complemento (item.azione, se manca vale
+// l'etichetta: beve, mangia la mela). Le immagini con la stessa coppia sono varianti della stessa carta. Non cambia nulla
+// per gli altri giochi. Con il pannello aperto l'elenco si raggruppa per soggetto e, dentro, per azione.
 window.setSoggettoItem = (idx, valore) => {
     const it = state.editingItems[idx];
     if (!it) return;
     const v = String(valore || '').replace(/\s+/g, ' ').trim();
     if (v) it.soggetto = v; else delete it.soggetto;
+    renderEditorList();
+};
+
+window.setAzioneItem = (idx, valore) => {
+    const it = state.editingItems[idx];
+    if (!it) return;
+    const v = String(valore || '').replace(/\s+/g, ' ').trim();
+    if (v && v !== String(it.label || '').replace(/\s+/g, ' ').trim()) it.azione = v; else delete it.azione;
     renderEditorList();
 };
 
@@ -435,11 +450,22 @@ window.toggleSoggSel = (idx, on) => {
 };
 
 window.soggSelezione = (come) => {
+    const Z = window.TiceAzioni;
     const sel = {};
     state.editingItems.forEach((it, i) => {
-        if (come === 'tutte' || (come === 'senza' && !(it.soggetto || '').trim())) sel[i] = true;
+        if (come === 'tutte'
+            || (come === 'senza' && !(it.soggetto || '').trim())
+            || (come === 'senzaAzione' && Z && !Z.azioneDi(it))) sel[i] = true;
     });
     state._soggSel = sel;
+    renderEditorList();
+};
+
+// il gruppo (soggetto o azione) si seleziona con un tocco: poi si assegna in blocco
+window.soggSelGruppo = (indici) => {
+    state._soggSel = state._soggSel || {};
+    const tutti = indici.every(i => state._soggSel[i]);
+    indici.forEach(i => { if (tutti) delete state._soggSel[i]; else state._soggSel[i] = true; });
     renderEditorList();
 };
 
@@ -447,14 +473,24 @@ function _soggValori() {
     const campo = document.getElementById('sogg-input');
     return String(campo ? campo.value : '').split(/[,;\n]/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
+function _azioneValore() {
+    const campo = document.getElementById('azione-input');
+    return String(campo ? campo.value : '').replace(/\s+/g, ' ').trim();
+}
 
-// stesso soggetto a tutte le immagini selezionate
+// stesso soggetto e/o stessa azione a tutte le immagini selezionate (quello che e' scritto: i campi vuoti non si toccano)
 window.soggAssegna = () => {
     const v = _soggValori();
+    const az = _azioneValore();
     const idx = Object.keys(state._soggSel || {}).map(Number);
-    if (!v.length) { alert('Scrivi il soggetto (es. nonno).'); return; }
+    if (!v.length && !az) { alert('Scrivi il soggetto (es. nonno) e/o l\'azione (es. beve).'); return; }
     if (!idx.length) { alert('Spunta prima le immagini a cui assegnarlo (o usa «Seleziona senza soggetto»).'); return; }
-    idx.forEach(i => { if (state.editingItems[i]) state.editingItems[i].soggetto = v[0]; });
+    idx.forEach(i => {
+        const it = state.editingItems[i];
+        if (!it) return;
+        if (v.length) it.soggetto = v[0];
+        if (az) { if (az !== String(it.label || '').replace(/\s+/g, ' ').trim()) it.azione = az; else delete it.azione; }
+    });
     state._soggSel = {};
     renderEditorList();
 };
@@ -462,6 +498,7 @@ window.soggAssegna = () => {
 // elenco di soggetti («nonno, mamma, bambino») distribuito in ordine dentro ogni azione:
 // la 1ª immagine di ogni azione prende il 1º soggetto, la 2ª il 2º, e così via.
 window.soggDistribuisci = () => {
+    const Z = window.TiceAzioni;
     const v = _soggValori();
     if (v.length < 2) { alert('Scrivi i soggetti separati da virgola, nell’ordine in cui compaiono in ogni azione (es. nonno, mamma, bambino).'); return; }
     const sel = Object.keys(state._soggSel || {}).map(Number);
@@ -470,7 +507,7 @@ window.soggDistribuisci = () => {
     scelte.forEach(i => {
         const it = state.editingItems[i];
         if (!it) return;
-        const k = String(it.label || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const k = Z ? Z.norm(Z.azioneDi(it)) : String(it.label || '').replace(/\s+/g, ' ').trim().toLowerCase();
         const n = contatore[k] || 0;
         contatore[k] = n + 1;
         it.soggetto = v[n % v.length];
@@ -491,37 +528,156 @@ window.soggUsa = (nome) => {
     const campo = document.getElementById('sogg-input');
     if (campo) { campo.value = nome; state._soggTesto = nome; campo.focus(); }
 };
+window.azioneUsa = (nome) => {
+    const campo = document.getElementById('azione-input');
+    if (campo) { campo.value = nome; state._azioneTesto = nome; campo.focus(); }
+};
+
+// Una variante in piu' di una carta (stesso soggetto, stessa azione): copia etichetta, azione e soggetto di un'immagine
+function _nuovaVariante(rif) {
+    const n = { label: rif.label || '', url: null, hidden: false };
+    if (rif.azione) n.azione = rif.azione;
+    if (rif.soggetto) n.soggetto = rif.soggetto;
+    return n;
+}
+function _vaiARiga(idx) {
+    state.activeEditorIndex = idx;
+    renderEditorList();
+    setTimeout(() => { const el = document.getElementById('ed-row-' + idx); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 60);
+}
+window.aggiungiVariante = (idxRif) => {
+    const rif = state.editingItems[idxRif];
+    if (!rif) return;
+    state.editingItems.push(_nuovaVariante(rif));
+    _vaiARiga(state.editingItems.length - 1);
+};
+window.aggiungiVarianteDaFile = (idxRif) => {
+    const rif = state.editingItems[idxRif];
+    if (!rif) return;
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*'; input.multiple = true; input.style.display = 'none';
+    const preset = getEditingImageQuality();
+    const editVariant = state._editingVariant || 0;
+    input.onchange = () => {
+        Array.from(input.files || []).forEach(file => {
+            const r = new FileReader();
+            r.onload = async (ev) => {
+                const url = await compressDataUrl(ev.target.result, preset);
+                const n = _nuovaVariante(rif);
+                setItemVariantUrl(n, editVariant, url);
+                state.editingItems.push(n);
+                renderEditorList();
+            };
+            r.readAsDataURL(file);
+        });
+    };
+    document.body.appendChild(input); input.click();
+    setTimeout(() => { if (input.parentNode) input.parentNode.removeChild(input); }, 1000);
+};
+// una nuova azione per un soggetto (o un nuovo soggetto con la sua prima azione)
+window.aggiungiAzione = async (soggetto) => {
+    let sogg = soggetto;
+    if (sogg == null) {
+        sogg = await themedPrompt('Nome del nuovo soggetto (es. nonno, mamma, bambino):', '');
+        if (sogg === null) return;
+        sogg = String(sogg).replace(/\s+/g, ' ').trim();
+        if (!sogg) return;
+    }
+    const az = await themedPrompt('Azione o complemento' + (sogg ? ' di «' + sogg + '»' : '') + ' (es. beve, mangia la mela):', '');
+    if (az === null) return;
+    const nome = String(az).replace(/\s+/g, ' ').trim();
+    if (!nome) return;
+    const n = { label: nome, url: null, hidden: false };
+    if (sogg) n.soggetto = sogg;
+    state.editingItems.push(n);
+    _vaiARiga(state.editingItems.length - 1);
+};
 
 function soggettiEditorHtml() {
     const Z = window.TiceAzioni;
     const items = state.editingItems || [];
     const usati = Z ? Z.soggettiUsati(items) : [];
+    const azioniUsate = Z ? Z.azioniUsate(items) : [];
     const conSogg = items.filter(i => (i.soggetto || '').trim()).length;
-    const datalist = `<datalist id="sogg-lista">${usati.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist>`;
+    const datalist = `<datalist id="sogg-lista">${usati.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist>
+        <datalist id="azione-lista">${azioniUsate.map(s => `<option value="${escapeHtml(s)}"></option>`).join('')}</datalist>`;
     const aperto = !!state._soggPanel;
     const nSel = Object.keys(state._soggSel || {}).length;
+    const org = Z ? Z.organizza(items) : null;
+    // il riepilogo conta anche le immagini ancora incomplete: soggetti, azioni (distinte), carte (coppie complete)
+    const info = org ? (() => {
+        const azSet = new Set(); let carte = 0, soggetti = 0;
+        org.soggetti.forEach(S => { if (S.key !== '') soggetti++; S.azioni.forEach(A => { if (A.key !== '') { azSet.add(A.key); if (S.key !== '') carte++; } }); });
+        return { soggetti, azioni: azSet.size, carte, immagini: items.length };
+    })() : null;
+    const avv = [];
+    if (org && conSogg > 0) {
+        if (org.mancanti.senzaSoggetto) avv.push(org.mancanti.senzaSoggetto + ' senza soggetto');
+        if (org.mancanti.senzaAzione) avv.push(org.mancanti.senzaAzione + ' senza azione');
+        if (org.mancanti.soggettiUnaAzione.length) avv.push('soggetti con una sola azione (non servono in «Varia azione»): ' + org.mancanti.soggettiUnaAzione.slice(0, 4).join(', ') + (org.mancanti.soggettiUnaAzione.length > 4 ? '…' : ''));
+        if (org.mancanti.azioniUnSoggetto.length) avv.push('azioni con un solo soggetto (in «Varia soggetto» escono soggetti con altre azioni): ' + org.mancanti.azioniUnSoggetto.slice(0, 4).join(', ') + (org.mancanti.azioniUnSoggetto.length > 4 ? '…' : ''));
+    }
     const barra = `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; font-size:0.8rem; color:var(--text-secondary);">
-        <button class="btn btn-ghost" onclick="toggleSoggPanel()" style="padding:6px 10px; font-size:0.8rem; ${aperto ? 'border-color:var(--accent-color); color:var(--accent-color);' : ''}" title="Chi fa l'azione in ogni immagine: serve a «Chi lo fa?» e «Cosa fa?»"><i class="fa-solid fa-user-group"></i> Soggetti</button>
-        <span title="Immagini con il soggetto assegnato">${conSogg} / ${items.length} con soggetto</span>
-        ${conSogg > 0 && conSogg < items.length ? `<span style="color:var(--warning-color);"><i class="fa-solid fa-triangle-exclamation"></i> ${items.length - conSogg} senza: in «Cosa fa?» restano escluse</span>` : ''}
+        <button class="btn btn-ghost" onclick="toggleSoggPanel()" style="padding:6px 10px; font-size:0.8rem; ${aperto ? 'border-color:var(--accent-color); color:var(--accent-color);' : ''}" title="Chi fa cosa: soggetti, azioni e varianti di ogni immagine"><i class="fa-solid fa-user-group"></i> Chi fa cosa</button>
+        ${info ? `<span title="Soggetti, azioni e carte (coppia soggetto + azione); le immagini in più della stessa carta sono varianti">${info.soggetti} soggetti · ${info.azioni} azioni · ${info.carte} carte · ${info.immagini} immagini</span>` : ''}
+        ${avv.length ? `<span style="color:var(--warning-color); flex-basis:100%;"><i class="fa-solid fa-triangle-exclamation"></i> ${avv.map(a => escapeHtml(a)).join(' &middot; ')}</span>` : ''}
     </div>`;
     if (!aperto) return datalist + barra;
     return datalist + barra + `<div style="background:rgba(var(--ink-rgb),0.05); border:1px solid var(--glass-border); border-radius:10px; padding:10px; margin-bottom:10px;">
-        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;">Spunta le immagini e scrivi il soggetto; oppure scrivi pi&ugrave; soggetti separati da virgola e distribuiscili in ordine dentro ogni azione.</div>
+        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;">Ogni immagine ha un <b>soggetto</b> (nonno, mamma&hellip;) e un&rsquo;<b>azione</b> (beve, mangia la mela&hellip;; se vuota vale l&rsquo;etichetta). Pi&ugrave; immagini con lo stesso soggetto e la stessa azione sono <b>varianti</b>: in gioco ne esce una a caso. Spunta le immagini (o tocca il nome di un gruppo) e assegna; oppure scrivi pi&ugrave; soggetti separati da virgola e distribuiscili in ordine dentro ogni azione.</div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            <input type="text" id="sogg-input" list="sogg-lista" value="${escapeHtml(state._soggTesto || '')}" oninput="state._soggTesto=this.value" placeholder="nonno   oppure   nonno, mamma, bambino" autocomplete="off" aria-label="Soggetto o elenco di soggetti" style="flex:1 1 200px; min-width:0; margin:0;">
+            <input type="text" id="sogg-input" list="sogg-lista" value="${escapeHtml(state._soggTesto || '')}" oninput="state._soggTesto=this.value" placeholder="Soggetto (nonno, o più: nonno, mamma)" autocomplete="off" aria-label="Soggetto o elenco di soggetti" style="flex:1 1 200px; min-width:0; margin:0;">
+            <input type="text" id="azione-input" list="azione-lista" value="${escapeHtml(state._azioneTesto || '')}" oninput="state._azioneTesto=this.value" placeholder="Azione: beve" autocomplete="off" aria-label="Azione o complemento" style="flex:1 1 160px; min-width:0; margin:0;">
             <button class="btn btn-primary" onclick="soggAssegna()" style="padding:6px 10px; font-size:0.8rem;">Assegna ai selezionati (<span id="sogg-n">${nSel}</span>)</button>
             <button class="btn btn-ghost" onclick="soggDistribuisci()" style="padding:6px 10px; font-size:0.8rem;" title="La 1ª immagine di ogni azione prende il 1º soggetto, la 2ª il 2º…">Distribuisci per azione</button>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+            <button class="btn btn-ghost" onclick="aggiungiAzione()" style="padding:4px 8px; font-size:0.75rem;"><i class="fa-solid fa-plus"></i> Nuovo soggetto</button>
             <button class="btn btn-ghost" onclick="soggSelezione('senza')" style="padding:4px 8px; font-size:0.75rem;">Seleziona senza soggetto</button>
+            <button class="btn btn-ghost" onclick="soggSelezione('senzaAzione')" style="padding:4px 8px; font-size:0.75rem;">Seleziona senza azione</button>
             <button class="btn btn-ghost" onclick="soggSelezione('tutte')" style="padding:4px 8px; font-size:0.75rem;">Tutte</button>
             <button class="btn btn-ghost" onclick="soggSelezione('nessuna')" style="padding:4px 8px; font-size:0.75rem;">Nessuna</button>
-            <button class="btn btn-ghost" onclick="soggTogli()" style="padding:4px 8px; font-size:0.75rem; color:var(--danger-color);">Togli ai selezionati</button>
+            <button class="btn btn-ghost" onclick="soggTogli()" style="padding:4px 8px; font-size:0.75rem; color:var(--danger-color);">Togli il soggetto ai selezionati</button>
         </div>
-        ${usati.length ? `<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;">${usati.slice(0, 16).map(s => `<span class="tag-suggestion" onclick="soggUsa(this.textContent)">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
+        ${usati.length ? `<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;"><span style="font-size:0.72rem; color:var(--text-muted);">Soggetti:</span>${usati.slice(0, 16).map(s => `<span class="tag-suggestion" onclick="soggUsa(this.textContent)">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
+        ${azioniUsate.length ? `<div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px;"><span style="font-size:0.72rem; color:var(--text-muted);">Azioni:</span>${azioniUsate.slice(0, 16).map(s => `<span class="tag-suggestion" onclick="azioneUsa(this.textContent)">${escapeHtml(s)}</span>`).join('')}</div>` : ''}
     </div>`;
 }
+
+// L'elenco raggruppato: un blocco per soggetto, dentro un blocco per azione con le sue varianti.
+function raggruppatoHtml(rigaHtml) {
+    const Z = window.TiceAzioni;
+    const org = Z.organizza(state.editingItems);
+    const arg = (indici) => '[' + indici.join(',') + ']';
+    return org.soggetti.map(S => {
+        const tutti = [].concat(...S.azioni.map(A => A.idx));
+        const nome = S.nome ? escapeHtml(S.nome) : '<i>Senza soggetto</i>';
+        const colore = S.nome ? 'var(--accent-color)' : 'var(--warning-color)';
+        const azioniHtml = S.azioni.map(A => {
+            const nv = A.idx.length;
+            const nomeA = A.nome ? escapeHtml(A.nome) : '<i>senza azione</i>';
+            const rif = A.idx[0];
+            return `<div class="ed-gruppo-azione" style="margin:6px 0 10px 10px; padding-left:8px; border-left:2px solid var(--glass-border);">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px; font-size:0.82rem;">
+                    <button class="btn btn-ghost" onclick="soggSelGruppo(${arg(A.idx)})" style="padding:2px 8px; font-size:0.8rem; font-weight:600;" title="Seleziona tutte le immagini di questa azione">${nomeA}</button>
+                    <span style="color:var(--text-secondary); font-size:0.75rem;">${nv} ${nv === 1 ? 'variante' : 'varianti'}</span>
+                    <button class="btn btn-ghost" onclick="aggiungiVariante(${rif})" style="padding:2px 8px; font-size:0.75rem;" title="Aggiunge un&rsquo;immagine vuota con lo stesso soggetto e la stessa azione"><i class="fa-solid fa-plus"></i> variante</button>
+                    <button class="btn btn-ghost" onclick="aggiungiVarianteDaFile(${rif})" style="padding:2px 8px; font-size:0.75rem;" title="Carica una o pi&ugrave; immagini: ognuna diventa una variante"><i class="fa-solid fa-file-image"></i> da file</button>
+                </div>
+                ${A.idx.map(i => rigaHtml(state.editingItems[i], i)).join('')}
+            </div>`;
+        }).join('');
+        return `<section class="ed-gruppo-soggetto" style="margin:0 0 14px; padding:8px; border:1px solid var(--glass-border); border-radius:12px; border-top:3px solid ${colore};">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:2px;">
+                <button class="btn btn-ghost" onclick="soggSelGruppo(${arg(tutti)})" style="padding:3px 10px; font-size:0.95rem; font-weight:700; color:${colore};" title="Seleziona tutte le immagini di questo soggetto">${S.nome ? '<i class="fa-solid fa-user"></i> ' : '<i class="fa-solid fa-circle-question"></i> '}${nome}</button>
+                <span style="color:var(--text-secondary); font-size:0.75rem;">${S.azioni.length} ${S.azioni.length === 1 ? 'azione' : 'azioni'} · ${tutti.length} ${tutti.length === 1 ? 'immagine' : 'immagini'}</span>
+                ${S.nome ? `<button class="btn btn-ghost" onclick="aggiungiAzione(${jsStringArg(S.nome)})" style="padding:2px 8px; font-size:0.75rem;"><i class="fa-solid fa-plus"></i> azione</button>` : ''}
+            </div>
+            ${azioniHtml}
+        </section>`;
+    }).join('');
+}
+function jsStringArg(s) { return "'" + jsAttr(s) + "'"; }
 
 // --- SCONTORNO (Background removal) ---
 window.scontornaEditorItem = async (idx) => {

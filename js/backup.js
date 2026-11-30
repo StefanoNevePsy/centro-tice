@@ -904,15 +904,14 @@ function mergeSets(local, incoming) {
     const merged = { ...local, items: [...(local.items || [])], tags: [...(local.tags || [])], modes: [...(local.modes || [])] };
     // Le immagini si abbinano per etichetta E soggetto: nei set di azioni la stessa parola compare piu' volte
     // (6 x «bere», soggetti diversi) e non vanno fuse in una sola. A parita' di chiave, la n-esima con la n-esima.
-    const chiave = (it) => (it.label || it.l || '') + '\u0001' + String(it.soggetto || '').trim().toLowerCase();
+    // (con il campo facoltativo `azione`, la chiave comprende anche quella: due varianti di soggetti e azioni uguali restano varianti)
+    const chiave = (it) => (it.label || it.l || '') + '\u0001' + String(it.soggetto || '').trim().toLowerCase() + '\u0001' + String(it.azione || '').trim().toLowerCase();
     const localByKey = {};
     merged.items.forEach((item, i) => { (localByKey[chiave(item)] = localByKey[chiave(item)] || []).push(i); });
-    const usate = {}, presi = new Set();
+    const presi = new Set();
     incoming.items.forEach(bItem => {
         const k = chiave(bItem);
-        const n = usate[k] || 0;
-        usate[k] = n + 1;
-        let pos = (localByKey[k] || [])[n];
+        let pos = (localByKey[k] || []).filter(i => !presi.has(i))[0]; // la prima non ancora abbinata della stessa carta (varianti incluse)
         if (pos === undefined) {
             // stessa etichetta ma soggetto assegnato solo da una parte (backup vecchio o set modificato dopo): e' la stessa immagine
             const label = bItem.label || bItem.l || '';
@@ -935,7 +934,7 @@ function mergeSets(local, incoming) {
         merged.tags = [...tagSet];
     }
     if (incoming.modes && incoming.modes.length > 0) {
-        merged.modes = [...new Set([...(merged.modes || []), ...incoming.modes])];
+        merged.modes = (window.normalizzaModi || ((x) => x))([...new Set([...(merged.modes || []), ...incoming.modes])]);
     }
     if (incoming.sortOrder != null && merged.sortOrder == null) {
         merged.sortOrder = incoming.sortOrder;

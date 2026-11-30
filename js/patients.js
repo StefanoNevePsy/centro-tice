@@ -450,7 +450,7 @@ window.openThresholdEditor = (pid) => {
         </div>`;
     });
 
-    const modeOptions = Object.entries(MODES_CONFIG).map(([k, v]) => `<option value="mode:${k}">${v}</option>`).join('');
+    const modeOptions = Object.entries(MODES_CONFIG).filter(([k]) => !LEGACY_MODES[k]).map(([k, v]) => `<option value="mode:${k}">${v}</option>`).join('');
     const setNames = [...new Set(history.map(h => h.setName))].sort();
     const setOptions = setNames.map(n => `<option value="set:${n}">${n}</option>`).join('');
     const actOptions = Object.values(activities).map(a => `<option value="${a.setName}::${a.mode}">${a.setName} (${MODES_CONFIG[a.mode] || a.mode})</option>`).join('');

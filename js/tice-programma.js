@@ -84,8 +84,10 @@
     return target && target.testo ? att.nome + ' · ' + target.testo : att.nome;
   }
   /** Modalità di gioco di un target collegato a un set (es. 'tact', 'ran'). */
+  /** «Chi lo fa?» e «Cosa fa?» (vecchio disegno) sono la stessa «Chi fa cosa». */
+  function modoCanonico(m) { return m === 'chi_lo_fa' || m === 'cosa_fa' ? 'chi_cosa' : m; }
   function modoTarget(att, target) {
-    return (target && target.mode) || att.mode || null;
+    return modoCanonico((target && target.mode) || att.mode || null);
   }
 
   /**
@@ -159,7 +161,7 @@
         // anche le sedute di quel set giocate prima che entrasse nel programma, e quelle del target
         // scritte a mano prima che fosse collegato al set («Attività · Target», senza targetId)
         return s.targetId ? s.targetId === target.id
-          : (s.setId === setIdDi(target) && s.mode === modoTarget(att, target)) ||
+          : (s.setId === setIdDi(target) && modoCanonico(s.mode) === modoTarget(att, target)) ||
             (s.mode === 'quaderno' && s.setName === att.nome + ' · ' + target.testo);
       }
       if (target) return s.targetId ? s.targetId === target.id : (s.mode === 'quaderno' && s.setName === nome);

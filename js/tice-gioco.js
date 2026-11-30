@@ -214,7 +214,9 @@
   /** Le modalità di un set, con quelle derivate (se `modes` non è un elenco resta com'è). */
   function modiDelSet(modes) {
     if (!Array.isArray(modes)) return modes;
-    var out = modes.slice();
+    // «Chi lo fa?» e «Cosa fa?» (vecchio disegno) sono diventate «Chi fa cosa»
+    var out = modes.map(function (m) { return m === 'chi_lo_fa' || m === 'cosa_fa' ? 'chi_cosa' : m; })
+      .filter(function (m, i, a) { return a.indexOf(m) === i; });
     Object.keys(DERIVATE).forEach(function (k) { if (out.indexOf(DERIVATE[k]) >= 0 && out.indexOf(k) < 0) out.push(k); });
     return out;
   }
