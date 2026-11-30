@@ -158,6 +158,8 @@ function renderGameMode(mode, items) {
     stage.innerHTML = '';
     // Resolve custom modes to their engine
     const engine = (typeof getModeEngine === 'function') ? getModeEngine(mode) : mode;
+    stage.dataset.gioco = engine;
+    if (typeof aggiornaComandiGioco === 'function') aggiornaComandiGioco(engine);
     // Clean up any previous drag handlers
     if (window._topoCleanup) { window._topoCleanup(); window._topoCleanup = null; }
     if (engine === 'tact') renderTact(items, stage);
@@ -209,8 +211,8 @@ function renderTact(items, stage) {
                      class="${feedbackClass}"
                      style="transition:0.3s;"
                      onerror="handleImgError(this, '${jsAttr(item.label)}')">
-                <div class="tact-title">${item.label}</div>
-                <div style="font-size:0.9rem; color:#888;">${state.tactIndex + 1} / ${items.length}</div>
+                <div class="tact-title">${escapeHtml(item.label)}</div>
+                <div class="giochi-contatore-carta">${state.tactIndex + 1} / ${items.length}</div>
             </div>
         </div>`;
     };
@@ -548,7 +550,7 @@ function renderFluenzaUI(stage) {
             <i class="fa-solid fa-bolt fa-3x" style="color:var(--accent-color); opacity:0.6;"></i>
             <h2 style="margin:0; text-align:center;">Fluenza</h2>
             <p style="color:var(--text-secondary); text-align:center; margin:0;">Seleziona il tempo e premi <b>Avanti</b> per iniziare.<br>Nomina le immagini il pi&ugrave; velocemente possibile!</p>
-            ${obiettivo !== null ? `<div style="background:rgba(99,102,241,0.15); padding:10px 20px; border-radius:12px; text-align:center;">
+            ${obiettivo !== null ? `<div style="background:rgba(var(--accent-rgb),0.15); padding:10px 20px; border-radius:12px; text-align:center;">
                 <span style="font-size:0.8rem; color:var(--text-secondary);">Obiettivo prossima volta</span><br>
                 <span style="font-size:1.5rem; font-weight:bold; color:var(--accent-color);"><i class="fa-solid fa-bullseye"></i> ${obiettivo}</span>
             </div>` : ''}
@@ -603,11 +605,11 @@ function renderFluenzaUI(stage) {
                     <div style="font-size:0.75rem; color:var(--text-secondary);">Totale</div>
                 </div>
             </div>
-            ${obiettivo !== null ? `<div style="background:rgba(99,102,241,0.15); padding:12px 24px; border-radius:12px; text-align:center; margin-top:5px;">
+            ${obiettivo !== null ? `<div style="background:rgba(var(--accent-rgb),0.15); padding:12px 24px; border-radius:12px; text-align:center; margin-top:5px;">
                 <span style="font-size:0.8rem; color:var(--text-secondary);">Obiettivo prossima volta</span><br>
                 <span style="font-size:1.3rem; font-weight:bold; color:var(--accent-color);"><i class="fa-solid fa-bullseye"></i> ${correct >= (obiettivo || 0) ? correct + 2 : obiettivo}</span>
                 ${correct >= (obiettivo || 0) ? `<br><span style="font-size:0.75rem; color:var(--success-color);"><i class="fa-solid fa-star"></i> Obiettivo raggiunto!</span>` : ''}
-            </div>` : `<div style="background:rgba(99,102,241,0.15); padding:12px 24px; border-radius:12px; text-align:center; margin-top:5px;">
+            </div>` : `<div style="background:rgba(var(--accent-rgb),0.15); padding:12px 24px; border-radius:12px; text-align:center; margin-top:5px;">
                 <span style="font-size:0.8rem; color:var(--text-secondary);">Obiettivo prossima volta</span><br>
                 <span style="font-size:1.3rem; font-weight:bold; color:var(--accent-color);"><i class="fa-solid fa-bullseye"></i> ${correct + 2}</span>
             </div>`}
@@ -787,9 +789,9 @@ function renderTombola(items, stage) {
 
     stage.innerHTML = `
         <div style="display:flex; height:100%; flex-direction:column;">
-            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0;">
+            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0;">
                 <div style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">Trova:</div>
-                <div id="deck-target" style="background:white; padding:5px; border-radius:8px; display:flex; align-items:center; gap:10px;">
+                <div id="deck-target" class="giochi-bersaglio" style=" padding:5px; border-radius:8px; display:flex; align-items:center; gap:10px;">
                     ${getDeckHtml()}
                 </div>
             </div>
@@ -813,7 +815,7 @@ function renderTombola(items, stage) {
 function getDeckHtml() {
     if (state.deck.length === 0) return `<span style="font-weight:bold;">FINITO!</span> <button class="btn btn-sm btn-primary" onclick="replayRound()" style="padding:4px 12px; margin-left:8px;"><i class="fa-solid fa-shuffle"></i> Nuovo giro</button>`;
     const c = state.deck[0];
-    return `<img src="${imgUrl(c)}" style="width:40px; height:40px; object-fit:contain;"> <span style="color:#333; font-weight:bold; padding-right:10px;">${c.label}</span>`;
+    return `<img src="${imgUrl(c)}" style="width:40px; height:40px; object-fit:contain;"> <span style="font-weight:bold; padding-right:10px;">${escapeHtml(c.label)}</span>`;
 }
 
 window.handleMatchClick = (idx, label) => {
@@ -891,7 +893,7 @@ function renderMemory(items, stage) {
 
     stage.innerHTML = `
         <div style="display:flex; height:100%; flex-direction:column;">
-            <div id="mem-stats-bar" style="padding:8px 12px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:14px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap; font-size:0.8rem;">
+            <div id="mem-stats-bar" style="padding:8px 12px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:14px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap; font-size:0.8rem;">
                 <span><i class="fa-solid fa-clone" style="color:var(--accent-color);"></i> <b id="mem-stat-matches">0</b>/${totalPairs}</span>
                 <span style="color:var(--text-secondary);"><i class="fa-solid fa-hand-pointer"></i> Tentativi: <b id="mem-stat-attempts">0</b></span>
                 <span style="color:var(--danger-color);"><i class="fa-solid fa-x"></i> Errori: <b id="mem-stat-errors">0</b></span>
@@ -903,15 +905,15 @@ function renderMemory(items, stage) {
                         grid-template-rows:repeat(${rows}, minmax(80px, 1fr));
                         gap:10px; overflow-y:auto;">
                 ${deck.map((item, idx) => `
-                    <div class="card-grid" id="mem-${idx}" onclick="flipCard(${idx})"
-                         style="background:var(--accent-color); aspect-ratio:unset; height:auto; min-height:0; min-width:0; overflow:hidden;">
+                    <button type="button" class="card-grid mem-carta" id="mem-${idx}" onclick="flipCard(${idx})" aria-label="Gira carta ${idx + 1}"
+                         style="aspect-ratio:unset; height:auto; min-height:0; min-width:0; overflow:hidden;">
                         <div class="mem-content" style="display:none; width:100%; height:100%;">
                             <img src="${imgUrl(item)}"
-                                 style="max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; background:white; border-radius:6px;"
+                                 style="max-width:100%; max-height:100%; width:auto; height:auto; object-fit:contain; border-radius:6px;"
                                  onerror="handleImgError(this, '${jsAttr(item.label)}')">
                         </div>
-                        <i class="fa-solid fa-question icon-back" style="color:#fff; font-size:2rem;"></i>
-                    </div>
+                        <i class="fa-solid fa-clone icon-back" aria-hidden="true"></i>
+                    </button>
                 `).join('')}
             </div>
         </div>`;
@@ -1036,7 +1038,8 @@ window.flipCard = (idx) => {
     const card = document.getElementById(`mem-${idx}`);
     card.querySelector('.mem-content').style.display = 'block';
     card.querySelector('.icon-back').style.display = 'none';
-    card.style.background = 'white';
+    card.classList.add('mem-scoperta');
+    card.setAttribute('aria-label', m.deck[idx].label);
     m.flipped.push(idx);
     m.cardFlips[idx]++;
 
@@ -1073,7 +1076,9 @@ window.flipCard = (idx) => {
                 _memUpdateStats();
                 if (typeof showSessionNameInput === 'function') showSessionNameInput();
                 document.getElementById('btn-save-session').classList.remove('hidden');
-                setTimeout(_memShowSummary, 600);
+                setTimeout(() => {
+                    if (state.memory === m && document.getElementById('mem-stats-bar')) _memShowSummary();
+                }, 600);
                 return;
             }
             _memUpdateStats();
@@ -1086,11 +1091,13 @@ window.flipCard = (idx) => {
             }
             _memUpdateStats();
             setTimeout(() => {
+                if (state.memory !== m || !document.getElementById('mem-stats-bar')) return;
                 [i1, i2].forEach(i => {
                     const c = document.getElementById(`mem-${i}`);
                     c.querySelector('.mem-content').style.display = 'none';
                     c.querySelector('.icon-back').style.display = 'block';
-                    c.style.background = 'var(--accent-color)';
+                    c.classList.remove('mem-scoperta');
+                    c.setAttribute('aria-label', 'Gira carta ' + (i + 1));
                 });
                 m.flipped = [];
                 m.lockBoard = false;
@@ -1125,7 +1132,7 @@ function showPoolBatch(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-shuffle"></i> Pool Random
             </span>
@@ -1223,9 +1230,9 @@ function showIntrusoRound(stage, round) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">Trova l'intruso!</span>
-            <span style="background:rgba(139,92,246,0.2); color:#a78bfa; padding:2px 10px; border-radius:10px; font-size:0.75rem;">
+            <span style="background:rgba(var(--accent-rgb),0.2); color:var(--accent-color); padding:2px 10px; border-radius:10px; font-size:0.75rem;">
                 Categoria: ${round.targetTag}
             </span>
             <span style="color:var(--text-secondary); font-size:0.8rem;">Round ${current}</span>
@@ -1523,7 +1530,7 @@ window.skipAzSoggRound = () => {
 function renderTopologia(items, stage) {
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-up-down-left-right"></i> Topologia
             </span>
@@ -1753,7 +1760,7 @@ function renderSequenzeUI(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-arrow-down-1-9"></i> Sequenze
             </span>
@@ -1772,7 +1779,7 @@ function renderSequenzeUI(stage) {
         </div>
 
         ${sourceCards.length > 0 ? `
-        <div id="seq-source-area" style="padding:12px; background:rgba(99,102,241,0.03); border-bottom:1px solid #ffffff10; overflow-x:auto; display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:nowrap; flex-shrink:0;">
+        <div id="seq-source-area" style="padding:12px; background:rgba(var(--accent-rgb),0.03); border-bottom:1px solid var(--glass-border); overflow-x:auto; display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:nowrap; flex-shrink:0;">
             ${sourceCards.map((card, idx) => {
         const isSelected = selectedSeq === card.seqNumber;
         return `
@@ -1780,7 +1787,7 @@ function renderSequenzeUI(stage) {
                      onclick="selectSourceCard(${card.seqNumber})"
                      style="background:white; border-radius:14px; padding:8px; cursor:pointer; flex-shrink:0;
                             border:3px solid ${isSelected ? 'var(--accent-color)' : 'transparent'};
-                            box-shadow:${isSelected ? '0 0 20px rgba(99,102,241,0.5)' : '0 2px 10px rgba(var(--shade-rgb),0.25)'};
+                            box-shadow:${isSelected ? '0 0 20px rgba(var(--accent-rgb),0.5)' : '0 2px 10px rgba(var(--shade-rgb),0.25)'};
                             display:flex; flex-direction:column; align-items:center; gap:6px;
                             transition:0.15s; user-select:none; ${isSelected ? 'transform:scale(1.05);' : ''}">
                     <img src="${imgUrl(card)}" style="width:100px; height:100px; object-fit:contain; border-radius:10px;" draggable="false" onerror="handleImgError(this, '${card.label}')">
@@ -1803,7 +1810,7 @@ function renderSequenzeUI(stage) {
         const wrongColor = _seqTD ? 'var(--warning-color)' : 'var(--danger-color)';
         const wrongRgba = _seqTD ? '245,158,11' : '239,68,68';
         const slotBorder = verified ? (isCorrect ? '3px solid var(--success-color)' : isWrong ? `3px solid ${wrongColor}` : '2px dashed #555') : (placedItem ? '2px solid var(--accent-color)' : '2px dashed #555');
-        const slotBg = verified ? (isCorrect ? 'rgba(16,185,129,0.1)' : isWrong ? `rgba(${wrongRgba},0.1)` : 'rgba(var(--ink-rgb),0.02)') : (placedItem ? 'rgba(99,102,241,0.08)' : 'rgba(var(--ink-rgb),0.02)');
+        const slotBg = verified ? (isCorrect ? 'rgba(16,185,129,0.1)' : isWrong ? `rgba(${wrongRgba},0.1)` : 'rgba(var(--ink-rgb),0.02)') : (placedItem ? 'rgba(var(--accent-rgb),0.08)' : 'rgba(var(--ink-rgb),0.02)');
         const slotShadow = verified ? (isCorrect ? '0 0 12px rgba(16,185,129,0.3)' : isWrong ? `0 0 12px rgba(${wrongRgba},0.3)` : 'none') : 'none';
 
         return `
@@ -1985,7 +1992,7 @@ function renderRaccontoUI(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-book-open"></i> Racconto
             </span>
@@ -2001,9 +2008,9 @@ function renderRaccontoUI(stage) {
         const isSelected = selectedIdx === idx;
         const result = scored[idx];
         const resultBorder = result === true ? '3px solid var(--success-color)' : result === false ? '3px solid var(--danger-color)' : result === 'prompt' ? '3px solid var(--warning-color)' : (isSelected ? '3px solid var(--accent-color)' : '2px solid rgba(var(--ink-rgb),0.1)');
-        const resultBg = result === true ? 'rgba(16,185,129,0.1)' : result === false ? 'rgba(239,68,68,0.1)' : result === 'prompt' ? 'rgba(245,158,11,0.1)' : (isSelected ? 'rgba(99,102,241,0.1)' : 'rgba(var(--ink-rgb),0.03)');
+        const resultBg = result === true ? 'rgba(16,185,129,0.1)' : result === false ? 'rgba(239,68,68,0.1)' : result === 'prompt' ? 'rgba(245,158,11,0.1)' : (isSelected ? 'rgba(var(--accent-rgb),0.1)' : 'rgba(var(--ink-rgb),0.03)');
         const resultIcon = result === true ? '<i class="fa-solid fa-check" style="color:var(--success-color);"></i>' : result === false ? '<i class="fa-solid fa-xmark" style="color:var(--danger-color);"></i>' : result === 'prompt' ? '<i class="fa-solid fa-hand" style="color:var(--warning-color);"></i>' : '';
-        const shadow = isSelected ? '0 0 25px rgba(99,102,241,0.5)' : 'none';
+        const shadow = isSelected ? '0 0 25px rgba(var(--accent-rgb),0.5)' : 'none';
         const scale = isSelected ? 'transform:scale(1.08);' : '';
 
         return `
@@ -2099,7 +2106,7 @@ function setupSequenzeDrag() {
 
     function createGhost(item, x, y) {
         const ghost = document.createElement('div');
-        ghost.style.cssText = `position:fixed; z-index:9999; pointer-events:none; width:110px; left:${x-55}px; top:${y-65}px; opacity:0.92; transform:scale(1.1) rotate(3deg); border-radius:14px; overflow:hidden; box-shadow:0 12px 40px rgba(99,102,241,0.5); background:white; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:6px; gap:4px; transition:none;`;
+        ghost.style.cssText = `position:fixed; z-index:9999; pointer-events:none; width:110px; left:${x-55}px; top:${y-65}px; opacity:0.92; transform:scale(1.1) rotate(3deg); border-radius:14px; overflow:hidden; box-shadow:0 12px 40px rgba(var(--accent-rgb),0.5); background:white; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:6px; gap:4px; transition:none;`;
         ghost.innerHTML = `<img src="${imgUrl(item)}" style="width:90px; height:90px; object-fit:contain; border-radius:10px;" draggable="false"><span style="font-weight:bold; font-size:0.75rem; color:#333; text-align:center; line-height:1.1;">${item.label}</span>`;
         document.body.appendChild(ghost);
         return ghost;
@@ -2123,7 +2130,7 @@ function setupSequenzeDrag() {
         });
         if (target && target !== dragEl) {
             target.style.outline = '3px dashed var(--accent-color)';
-            target.style.boxShadow = '0 0 20px rgba(99,102,241,0.3)';
+            target.style.boxShadow = '0 0 20px rgba(var(--accent-rgb),0.3)';
         }
     }
 
@@ -2276,7 +2283,7 @@ function showCategorizzazioneItem(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-layer-group"></i> A quale categoria appartiene?
             </span>
@@ -2666,7 +2673,7 @@ function renderTombolaSonora(items, stage) {
 
     stage.innerHTML = `
         <div style="display:flex; height:100%; flex-direction:column;">
-            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0;">
+            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0;">
                 <div style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                     <i class="fa-solid fa-music"></i> Ascolta e Trova:
                 </div>
@@ -2809,7 +2816,7 @@ function showZoomItem(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-magnifying-glass"></i> Cos'&egrave;?
             </span>
@@ -2892,7 +2899,7 @@ function _showRicordaBoard(stage, cards, flipped) {
     let toolbarHtml;
     if (!flipped) {
         toolbarHtml = `
-            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
                 <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                     <i class="fa-solid fa-brain"></i> Ricorda - Memorizza!
                 </span>
@@ -2903,7 +2910,7 @@ function _showRicordaBoard(stage, cards, flipped) {
                            onchange="state._ricordaTimerSec = parseInt(this.value) || 5">
                     <span style="font-size:0.7rem; color:var(--text-secondary);">sec</span>
                 </div>
-                <button class="btn btn-sm" onclick="ricordaStartTimer()" id="ricorda-timer-btn" style="padding:4px 12px; font-size:0.75rem; background:rgba(139,92,246,0.3); color:#a78bfa; border:1px solid rgba(139,92,246,0.4);">
+                <button class="btn btn-sm" onclick="ricordaStartTimer()" id="ricorda-timer-btn" style="padding:4px 12px; font-size:0.75rem; background:rgba(var(--accent-rgb),0.3); color:var(--accent-color); border:1px solid rgba(var(--accent-rgb),0.4);">
                     <i class="fa-solid fa-clock"></i> <span id="ricorda-countdown">Timer</span>
                 </button>
                 <button class="btn btn-sm btn-primary" onclick="ricordaFlipAll()" style="padding:4px 14px; font-size:0.8rem;">
@@ -2913,7 +2920,7 @@ function _showRicordaBoard(stage, cards, flipped) {
     } else {
         const scoredCount = uniqueScored.size;
         toolbarHtml = `
-            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+            <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
                 <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                     <i class="fa-solid fa-brain"></i> Ricorda - Indovina!
                 </span>
@@ -2925,27 +2932,7 @@ function _showRicordaBoard(stage, cards, flipped) {
             </div>`;
     }
 
-    // Card back design - decorative pattern using theme colors
-    const cardBackHtml = `
-        <div style="width:100%; height:100%; display:flex; align-items:center; justify-content:center;
-                    background: linear-gradient(135deg, var(--accent-color) 0%, color-mix(in srgb, var(--accent-color) 70%, var(--modal-bg)) 100%);
-                    border-radius:10px; position:relative; overflow:hidden;">
-            <div style="position:absolute; inset:6px; border-radius:8px; border:2px solid rgba(255,255,255,0.2);"></div>
-            <div style="position:absolute; inset:10px; border-radius:6px; border:1px dashed rgba(255,255,255,0.12);"></div>
-            <div style="position:absolute; top:8px; left:8px; font-size:0.6rem; opacity:0.3; color:#fff;">
-                <i class="fa-solid fa-star"></i>
-            </div>
-            <div style="position:absolute; bottom:8px; right:8px; font-size:0.6rem; opacity:0.3; color:#fff;">
-                <i class="fa-solid fa-star"></i>
-            </div>
-            <div style="position:absolute; top:8px; right:8px; font-size:0.6rem; opacity:0.3; color:#fff;">
-                <i class="fa-solid fa-diamond"></i>
-            </div>
-            <div style="position:absolute; bottom:8px; left:8px; font-size:0.6rem; opacity:0.3; color:#fff;">
-                <i class="fa-solid fa-diamond"></i>
-            </div>
-            <i class="fa-solid fa-brain" style="color:rgba(255,255,255,0.35); font-size:2.2rem; filter:drop-shadow(0 2px 8px rgba(var(--shadow-rgb),0.3));"></i>
-        </div>`;
+    const cardBackHtml = '<div class="giochi-dorso"><i class="fa-solid fa-clone" aria-hidden="true"></i></div>';
 
     // Cards grid with 3D flip
     const cardsHtml = cards.map((item, idx) => {
@@ -2955,7 +2942,7 @@ function _showRicordaBoard(stage, cards, flipped) {
 
         let highlight = '';
         if (flipped && isLastRevealed) {
-            highlight = 'box-shadow: 0 0 16px rgba(139,92,246,0.6);';
+            highlight = 'box-shadow: 0 0 16px rgba(var(--accent-rgb),0.6);';
         }
 
         return `
@@ -3023,7 +3010,7 @@ window.ricordaStartTimer = () => {
     const el = document.getElementById('ricorda-countdown');
     if (el) el.textContent = remaining + 's';
     const btn = document.getElementById('ricorda-timer-btn');
-    if (btn) btn.style.background = 'rgba(139,92,246,0.6)';
+    if (btn) btn.style.background = 'rgba(var(--accent-rgb),0.6)';
 
     state._ricordaTimerInterval = setInterval(() => {
         remaining--;
@@ -3049,7 +3036,7 @@ window.ricordaReveal = (idx) => {
     if (card) {
         const inner = card.querySelector('.ricorda-card-inner');
         if (inner) inner.style.transform = 'rotateY(0deg)';
-        card.style.boxShadow = '0 0 16px rgba(139,92,246,0.6)';
+        card.style.boxShadow = '0 0 16px rgba(var(--accent-rgb),0.6)';
         card.onclick = null;
         card.style.cursor = 'default';
     }
@@ -3227,7 +3214,7 @@ function _spRender(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-1"></i> Sing/Plur
             </span>
@@ -3401,7 +3388,7 @@ function _stroopNumRender(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-hashtag"></i> Stroop Numerico
             </span>
@@ -3572,7 +3559,7 @@ function _goNogoRender(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-traffic-light"></i> Go/No-Go
             </span>
@@ -3722,7 +3709,7 @@ function _stroopEtRender(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-font"></i> Stroop Etichetta
             </span>
@@ -3954,7 +3941,7 @@ function _topoCompRender(stage) {
 
     stage.innerHTML = `
     <div style="display:flex; height:100%; flex-direction:column;">
-        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:8px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10; flex-shrink:0; flex-wrap:wrap;">
+        <div style="padding:10px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:8px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border); flex-shrink:0; flex-wrap:wrap;">
             <span style="font-size:0.8rem; text-transform:uppercase; font-weight:bold;">
                 <i class="fa-solid fa-layer-group"></i> Topologia
             </span>
@@ -4385,7 +4372,7 @@ window.topoCompSelectPersonaggio = () => {
 
     stage.innerHTML = `
     <div style="height:100%; display:flex; flex-direction:column;">
-        <div style="padding:12px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid #ffffff10;">
+        <div style="padding:12px; background:rgba(var(--shade-rgb),0.2); display:flex; gap:10px; align-items:center; justify-content:center; border-bottom:1px solid var(--glass-border);">
             <span style="font-size:0.9rem; font-weight:bold;"><i class="fa-solid fa-child"></i> Scegli Personaggio</span>
             <span style="font-size:0.68rem; color:var(--text-secondary);">tocca di nuovo quello attivo per deselezionarlo</span>
             <button class="btn btn-sm btn-ghost" onclick="topoCompClosePersonaggio()" style="padding:3px 10px; font-size:0.7rem;">
@@ -4585,7 +4572,7 @@ function _populateQuadernoDropdown(quadernoSets, isTaskMode) {
         generalSets.forEach(s => {
             const coverThumb = s.coverImage
                 ? `<div class="set-item-thumb"><img src="${s.coverImage}" loading="lazy" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:6px;"></div>`
-                : `<div class="set-item-thumb" style="background:rgba(99,102,241,0.15);"><i class="fa-solid fa-clipboard-list" style="color:var(--accent-color);"></i></div>`;
+                : `<div class="set-item-thumb" style="background:rgba(var(--accent-rgb),0.15);"><i class="fa-solid fa-clipboard-list" style="color:var(--accent-color);"></i></div>`;
             html += `<div class="set-dropdown-item" onclick="loadQuadernoSet('${s.id}')" style="cursor:pointer;">
                 ${coverThumb}
                 <div class="set-item-info">
@@ -4919,8 +4906,8 @@ function renderQuadernoRow(row, idx, sessionType) {
                 </button>
             </div>
             <span onclick="renameQuadernoRow(${idx})" style="flex:1; font-size:1.05rem; font-weight:700; cursor:pointer;" title="Rinomina">${row.name}</span>
-            <button onclick="toggleQuadernoRowType(${idx})" style="padding:2px 8px; border-radius:6px; border:1px solid ${isTD ? 'var(--warning-color)' : 'rgba(99,102,241,0.5)'}; background:${isTD ? 'rgba(245,158,11,0.15)' : 'rgba(99,102,241,0.1)'}; color:${isTD ? 'var(--warning-color)' : 'var(--accent-color)'}; font-size:0.65rem; font-weight:bold; cursor:pointer; white-space:nowrap;" title="Cambia tipo sessione">${isTD ? 'TD' : 'IND'}</button>
-            <span style="background:rgba(99,102,241,0.2); color:var(--accent-color); padding:3px 10px; border-radius:8px; font-size:0.85rem; font-weight:bold; min-width:35px; text-align:center;" title="Totale LU">${total}</span>
+            <button onclick="toggleQuadernoRowType(${idx})" style="padding:2px 8px; border-radius:6px; border:1px solid ${isTD ? 'var(--warning-color)' : 'rgba(var(--accent-rgb),0.5)'}; background:${isTD ? 'rgba(245,158,11,0.15)' : 'rgba(var(--accent-rgb),0.1)'}; color:${isTD ? 'var(--warning-color)' : 'var(--accent-color)'}; font-size:0.65rem; font-weight:bold; cursor:pointer; white-space:nowrap;" title="Cambia tipo sessione">${isTD ? 'TD' : 'IND'}</button>
+            <span style="background:rgba(var(--accent-rgb),0.2); color:var(--accent-color); padding:3px 10px; border-radius:8px; font-size:0.85rem; font-weight:bold; min-width:35px; text-align:center;" title="Totale LU">${total}</span>
             <button onclick="undoQuadernoResult(${idx})" style="width:34px; height:34px; border-radius:10px; border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.05); color:var(--text-secondary); cursor:pointer; font-size:0.85rem; display:flex; align-items:center; justify-content:center;" title="Annulla ultimo" ${total === 0 ? 'disabled style="opacity:0.3; width:34px; height:34px; border-radius:10px; border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.05); color:var(--text-secondary); cursor:default; font-size:0.85rem; display:flex; align-items:center; justify-content:center;"' : ''}>
                 <i class="fa-solid fa-rotate-left"></i>
             </button>
@@ -5337,7 +5324,7 @@ function renderQuadernoTask(container) {
             ${qType === 'independent' ? '<span><span style="color:var(--danger-color);">X</span> = Errore</span>' : '<span><span style="color:var(--warning-color);">P</span> = Prompt</span>'}
             <span><span style="color:var(--success-color);">V</span> = Corretto</span>
             <span><span style="color:#888;">N/A</span> = Non Applicabile</span>
-            ${cycleCount > 0 ? `<span style="background:rgba(99,102,241,0.2); color:var(--accent-color); padding:2px 10px; border-radius:8px; font-weight:bold;">Ciclo ${cycleCount + 1}</span>` : ''}
+            ${cycleCount > 0 ? `<span style="background:rgba(var(--accent-rgb),0.2); color:var(--accent-color); padding:2px 10px; border-radius:8px; font-weight:bold;">Ciclo ${cycleCount + 1}</span>` : ''}
             ${totalScored > 0 ? `<span style="background:rgba(${pct >= 90 ? '16,185,129' : '255,255,255'},0.15); color:${pct >= 90 ? 'var(--success-color)' : '#ccc'}; padding:2px 10px; border-radius:8px; font-weight:bold;">${totalCorrect}/${totalScored} (${pct}%)</span>` : ''}
         </div>
 
@@ -5407,8 +5394,8 @@ function renderQuadernoTaskStep(step, idx, sessionType, isActive) {
             : lastResult === 'prompt' ? '<span style="color:var(--warning-color); font-weight:800;">P</span>'
                 : lastResult === 'na' ? '<span style="color:#888; font-size:0.7rem;">N/A</span>' : '';
 
-    const activeBorder = isActive ? 'border:2px solid var(--accent-color); background:rgba(99,102,241,0.1);' : 'border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.05);';
-    const activeGlow = isActive ? 'box-shadow:0 0 12px rgba(99,102,241,0.3);' : '';
+    const activeBorder = isActive ? 'border:2px solid var(--accent-color); background:rgba(var(--accent-rgb),0.1);' : 'border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.05);';
+    const activeGlow = isActive ? 'box-shadow:0 0 12px rgba(var(--accent-rgb),0.3);' : '';
 
     // Only show buttons for active step
     const buttonsHtml = isActive ? `
@@ -5458,9 +5445,9 @@ function renderQuadernoTaskStep(step, idx, sessionType, isActive) {
                 </button>
             </div>
             <span onclick="renameQuadernoRow(${idx})" style="flex:1; font-size:1.05rem; font-weight:700; cursor:pointer;" title="Rinomina">${step.name}</span>
-            <button onclick="toggleQuadernoRowType(${idx})" style="padding:2px 8px; border-radius:6px; border:1px solid ${isTD ? 'var(--warning-color)' : 'rgba(99,102,241,0.5)'}; background:${isTD ? 'rgba(245,158,11,0.15)' : 'rgba(99,102,241,0.1)'}; color:${isTD ? 'var(--warning-color)' : 'var(--accent-color)'}; font-size:0.65rem; font-weight:bold; cursor:pointer; white-space:nowrap;" title="Cambia tipo sessione">${isTD ? 'TD' : 'IND'}</button>
+            <button onclick="toggleQuadernoRowType(${idx})" style="padding:2px 8px; border-radius:6px; border:1px solid ${isTD ? 'var(--warning-color)' : 'rgba(var(--accent-rgb),0.5)'}; background:${isTD ? 'rgba(245,158,11,0.15)' : 'rgba(var(--accent-rgb),0.1)'}; color:${isTD ? 'var(--warning-color)' : 'var(--accent-color)'}; font-size:0.65rem; font-weight:bold; cursor:pointer; white-space:nowrap;" title="Cambia tipo sessione">${isTD ? 'TD' : 'IND'}</button>
             ${lastIcon ? `<span style="font-size:1rem;">${lastIcon}</span>` : ''}
-            ${scoredCount > 0 ? `<span style="background:rgba(99,102,241,0.2); color:var(--accent-color); padding:2px 8px; border-radius:8px; font-size:0.75rem; font-weight:bold;">${scoredCount}</span>` : ''}
+            ${scoredCount > 0 ? `<span style="background:rgba(var(--accent-rgb),0.2); color:var(--accent-color); padding:2px 8px; border-radius:8px; font-size:0.75rem; font-weight:bold;">${scoredCount}</span>` : ''}
             <button onclick="removeQuadernoRow(${idx})" style="width:28px; height:28px; border-radius:8px; border:none; background:transparent; color:#555; cursor:pointer; font-size:0.75rem; display:flex; align-items:center; justify-content:center;" title="Rimuovi">
                 <i class="fa-solid fa-trash"></i>
             </button>
@@ -5717,7 +5704,7 @@ function _renderMemLavSetup(stage) {
 
     let themeButtons = Object.entries(MEM_LAV_THEMES).map(([k, v]) =>
         `<button onclick="state._memLavState.theme='${k}'; _renderMemLavSetup(document.getElementById('game-stage'));"
-                style="padding:8px 16px; border-radius:10px; border:2px solid ${k === ml.theme ? 'var(--accent-color)' : 'rgba(var(--ink-rgb),0.1)'}; background:${k === ml.theme ? 'rgba(99,102,241,0.2)' : 'rgba(var(--ink-rgb),0.03)'}; color:${k === ml.theme ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-weight:${k === ml.theme ? 'bold' : 'normal'}; font-size:0.85rem;">
+                style="padding:8px 16px; border-radius:10px; border:2px solid ${k === ml.theme ? 'var(--accent-color)' : 'rgba(var(--ink-rgb),0.1)'}; background:${k === ml.theme ? 'rgba(var(--accent-rgb),0.2)' : 'rgba(var(--ink-rgb),0.03)'}; color:${k === ml.theme ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-weight:${k === ml.theme ? 'bold' : 'normal'}; font-size:0.85rem;">
             <i class="fa-solid ${v.icon}"></i> ${v.label}
         </button>`
     ).join('');
@@ -5791,7 +5778,7 @@ function _renderMemLavClinicianPhase(stage) {
 
     stage.innerHTML = `
     <div style="height:100%; display:flex; flex-direction:column;">
-        <div style="padding:10px; background:rgba(99,102,241,0.1); border-bottom:1px solid rgba(99,102,241,0.2); flex-shrink:0;">
+        <div style="padding:10px; background:rgba(var(--accent-rgb),0.1); border-bottom:1px solid rgba(var(--accent-rgb),0.2); flex-shrink:0;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
                 <span style="font-size:0.85rem; font-weight:bold; color:var(--accent-color);">
                     <i class="fa-solid fa-hand-pointer"></i> Tocca gli item in ordine (${remaining} rimanent${remaining === 1 ? 'e' : 'i'})

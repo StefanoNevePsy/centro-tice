@@ -32,67 +32,48 @@
     <div id="tice" class="tice" aria-live="polite"></div>
 
     <div class="app-shell">
-        <header>
-            <h1><button class="tice-torna" onclick="TiceHome.apri()" title="Torna alla presa dati">
+        <header class="giochi-header">
+            <h1 class="giochi-titolo"><button type="button" class="tice-torna" onclick="TiceHome.apri()" aria-label="Torna alla presa dati" title="Torna alla presa dati">
                 <img class="logo-scuro" src="img/tice/logo-bianco.svg" alt=""><img class="logo-chiaro" src="img/tice/logo-scuro.svg" alt="">
-                <span>Presa dati</span></button></h1>
-
+            </button>Giochi</h1>
             <div class="header-actions">
-                <a class="btn-icon" href="privacy.html" target="_blank" rel="noopener" title="Informativa privacy" aria-label="Informativa privacy"><i class="fa-solid fa-shield-halved"></i></a>
-                <!-- INFO BUTTON -->
-                <button class="btn-icon" onclick="window.openInstructions()" title="Manuale Utente" style="z-index:100; position:relative; border-color:var(--accent-color); color:var(--accent-color);">
-                    <i class="fa-solid fa-info"></i>
-                </button>
-
-                <!-- PATIENT SELECTOR -->
                 <div class="patient-selector-wrapper">
                     <div class="custom-dropdown" id="patient-dropdown">
-                        <button class="custom-dropdown-trigger" id="patient-dropdown-trigger" onclick="togglePatientDropdown()">
-                            <span id="patient-dropdown-avatar" class="patient-avatar-mini"><i class="fa-solid fa-user"></i></span>
-                            <span id="patient-dropdown-label">-- Ospite --</span>
-                            <i class="fa-solid fa-chevron-down custom-dropdown-arrow"></i>
+                        <button class="custom-dropdown-trigger" id="patient-dropdown-trigger" onclick="togglePatientDropdown()" aria-label="Scegli bambino" aria-describedby="patient-dropdown-label">
+                            <span id="patient-dropdown-avatar" class="patient-avatar-mini"><i class="fa-solid fa-user" aria-hidden="true"></i></span>
+                            <span id="patient-dropdown-label">Ospite</span>
+                            <i class="fa-solid fa-chevron-down custom-dropdown-arrow" aria-hidden="true"></i>
                         </button>
                         <div class="custom-dropdown-panel" id="patient-dropdown-panel"></div>
                     </div>
                     <input type="file" id="patient-photo-upload" class="hidden" accept="image/*" onchange="onPatientPhotoSelected(this)">
                 </div>
-
-                <!-- ACTION BUTTONS -->
-                <button class="btn-icon btn-icon-labeled" onclick="openPatients()" title="Gestione Pazienti" style="color:var(--success-color); border-color:rgba(16, 185, 129, 0.3);">
-                    <i class="fa-solid fa-user-doctor"></i>
-                    <span class="btn-icon-hint">Pazienti</span>
+                <button type="button" class="btn btn-ghost giochi-archivio" onclick="openLibrary()">
+                    <i class="fa-solid fa-folder-open" aria-hidden="true"></i> Set
+                    <span id="lib-count" class="giochi-numero" aria-label="Set in archivio">0</span>
                 </button>
-                <button class="btn-icon btn-icon-labeled" onclick="openLibrary()" title="Gestione Archivi">
-                    <i class="fa-solid fa-folder-open"></i>
-                    <span id="lib-count" class="badge-count">0</span>
-                    <span class="btn-icon-hint">Archivio</span>
-                </button>
-                <button class="btn-icon btn-icon-labeled" onclick="openFirebaseSettings()" title="Firebase Sync" style="color:var(--warning-color); border-color:rgba(245,158,11,0.3);">
-                    <i class="fa-solid fa-cloud"></i>
-                    <span class="btn-icon-hint">Sync</span>
-                </button>
-                <button class="btn-icon btn-icon-labeled" onclick="openSettings()" title="Impostazioni">
-                    <i class="fa-solid fa-gear"></i>
-                    <span class="btn-icon-hint">Opzioni</span>
-                </button>
-                <button class="btn-icon" onclick="toggleFullScreen()" title="Schermo Intero">
-                    <i class="fa-solid fa-expand" id="fs-icon"></i>
-                </button>
+                <details class="giochi-menu" id="giochi-menu">
+                    <summary class="btn btn-ghost" aria-label="Altri strumenti" title="Altri strumenti"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></summary>
+                    <div class="giochi-menu-lista" onclick="this.parentElement.open=false">
+                        <button type="button" class="btn btn-ghost" onclick="openPatients()">Cartelle e sedute</button>
+                        <button type="button" class="btn btn-ghost" onclick="openActivityLayout()">Organizza l’elenco dei giochi</button>
+                        <button type="button" class="btn btn-ghost" onclick="openFirebaseSettings()">Sincronizzazione</button>
+                        <button type="button" class="btn btn-ghost" onclick="openSettings()">Impostazioni</button>
+                        <button type="button" class="btn btn-ghost" onclick="toggleFullScreen()">Schermo intero <i class="fa-solid fa-expand" id="fs-icon" aria-hidden="true"></i></button>
+                        <button type="button" class="btn btn-ghost" onclick="openInstructions()">Guida</button>
+                        <a class="btn btn-ghost" href="privacy.html" target="_blank" rel="noopener">Informativa privacy</a>
+                    </div>
+                </details>
             </div>
         </header>
 
         <!-- CONTROLS -->
         <div class="controls-row">
-            <div class="select-wrapper">
-                <label>
-                    <i class="fa-solid fa-gamepad"></i> Gioco
-                    <button onclick="openActivityLayout()" style="background:none; border:none; color:var(--text-secondary); cursor:pointer; font-size:0.75rem; padding:2px 5px; margin-left:4px; opacity:0.7;" title="Gestisci attivit&agrave;">
-                        <i class="fa-solid fa-gear"></i>
-                    </button>
-                </label>
+            <div class="select-wrapper giochi-modo">
+                <label for="mode-dropdown-trigger">Gioco</label>
                 <div class="custom-dropdown" id="mode-dropdown">
                     <button class="custom-dropdown-trigger" id="mode-dropdown-trigger" aria-controls="mode-dropdown-panel" aria-expanded="false" onclick="toggleModeDropdown()">
-                        <span id="mode-dropdown-label">-- Attivit&agrave; --</span>
+                        <span id="mode-dropdown-label">Scegli un gioco</span>
                         <i class="fa-solid fa-chevron-down custom-dropdown-arrow"></i>
                     </button>
                     <div class="custom-dropdown-panel" id="mode-dropdown-panel"></div>
@@ -102,28 +83,28 @@
             </div>
 
             <!-- Set selector (hidden for pool modes) -->
-            <div class="select-wrapper" style="flex: 2;" id="set-selector-wrapper">
-                <label><i class="fa-solid fa-layer-group"></i> Set di carte</label>
-                <div class="custom-dropdown" id="set-dropdown">
-                    <button class="custom-dropdown-trigger" id="set-dropdown-trigger" onclick="toggleSetDropdown()">
-                        <span id="set-dropdown-label">-- Scegli un Set --</span>
+            <div class="select-wrapper giochi-materiale" id="set-selector-wrapper">
+                <label for="set-dropdown-trigger">Set di carte</label>
+                <div class="giochi-set-riga"><div class="custom-dropdown" id="set-dropdown">
+                    <button class="custom-dropdown-trigger" id="set-dropdown-trigger" aria-controls="set-dropdown-panel" aria-expanded="false" onclick="toggleSetDropdown()">
+                        <span id="set-dropdown-label">Scegli un set</span>
                         <i class="fa-solid fa-chevron-down custom-dropdown-arrow"></i>
                     </button>
                     <div class="custom-dropdown-panel" id="set-dropdown-panel"></div>
                 </div>
-            </div>
-
-            <!-- Tag selector (shown for pool modes) -->
-            <div class="select-wrapper hidden" style="flex: 2;" id="tag-selector-wrapper">
-                <label><i class="fa-solid fa-tags"></i> Seleziona Tag</label>
-                <div id="pool-tag-selector" style="display:flex; gap:6px; flex-wrap:wrap; padding:6px; background:rgba(var(--shade-rgb),0.2); border-radius:8px; min-height:40px; align-items:center;">
-                    <span style="color:var(--text-secondary); font-size:0.8rem;">Scegli un'attivit&agrave; Pool...</span>
+                <button type="button" class="btn btn-ghost hidden" id="giochi-modifica-set" onclick="editSet(state.activeSetId)" title="Modifica il set in uso" aria-label="Modifica il set in uso"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
                 </div>
             </div>
 
+            <!-- Tag selector (shown for pool modes) -->
+            <div class="select-wrapper giochi-materiale hidden" id="tag-selector-wrapper">
+                <label id="giochi-temi-label">Temi delle carte</label>
+                <div id="pool-tag-selector" role="group" aria-labelledby="giochi-temi-label"></div>
+            </div>
+
             <!-- FIELD SIZE SELECTOR -->
-            <div class="select-wrapper" style="max-width: 110px;">
-                <label><i class="fa-solid fa-hashtag"></i> Stimoli</label>
+            <div class="select-wrapper giochi-stimoli">
+                <label for="num-stimuli">Stimoli</label>
                 <select id="num-stimuli" onchange="window.startGame()">
                     <option value="0">Tutti</option>
                     <option value="3">3</option>
@@ -137,13 +118,15 @@
                 </select>
             </div>
 
-            <div class="controls-divider"></div>
-
-            <!-- Secondary controls (collapsible) -->
-            <div class="controls-secondary" id="controls-secondary">
-                <button class="controls-toggle-btn" onclick="toggleSecondaryControls()" title="Mostra/Nascondi opzioni avanzate">
-                    <i class="fa-solid fa-sliders" id="secondary-toggle-icon"></i>
+            <div class="giochi-config-actions">
+                <button type="button" class="btn btn-ghost controls-toggle-btn" onclick="toggleSecondaryControls()" aria-controls="controls-secondary" aria-expanded="false">
+                    <i class="fa-solid fa-sliders" aria-hidden="true"></i> Opzioni
                 </button>
+                <button type="button" class="btn btn-ghost hidden" id="giochi-riavvia" onclick="riavviaGioco()" aria-label="Riavvia il gioco" title="Riavvia il gioco">
+                    <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="controls-secondary collapsed" id="controls-secondary">
 
                 <div class="select-wrapper" style="max-width: 100px;">
                     <label>Griglia</label>
@@ -183,19 +166,14 @@
                 </div>
             </div>
 
-            <button class="btn-icon" onclick="startGame()" title="Riavvia Sessione" style="margin-top: 18px; background: var(--accent-color); border:none; color:white;">
-                <i class="fa-solid fa-rotate-right"></i>
-            </button>
         </div>
 
         <!-- GAME STAGE -->
         <div id="game-stage">
             <canvas id="pointer-canvas"></canvas>
-            <div class="empty-state">
-                <i class="fa-solid fa-shapes empty-state-icon" aria-hidden="true"></i>
-                <p class="empty-state-text">Scegli un gioco per iniziare.</p>
-                <button class="btn btn-ghost" onclick="event.stopPropagation(); toggleModeDropdown()">Scegli gioco</button>
-                <p class="empty-state-note">Se il gioco usa delle carte, scegli anche un set.</p>
+            <div class="empty-state giochi-vuoto">
+                <p class="empty-state-text">Scegli un set di carte</p>
+                <button type="button" class="btn btn-primary" onclick="event.stopPropagation(); toggleSetDropdown()">Scegli set</button>
             </div>
         </div>
     </div>
@@ -232,9 +210,9 @@
                     P
                 </button>
             </div>
-            <div style="background:rgba(var(--shade-rgb),0.5); padding:5px 10px; border-radius:10px; color:var(--text-primary); font-size:0.8rem; display:flex; flex-direction:column; align-items:center; justify-content:center; min-width: 60px;">
-                <span id="score-display" style="font-weight:bold; font-size:1.1rem;">0/0</span>
-                <span style="font-size:0.6rem; opacity:0.8; letter-spacing:1px;">SCORE</span>
+            <div class="giochi-punteggio">
+                <span id="score-display">0/0</span>
+                <span>Esiti</span>
             </div>
             <button class="btn-score success" onclick="recordResponse(true)" title="Risposta Corretta (Tasto V)">
                 <i class="fa-solid fa-check"></i>
@@ -248,7 +226,7 @@
             </div>
         </div>
 
-        <button class="btn-float hidden" id="btn-save-session" onclick="confirmSaveSession()" style="background:#2563eb;" title="Salva Dati">
+        <button class="btn-float hidden" id="btn-save-session" onclick="confirmSaveSession()" aria-label="Salva dati" title="Salva dati">
             <i class="fa-solid fa-floppy-disk"></i>
         </button>
 
@@ -314,19 +292,24 @@
     <!-- MODAL: LIBRARY -->
     <div id="modal-library" class="modal-fs">
         <div class="modal-header">
-            <h2><i class="fa-solid fa-folder-tree"></i> Archivio Set</h2>
+            <h2>Archivio dei set</h2>
             <button class="btn btn-danger" onclick="closeLibrary()">Chiudi</button>
         </div>
         <div class="modal-body">
-            <div style="display:flex; gap:10px; margin-bottom: 20px; flex-wrap:wrap;">
-                <button class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo Set</button>
-                <button class="btn btn-primary" onclick="openGeminiGenerator()" style="background:linear-gradient(135deg, #4f46e5, #7c3aed);"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera con AI</button>
-                <button class="btn btn-ghost" onclick="exportAllSets()"><i class="fa-solid fa-file-arrow-down"></i> Backup</button>
-                <button class="btn btn-ghost" onclick="document.getElementById('file-upload').click()"><i class="fa-solid fa-file-arrow-up"></i> Importa</button>
+            <div class="lib-comandi">
+                <button type="button" class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nuovo set</button>
+                <button type="button" class="btn btn-ghost" onclick="openGeminiGenerator()">Genera con AI</button>
+                <details class="lib-trasferimenti">
+                    <summary class="btn btn-ghost">Importa, esporta e condividi</summary>
+                    <div class="ed-azioni">
+                        <button type="button" class="btn btn-ghost" onclick="document.getElementById('file-upload').click()">Importa file</button>
+                        <button type="button" class="btn btn-ghost" onclick="exportAllSets()">Esporta tutti i set</button>
+                        <button type="button" class="btn btn-ghost" onclick="openQuickShare()">Quick Share</button>
+                        <button type="button" class="btn btn-ghost" onclick="openP2PSync()">Sincronizzazione diretta</button>
+                        <button type="button" class="btn btn-ghost" onclick="openOfflineShare()">Condivisione offline</button>
+                    </div>
+                </details>
                 <input type="file" id="file-upload" class="hidden" accept=".json,.zip" onchange="importSets(this)">
-                <button class="btn btn-ghost" onclick="openQuickShare()" style="border-color:rgba(251,191,36,0.3); color:var(--warning-color);"><i class="fa-solid fa-share-from-square"></i> Quick Share</button>
-                <button class="btn btn-ghost" onclick="openP2PSync()" style="border-color:rgba(99,102,241,0.3); color:var(--accent-color);"><i class="fa-solid fa-wifi"></i> Sync Diretto</button>
-                <button class="btn btn-ghost" onclick="openOfflineShare()" style="border-color:rgba(16,185,129,0.3); color:var(--success-color);"><i class="fa-solid fa-tower-broadcast"></i> Offline</button>
             </div>
             <input type="search" id="lib-search" class="lib-search" aria-label="Cerca set" placeholder="Cerca per nome, categoria o tag" oninput="renderLibList()">
             <div id="lib-sort-bar" class="lib-sort-bar"></div>
@@ -346,12 +329,8 @@
 
         <div class="modal-body">
             <div class="ed-identita">
-                <div id="edit-cover-slot"></div>
-                <div>
-                    <label for="edit-set-name">Nome del set</label>
-                    <input type="text" id="edit-set-name">
-                    <div id="edit-cover-hint"></div>
-                </div>
+                <label for="edit-set-name">Nome del set</label>
+                <input type="text" id="edit-set-name">
             </div>
 
             <section class="ed-carte" aria-labelledby="ed-carte-titolo">
@@ -368,6 +347,10 @@
                     <details class="ed-sezione" id="ed-impostazioni">
                         <summary>Impostazioni del set <span class="ed-nota" id="ed-giochi-stato"></span></summary>
                         <div class="ed-impostazioni">
+                            <div class="ed-copertina">
+                                <div id="edit-cover-slot"></div>
+                                <span id="edit-cover-hint"></span>
+                            </div>
                             <div>
                                 <label for="edit-set-category">Categoria</label>
                                 <select id="edit-set-category" onchange="onEditCategoryChange(this)"></select>

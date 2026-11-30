@@ -295,6 +295,17 @@ const POOL_MODES = POOL_ENGINES;
 // data is aggregated per mode (stable setId) and the tags used are recorded per session.
 const AGGREGATE_POOL_MODES = ['ricorda', 'singolare_plurale', 'stroop_numerico', 'go_nogo', 'stroop_etichetta'];
 
+function setCompatibileCon(set, modo) {
+    const engine = getModeEngine(modo);
+    if (Array.isArray(set.modes)) {
+        const verifica = { intraverbal_scenari: 'search_find', ran_intensivo: 'ran' }[engine] || engine;
+        const disponibili = window.TiceGioco ? TiceGioco.modiDelSet(set.modes) : set.modes;
+        return disponibili.includes(verifica) || disponibili.includes(engine) || disponibili.includes(modo);
+    }
+    const scene = !!(set.category && (set.category.includes('Scene') || set.category.includes('Cerca')));
+    return engine === 'search_find' || engine === 'intraverbal_scenari' ? scene : !scene;
+}
+
 window.filterSetsByMode = function () {
     const currentMode = document.getElementById('mode-select').value;
     if (!currentMode) return;
@@ -319,7 +330,7 @@ window.filterSetsByMode = function () {
             setWrapper.classList.remove('hidden');
             tagWrapper.classList.add('hidden');
         } else {
-            setWrapper.classList.remove('hidden');
+            setWrapper.classList.toggle('hidden', engine === 'memoria_lavoro');
             tagWrapper.classList.add('hidden');
         }
     }
@@ -334,25 +345,7 @@ window.filterSetsByMode = function () {
         return;
     }
 
-    const compatibleSets = state.savedSets.filter(s => {
-        if (s.modes && Array.isArray(s.modes)) {
-            // If modes array exists (even empty), use it as the source of truth
-            if (s.modes.length === 0) return false; // No modes assigned = not compatible with anything
-            // Resolve engine for compatibility check
-            let checkEngine = engine;
-            if (engine === 'intraverbal_scenari') checkEngine = 'search_find';
-            else if (engine === 'ran_intensivo') checkEngine = 'ran';
-            // intensive tact: vale per tutti i set con il tact (anche quelli salvati prima)
-            const _modi = window.TiceGioco ? TiceGioco.modiDelSet(s.modes) : s.modes;
-            return _modi.includes(checkEngine) || _modi.includes(engine) || _modi.includes(currentMode);
-        }
-        // Fallback for old sets without mode tags at all (modes field missing)
-        if (engine === 'search_find' || engine === 'intraverbal_scenari') {
-            return s.category && (s.category.includes('Scene') || s.category.includes('Cerca'));
-        } else {
-            return !(s.category && (s.category.includes('Scene') || s.category.includes('Cerca')));
-        }
-    });
+    const compatibleSets = state.savedSets.filter(set => setCompatibileCon(set, currentMode));
 
     updateDropdown(compatibleSets);
 
@@ -370,7 +363,7 @@ window.filterSetsByMode = function () {
         state.items = [];
         state.activeSetId = null;
         const lbl = document.getElementById('set-dropdown-label');
-        if (lbl) lbl.textContent = '-- Scegli un Set --';
+        if (lbl) lbl.textContent = 'Scegli un set';
     }
 };
 
@@ -378,38 +371,28 @@ window.filterSetsByMode = function () {
 function renderPoolTagSelector() {
     const container = document.getElementById('pool-tag-selector');
     if (!container) return;
-
-    if (state.allTags.length === 0) {
-        container.innerHTML = '<span style="color:var(--text-secondary); font-size:0.8rem;">Nessun tag disponibile. Assegna tag ai set dall\'Editor.</span>';
-        return;
+    container.innerHTML = state.allTags.length ? state.allTags.map(tag => {
+        const scelto = state.selectedPoolTags.includes(tag);
+        return `<button type="button" class="tag-chip giochi-tema" aria-pressed="${scelto}" onclick="togglePoolTag('${jsAttr(tag)}')">
+            ${scelto ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : ''}${escapeHtml(tag)}
+        </button>`;
+    }).join('') + '<button type="button" class="btn btn-ghost giochi-avvia-temi" onclick="riavviaGioco()">Applica temi</button>'
+        : '<span class="ed-nota">Per aggiungere un tema, assegna un tag a un set nell’archivio.</span>';
+    const avvia = container.querySelector('.giochi-avvia-temi');
+    if (avvia) {
+        avvia.disabled = !state.selectedPoolTags.length;
+        avvia.hidden = !state.session?.active;
     }
-
-    // Count items per tag for display
-    const tagCounts = {};
-    state.allTags.forEach(tag => {
-        tagCounts[tag] = getItemsByTag(tag).length;
-    });
-
-    container.innerHTML = state.allTags.map(tag => {
-        const isSelected = state.selectedPoolTags.includes(tag);
-        const count = tagCounts[tag];
-        return `<span class="tag-chip" style="cursor:pointer; font-size:0.75rem; padding:4px 10px;
-                    ${isSelected ? 'background:rgba(99,102,241,0.3); border-color:var(--accent-color); color:var(--text-primary);' : ''}"
-                    onclick="togglePoolTag('${tag}')">
-                    ${isSelected ? '<i class="fa-solid fa-check" style="font-size:0.6rem;"></i> ' : ''}${tag}
-                    <span style="opacity:0.6; font-size:0.65rem;">(${count})</span>
-                </span>`;
-    }).join('');
 }
 
 window.togglePoolTag = (tag) => {
     const idx = state.selectedPoolTags.indexOf(tag);
-    if (idx >= 0) {
-        state.selectedPoolTags.splice(idx, 1);
-    } else {
-        state.selectedPoolTags.push(tag);
-    }
+    if (idx >= 0) state.selectedPoolTags.splice(idx, 1);
+    else state.selectedPoolTags.push(tag);
+    const tagCorrente = [...document.querySelectorAll('.giochi-tema')].indexOf(document.activeElement);
     renderPoolTagSelector();
+    if (tagCorrente >= 0) document.querySelectorAll('.giochi-tema')[tagCorrente]?.focus();
+    if (!state.session?.active) mostraPreparazioneGioco(getModeEngine(document.getElementById('mode-select').value));
 };
 
 // --- CUSTOM SET DROPDOWN ---
@@ -493,56 +476,53 @@ function updateDropdown(sets) {
         { key: 'category', icon: 'fa-folder', tip: 'Categoria' },
         { key: 'name', icon: 'fa-font', tip: 'Nome' },
         { key: 'recent', icon: 'fa-clock', tip: 'Recenti' },
-        { key: 'pct-desc', icon: 'fa-arrow-down-9-1', tip: '% desc' },
-        { key: 'pct-asc', icon: 'fa-arrow-up-1-9', tip: '% asc' },
+        { key: 'pct-desc', icon: 'fa-arrow-down-9-1', tip: '% più alta' },
+        { key: 'pct-asc', icon: 'fa-arrow-up-1-9', tip: '% più bassa' },
         { key: 'criterion', icon: 'fa-trophy', tip: 'Criterio' }
     ];
-    let html = `<div class="set-dropdown-sort-bar">`;
-    sortOpts.forEach(o => {
-        html += `<button onclick="event.stopPropagation(); changeSetDropdownSort('${o.key}')" class="${sortBy === o.key ? 'active' : ''}" title="${o.tip}"><i class="fa-solid ${o.icon}"></i></button>`;
-    });
-    html += `</div>`;
+    const query = panel.querySelector('#giochi-cerca-set')?.value || '';
+    let html = `<div class="game-cerca giochi-set-filtri">
+        <input type="search" id="giochi-cerca-set" aria-label="Cerca set compatibili"
+            placeholder="Cerca nome, categoria o tag" oninput="filtraMateriali(this.value)">
+        <label>Ordina <select aria-label="Ordina set compatibili" onchange="changeSetDropdownSort(this.value)">
+            ${sortOpts.map(o => `<option value="${o.key}" ${sortBy === o.key ? 'selected' : ''}>${o.tip}</option>`).join('')}
+        </select></label>
+    </div>`;
 
-    // Group by category (only for 'category' sort)
-    const useGroups = sortBy === 'category';
-
-    if (useGroups) {
-        const categories = {};
+    if (sortBy === 'category') {
+        const categories = new Map();
         enriched.forEach(e => {
-            const cat = e.set.category || "Altri";
-            if (!categories[cat]) categories[cat] = [];
-            categories[cat].push(e);
+            const cat = e.set.category || 'Altri';
+            if (!categories.has(cat)) categories.set(cat, []);
+            categories.get(cat).push(e);
         });
-        for (const [catName, catItems] of Object.entries(categories)) {
-            const collapsed = state._collapsedCats[catName] || false;
-            html += `<div class="set-dropdown-group-label" onclick="event.stopPropagation(); toggleSetCategory('${catName.replace(/'/g, "\\'")}')">
-                <span>${catName}</span>
-                <span style="display:flex; align-items:center; gap:6px;">
-                    <span style="opacity:0.5; font-size:0.6rem;">${catItems.length}</span>
-                    <i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.55rem; opacity:0.5;"></i>
-                </span>
-            </div>`;
-            if (!collapsed) {
-                catItems.forEach(e => { html += renderSetDropdownItem(e.set, e.status); });
-            }
+        for (const [catName, catItems] of categories) {
+            const collapsed = !!state._collapsedCats[catName];
+            html += `<section class="giochi-gruppo-set" data-collapsed="${collapsed}">
+                <button type="button" class="set-dropdown-group-label" aria-expanded="${!collapsed}"
+                        onclick="toggleSetCategory('${jsAttr(catName)}')">${escapeHtml(catName)}
+                    <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                </button>
+                <div class="giochi-set-risultati">${catItems.map(e => renderSetDropdownItem(e.set, e.status)).join('')}</div>
+            </section>`;
         }
     } else {
-        enriched.forEach(e => { html += renderSetDropdownItem(e.set, e.status); });
+        html += enriched.map(e => renderSetDropdownItem(e.set, e.status)).join('');
     }
-
-    if (enriched.length === 0) {
-        html += '<div style="padding:20px; text-align:center; color:var(--text-secondary); font-size:0.85rem;">Nessun set compatibile</div>';
-    }
-
+    const nessuno = enriched.length ? 'Nessun set corrisponde alla ricerca.' : 'Nessun set compatibile con questo gioco.';
+    html += `<p class="ed-nota giochi-set-vuoto" role="status">${nessuno}</p>
+        <button type="button" class="btn btn-ghost giochi-apri-archivio" onclick="closeSetDropdown(); openLibrary()">Apri archivio dei set</button>`;
     panel.innerHTML = html;
+    panel.querySelector('#giochi-cerca-set').value = query;
+    filtraMateriali(query);
 
     // Update trigger label
     if (state.activeSetId) {
         const activeSet = sets.find(s => s.id === state.activeSetId);
         label.textContent = activeSet ? activeSet.name
-            : (state.mergedSets && state.mergedSets.length ? state.mergedSets.map(m => m.name).join(' + ') : '-- Scegli un Set --');
+            : (state.mergedSets && state.mergedSets.length ? state.mergedSets.map(m => m.name).join(' + ') : 'Scegli un set');
     } else {
-        label.textContent = '-- Scegli un Set --';
+        label.textContent = 'Scegli un set';
     }
 }
 
@@ -554,17 +534,17 @@ function renderSetDropdownItem(s, status) {
     const firstImg = s.items.find(i => i.url);
     const thumbSrc = s.coverImage || (firstImg ? firstImg.url : null);
     const thumbHtml = thumbSrc
-        ? `<div class="set-item-thumb"><img src="${thumbSrc}" loading="lazy" alt=""></div>`
+        ? `<div class="set-item-thumb"><img src="${escapeHtml(thumbSrc)}" loading="lazy" alt=""></div>`
         : `<div class="set-item-thumb"><i class="fa-solid fa-images"></i></div>`;
 
     let badges = '';
     if (status.isMastered) {
-        badges += '<span class="set-item-badge badge-criterion">\uD83C\uDFC6 Criterio</span>';
+        badges += '<span class="set-item-badge badge-criterion">Criterio</span>';
     } else if (status.isRepertorio) {
-        badges += '<span class="set-item-badge badge-repertorio">\u2B50 Repertorio</span>';
+        badges += '<span class="set-item-badge badge-repertorio">Repertorio</span>';
     }
     if (status.isNear) {
-        badges += '<span class="set-item-badge badge-near">\u2191 Vicino</span>';
+        badges += '<span class="set-item-badge badge-near">Vicino al criterio</span>';
     }
     if (status.lastPct != null) {
         const _pctHex = typeof pctColorHex === 'function' ? pctColorHex(status.lastPct) : (status.lastPct >= 90 ? '#10b981' : status.lastPct >= 70 ? '#f59e0b' : '#ef4444');
@@ -578,36 +558,60 @@ function renderSetDropdownItem(s, status) {
         }
     }
     if (missingCount > 0) {
-        badges += `<span class="set-item-badge badge-warning">\u26A0 ${missingCount}</span>`;
+        badges += `<span class="set-item-badge badge-warning">${missingCount} senza immagine</span>`;
     }
 
     // Show data button only when a patient is selected and has sessions for this set
     let dataBtn = '';
     if (status.sessions > 0) {
-        dataBtn = `<button class="set-item-data-btn" onclick="event.stopPropagation(); viewSetQuickData('${s.id}')" title="Vedi dati"><i class="fa-solid fa-chart-line"></i></button>`;
+        dataBtn = `<button class="set-item-data-btn" onclick="event.stopPropagation(); viewSetQuickData('${jsAttr(s.id)}')" title="Vedi dati" aria-label="Vedi dati del set"><i class="fa-solid fa-chart-line"></i></button>`;
     }
 
-    return `<div class="set-dropdown-item${isSelected ? ' selected' : ''}" data-set-id="${s.id}" onclick="selectSetFromDropdown('${s.id}')">
+    return `<div class="set-dropdown-item${isSelected ? ' selected' : ''}" data-set-id="${escapeHtml(s.id)}" data-ricerca="${escapeHtml([s.name, s.category, ...(s.tags || [])].join(' '))}">
+        <button type="button" class="giochi-set-scelta" onclick="scegliSetDaMenu('${jsAttr(s.id)}')" aria-pressed="${isSelected}">
         ${thumbHtml}
-        <div class="set-item-info">
-            <div class="set-item-name">${s.name}</div>
-            <div class="set-item-meta">
+        <span class="set-item-info">
+            <span class="set-item-name">${escapeHtml(s.name)}</span>
+            <span class="set-item-meta">
                 <span class="set-item-count">${s.items.length} stimoli</span>
                 ${badges}
-            </div>
-        </div>
+            </span>
+        </span>
+        </button>
         ${dataBtn}
     </div>`;
 }
 
+window.filtraMateriali = (valore) => {
+    const cerca = normalizzaRicercaSet(valore);
+    const panel = document.getElementById('set-dropdown-panel');
+    let trovati = 0;
+    panel.querySelectorAll('.set-dropdown-item[data-ricerca]').forEach(riga => {
+        riga.hidden = !normalizzaRicercaSet(riga.dataset.ricerca).includes(cerca);
+        if (!riga.hidden) trovati++;
+    });
+    panel.querySelectorAll('.giochi-gruppo-set').forEach(gruppo => {
+        gruppo.hidden = !gruppo.querySelector('.set-dropdown-item:not([hidden])');
+        const chiuso = !cerca && gruppo.dataset.collapsed === 'true';
+        gruppo.querySelector('.giochi-set-risultati').hidden = chiuso;
+        gruppo.querySelector('.set-dropdown-group-label').setAttribute('aria-expanded', !chiuso);
+    });
+    panel.querySelector('.giochi-set-vuoto').hidden = trovati > 0;
+};
+
 window.changeSetDropdownSort = (sortBy) => {
     state._setDropdownSort = sortBy;
     updateDropdown(_dropdownSets);
+    document.querySelector('#set-dropdown-panel select')?.focus();
 };
 
 window.toggleSetCategory = (catName) => {
     state._collapsedCats[catName] = !state._collapsedCats[catName];
-    updateDropdown(_dropdownSets);
+    const pulsante = [...document.querySelectorAll('#set-dropdown-panel .set-dropdown-group-label')].find(el => el.textContent.trim() === catName);
+    if (!pulsante) return;
+    const gruppo = pulsante.closest('.giochi-gruppo-set');
+    gruppo.dataset.collapsed = state._collapsedCats[catName];
+    filtraMateriali(document.getElementById('giochi-cerca-set').value);
 };
 
 window.toggleSetDropdown = () => {
@@ -622,6 +626,13 @@ window.toggleSetDropdown = () => {
         if (typeof closePatientDropdown === 'function') closePatientDropdown();
         trigger.classList.add('open');
         panel.classList.add('open');
+        trigger.setAttribute('aria-expanded', 'true');
+        const cerca = panel.querySelector('#giochi-cerca-set');
+        if (cerca) {
+            cerca.value = '';
+            filtraMateriali('');
+            if (matchMedia('(pointer: fine)').matches) cerca.focus();
+        }
         const sel = panel.querySelector('.set-dropdown-item.selected');
         if (sel) setTimeout(() => sel.scrollIntoView({ block: 'nearest' }), 50);
     }
@@ -630,9 +641,26 @@ window.toggleSetDropdown = () => {
 function closeSetDropdown() {
     const trigger = document.getElementById('set-dropdown-trigger');
     const panel = document.getElementById('set-dropdown-panel');
-    if (trigger) trigger.classList.remove('open');
+    if (trigger) {
+        trigger.classList.remove('open');
+        trigger.setAttribute('aria-expanded', 'false');
+    }
     if (panel) panel.classList.remove('open');
 }
+
+document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (document.getElementById('set-dropdown-panel')?.classList.contains('open')) {
+        closeSetDropdown();
+        document.getElementById('set-dropdown-trigger').focus();
+    }
+});
+
+window.scegliSetDaMenu = async (id) => {
+    if (!(state.multiSetSession?.active) && !(await confermaCambioGioco())) return;
+    selectSetFromDropdown(id);
+    document.getElementById('set-dropdown-trigger').focus();
+};
 
 window.selectSetFromDropdown = (setId) => {
     closeSetDropdown();
@@ -673,6 +701,8 @@ document.addEventListener('click', (e) => {
     if (setDd && !setDd.contains(e.target)) closeSetDropdown();
     const modeDd = document.getElementById('mode-dropdown');
     if (modeDd && !modeDd.contains(e.target)) closeModeDropdown();
+    const menuGiochi = document.getElementById('giochi-menu');
+    if (menuGiochi?.open && !menuGiochi.contains(e.target)) menuGiochi.open = false;
     const patDd = document.getElementById('patient-dropdown');
     if (patDd && !patDd.contains(e.target)) { if (typeof closePatientDropdown === 'function') closePatientDropdown(); }
 });
@@ -699,7 +729,9 @@ window.loadSelectedSet = async (setId) => {
         const panel = document.getElementById('set-dropdown-panel');
         if (panel) {
             panel.querySelectorAll('.set-dropdown-item').forEach(el => {
-                el.classList.toggle('selected', el.dataset.setId === setId);
+                const attivo = el.dataset.setId === setId;
+                el.classList.toggle('selected', attivo);
+                el.querySelector('.giochi-set-scelta')?.setAttribute('aria-pressed', attivo);
             });
         }
 
@@ -744,7 +776,10 @@ window.loadSetsTogether = (setIds) => {
     const label = document.getElementById('set-dropdown-label');
     if (label) label.textContent = unione.nome;
     const panel = document.getElementById('set-dropdown-panel');
-    if (panel) panel.querySelectorAll('.set-dropdown-item').forEach(el => el.classList.remove('selected'));
+    if (panel) panel.querySelectorAll('.set-dropdown-item').forEach(el => {
+        el.classList.remove('selected');
+        el.querySelector('.giochi-set-scelta')?.setAttribute('aria-pressed', 'false');
+    });
     window.startGame();
     return true;
 };
@@ -862,21 +897,18 @@ function _restoreScoreButtonsVisibility() {
 }
 document.addEventListener('DOMContentLoaded', _restoreScoreButtonsVisibility);
 
+function impostaOpzioniGioco(aperte) {
+    document.getElementById('controls-secondary').classList.toggle('collapsed', !aperte);
+    document.querySelector('.controls-toggle-btn').setAttribute('aria-expanded', aperte);
+}
+
 window.toggleSecondaryControls = () => {
-    const sec = document.getElementById('controls-secondary');
-    const btn = sec ? sec.querySelector('.controls-toggle-btn') : null;
-    if (!sec) return;
-    const isCollapsed = sec.classList.toggle('collapsed');
-    if (btn) btn.classList.toggle('expanded', !isCollapsed);
-    try { localStorage.setItem('controls_secondary_collapsed', isCollapsed ? '1' : '0'); } catch(e) {}
+    const aperte = document.getElementById('controls-secondary').classList.contains('collapsed');
+    impostaOpzioniGioco(aperte);
+    try { localStorage.setItem('controls_secondary_collapsed', aperte ? '0' : '1'); } catch (e) {}
 };
 function _restoreSecondaryControls() {
-    try {
-        if (localStorage.getItem('controls_secondary_collapsed') === '1') {
-            const sec = document.getElementById('controls-secondary');
-            if (sec) sec.classList.add('collapsed');
-        }
-    } catch(e) {}
+    try { impostaOpzioniGioco(localStorage.getItem('controls_secondary_collapsed') === '0'); } catch (e) {}
 }
 document.addEventListener('DOMContentLoaded', _restoreSecondaryControls);
 
@@ -1215,13 +1247,70 @@ window.replayRound = () => {
     }
 };
 
-// --- START GAME ---
-window.startGame = () => {
+function aggiornaComandiGioco(engine) {
+    const aTemi = POOL_ENGINES.includes(engine);
+    const autonomo = engine === 'memoria_lavoro';
+    const attivo = state.savedSets.some(set => set.id === state.activeSetId);
+    document.getElementById('giochi-modifica-set').classList.toggle('hidden', !attivo || aTemi || autonomo);
+    document.getElementById('giochi-riavvia').classList.toggle('hidden', !state.session?.active);
+    const applica = document.querySelector('.giochi-avvia-temi');
+    if (applica) applica.hidden = !state.session?.active;
+    document.querySelector('.giochi-stimoli').classList.toggle('hidden', aTemi || autonomo || engine.startsWith('quaderno'));
+}
+
+function fermaTimerDeiGiochi() {
     // Clean up any active fluenza timer
     if (state.fluenzaTimerInterval) { clearInterval(state.fluenzaTimerInterval); state.fluenzaTimerInterval = null; }
     // ...and the Ricorda auto-flip countdown, which would otherwise fire later
     // and overwrite the stage of whatever mode is running by then.
     if (state._ricordaTimerInterval) { clearInterval(state._ricordaTimerInterval); state._ricordaTimerInterval = null; }
+}
+
+function mostraPreparazioneGioco(engine) {
+    fermaTimerDeiGiochi();
+    if (window._topoCleanup) { window._topoCleanup(); window._topoCleanup = null; }
+    const aTemi = POOL_ENGINES.includes(engine);
+    const tags = state.selectedPoolTags.length;
+    const setVuoto = !aTemi && state.savedSets.some(set => set.id === state.activeSetId)
+        && !state.items.some(item => !item.hidden);
+    let testo = 'Scegli un set di carte';
+    let azione = '<button type="button" class="btn btn-primary" onclick="event.stopPropagation(); toggleSetDropdown()">Scegli set</button>';
+    if (aTemi) {
+        testo = tags ? 'Pronto a iniziare' : 'Scegli i temi delle carte';
+        azione = tags ? '<button type="button" class="btn btn-primary" onclick="riavviaGioco()">Inizia con i temi scelti</button>' : '';
+    } else if (setVuoto) {
+        testo = 'Il set non ha carte visibili in gioco';
+        azione = '<button type="button" class="btn btn-primary" onclick="editSet(state.activeSetId)">Modifica il set</button>';
+    } else if (!_dropdownSets.length) {
+        testo = 'Manca un set per questo gioco';
+        azione = '<button type="button" class="btn btn-primary" onclick="openLibrary()">Apri archivio dei set</button>';
+    }
+    const stage = document.getElementById('game-stage');
+    delete stage.dataset.gioco;
+    stage.innerHTML = `<div class="empty-state giochi-vuoto">
+        <p class="empty-state-text">${testo}</p>${azione}
+    </div>`;
+    if (state.session) state.session.active = false;
+    for (const id of ['scoring-controls', 'btn-save-session', 'session-name-wrapper', 'btn-undo-marker']) {
+        document.getElementById(id)?.classList.add('hidden');
+    }
+    if (window._stopTDCountdown) window._stopTDCountdown();
+    aggiornaComandiGioco(engine);
+}
+
+function confermaCambioGioco() {
+    return state.session?.active && state.session.total > 0
+        ? themedConfirm('Ci sono risposte nella seduta in corso. Vuoi uscire senza salvarle?')
+        : true;
+}
+
+window.riavviaGioco = async () => {
+    if (await confermaCambioGioco()) startGame();
+};
+
+// --- START GAME ---
+window.startGame = () => {
+    fermaTimerDeiGiochi();
     if (state.session) delete state.session._fluenzaDetails;
 
     const mode = document.getElementById('mode-select').value;
@@ -1250,11 +1339,7 @@ window.startGame = () => {
     // For pool modes, build items from selected tags
     if (isPoolMode) {
         if (state.selectedPoolTags.length === 0) {
-            document.getElementById('game-stage').innerHTML = `
-                <div style="height:100%; display:flex; flex-direction:column; justify-content:center; align-items:center; opacity:0.5; text-align:center; padding:20px;">
-                    <i class="fa-solid fa-tags fa-3x" style="margin-bottom:15px;"></i>
-                    <p>Seleziona almeno un <b>tag</b> dal selettore<br>per avviare la modalit&agrave; ${getModeLabel(mode)}.</p>
-                </div>`;
+            mostraPreparazioneGioco(engine);
             return;
         }
 
@@ -1334,7 +1419,10 @@ window.startGame = () => {
     }
 
     // Standard modes: require loaded items
-    if (!state.items.length) return;
+    if (!state.items.some(item => !item.hidden)) {
+        mostraPreparazioneGioco(engine);
+        return;
+    }
 
     // Update variant selector based on current set
     _updateVariantSelector();
@@ -2451,7 +2539,7 @@ function renderLibSortBar() {
         { key: 'category', icon: 'fa-folder', label: 'Categoria' },
         { key: 'name', icon: 'fa-font', label: 'Nome' },
         { key: 'recent', icon: 'fa-clock', label: 'Recenti' },
-        { key: 'items-desc', icon: 'fa-arrow-down-9-1', label: 'Field' },
+        { key: 'items-desc', icon: 'fa-arrow-down-9-1', label: 'Numero di carte' },
         { key: 'modes', icon: 'fa-gamepad', label: 'Modalit\u00E0' }
     ];
     bar.innerHTML = opts.map(o =>
@@ -2507,18 +2595,19 @@ function renderLibList() {
     let html = '';
 
     if (useGroups) {
-        const categories = {};
+        const categories = new Map();
         sets.forEach(s => {
             const cat = s.category || 'Altri';
-            if (!categories[cat]) categories[cat] = [];
-            categories[cat].push(s);
+            if (!categories.has(cat)) categories.set(cat, []);
+            categories.get(cat).push(s);
         });
-        for (const [catName, catSets] of Object.entries(categories)) {
+        for (const [catName, catSets] of categories) {
             const collapsed = !cerca && !!state._libCollapsed[catName];
-            html += `<div class="lib-category-header" onclick="toggleLibCategory('${catName.replace(/'/g, "\\'")}')">
-                <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${catName}</h3>
+            html += `<button type="button" class="lib-category-header" aria-expanded="${!collapsed}"
+                onclick="toggleLibCategory('${jsAttr(catName)}')">
+                <span><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" aria-hidden="true"></i> ${escapeHtml(catName)}</span>
                 <span class="cat-count">${catSets.length} set</span>
-            </div>`;
+            </button>`;
             if (!collapsed) {
                 html += '<div class="lib-grid">';
                 catSets.forEach((s, idx) => {
@@ -2557,23 +2646,24 @@ function renderLibCard(s, idxInCat, catLength) {
         </div>`;
     }
 
-    const missingCount = s.items.filter(i => !i.url).length;
+    const lista = (s.modes || []).some(modo => modo.startsWith('quaderno'));
+    const missingCount = lista ? 0 : s.items.filter(i => !i.url).length;
     const warningHtml = missingCount > 0
-        ? `<div style="color:var(--warning-color); font-size:0.75rem; background:rgba(245, 158, 11, 0.1); padding:4px 8px; border-radius:6px; margin-top:5px; display:flex; align-items:center; gap:5px;">
+        ? `<div class="lib-avviso">
             <i class="fa-solid fa-triangle-exclamation"></i> ${missingCount} immagini mancanti
            </div>`
         : '';
 
     const tagsHtml = (s.tags && s.tags.length > 0)
         ? `<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
-            ${s.tags.map(t => `<span class="tag-chip" style="font-size:0.65rem; padding:1px 6px;">${t}</span>`).join('')}
+            ${s.tags.map(t => `<span class="tag-chip" style="font-size:0.65rem; padding:1px 6px;">${escapeHtml(t)}</span>`).join('')}
            </div>`
         : '';
 
     // Mode labels
     const modesHtml = (s.modes && s.modes.length > 0)
         ? `<div style="display:flex; gap:3px; flex-wrap:wrap; margin-top:2px;">
-            ${normalizzaModi(s.modes).map(m => `<span style="font-size:0.6rem; padding:1px 5px; border-radius:4px; background:rgba(99,102,241,0.15); color:var(--accent-color);">${getModeLabel ? getModeLabel(m) : m}</span>`).join('')}
+            ${normalizzaModi(s.modes).map(m => `<span class="lib-modo">${escapeHtml(getModeLabel(m))}</span>`).join('')}
            </div>`
         : '';
 
@@ -2608,7 +2698,7 @@ function renderLibCard(s, idxInCat, catLength) {
         ${reorderHtml}
         ${previewHtml}
         <div class="lib-title">${escapeHtml(s.name)}</div>
-        <div class="lib-cat">${escapeHtml(s.category || 'Generale')} · ${s.items.length} ${s.items.length === 1 ? 'carta' : 'carte'}</div>
+        <div class="lib-cat">${escapeHtml(s.category || 'Generale')} · ${s.items.length} ${lista ? (s.items.length === 1 ? 'voce' : 'voci') : (s.items.length === 1 ? 'carta' : 'carte')}</div>
         ${modesHtml}
         ${tagsHtml}
         ${warningHtml}
@@ -2622,6 +2712,7 @@ function renderLibCard(s, idxInCat, catLength) {
                     <button class="btn btn-ghost" onclick="scontornaSet('${id}')">Scontorna immagini (${maskedCount}/${imgCount})</button>
                     <button class="btn btn-ghost" onclick="uploadSetCoverImage('${id}')">${s.coverImage ? 'Cambia copertina' : 'Carica copertina'}</button>
                     ${s.coverImage ? `<button class="btn btn-ghost" onclick="removeSetCoverImage('${id}')">Rimuovi copertina</button>` : ''}
+                    <button class="btn btn-ghost" onclick="duplicaSetDaArchivio('${id}')">Duplica set</button>
                     <button class="btn btn-ghost" onclick="exportSingleSet('${id}')">Esporta file</button>
                     <button class="btn btn-ghost" onclick="quickShareSetDirect('${id}')">Invia con Quick Share</button>
                     <button class="btn btn-ghost" onclick="p2pSendSet('${id}')">Invia con sincronizzazione diretta</button>
@@ -2699,16 +2790,36 @@ window.moveSetInCategory = async (setId, dir) => {
 };
 
 window.loadSet = async (id) => {
-    const s = state.savedSets.find(x => x.id === id);
-    if (s) {
-        state.activeSetId = id;
-        state.items = JSON.parse(JSON.stringify(s.items));
-        // Update custom dropdown label
-        const label = document.getElementById('set-dropdown-label');
-        if (label) label.textContent = s.name;
-        window.closeLibrary();
-        window.startGame();
+    const set = state.savedSets.find(x => x.id === id);
+    if (!set || !(await confermaCambioGioco())) return;
+    const select = document.getElementById('mode-select');
+    const modoLista = set.modes?.includes('quaderno_task') ? 'quaderno_task'
+        : set.modes?.includes('quaderno') ? 'quaderno' : '';
+    if (modoLista && [...select.options].some(option => option.value === modoLista)) {
+        closeLibrary();
+        selectModeFromDropdown(modoLista);
+        loadQuadernoSet(id);
+        return;
     }
+    const giochi = [...select.options].map(option => option.value).filter(modo => {
+        const engine = getModeEngine(modo);
+        return !POOL_ENGINES.includes(engine) && engine !== 'memoria_lavoro'
+            && !engine.startsWith('quaderno') && setCompatibileCon(set, modo);
+    });
+    const modo = giochi.includes(select.value) ? select.value : giochi[0];
+    if (!modo) {
+        await editSet(id);
+        document.getElementById('ed-impostazioni').open = true;
+        document.getElementById('ed-feedback').textContent = 'Scegli un gioco compatibile per usare questo set.';
+        return;
+    }
+    if (modo !== select.value) {
+        selectModeFromDropdown(modo);
+        const label = getModeLabel(modo);
+        _showImportToast('Aperto con ' + escapeHtml(label));
+    }
+    closeLibrary();
+    loadSelectedSet(id);
 };
 
 // FIX: No more page reload for create/delete
@@ -2733,6 +2844,21 @@ window.createEmptySet = async () => {
     document.getElementById('lib-search').value = '';
     await reloadLibrary();
     await editSet(newSet.id);
+};
+
+window.duplicaSetDaArchivio = async (id) => {
+    const originale = state.savedSets.find(set => set.id === id);
+    if (!originale) return;
+    const nome = (await themedPrompt('Nome della copia del set', originale.name + ' (copia)') || '').trim();
+    if (!nome) return;
+    const copia = JSON.parse(JSON.stringify(originale));
+    copia.id = crypto.randomUUID?.() || String(Date.now());
+    copia.name = nome;
+    copia.date = new Date().toLocaleDateString('it-IT');
+    await DB.saveSet(copia);
+    document.getElementById('lib-search').value = '';
+    await reloadLibrary();
+    await editSet(copia.id);
 };
 
 window.deleteSet = async (id) => {
@@ -2791,6 +2917,36 @@ function getThemeGroupColors() {
 const DEFAULT_GROUP_COLORS = DEFAULT_GROUP_COLORS_FALLBACK;
 
 // --- RENDER MODE SELECT (custom dropdown + hidden select sync) ---
+const DESCRIZIONI_GIOCHI = {
+    tact: 'Nomina un’immagine alla volta.',
+    intensive_tact: 'Nomina le immagini. Gli stimoli con aiuto o errore possono tornare nel giro.',
+    ran: 'Denomina in sequenza le immagini di una griglia.',
+    ran_intensivo: 'Allenati sugli stimoli, a partire dagli errori recenti.',
+    fluenza: 'Denomina più immagini nel tempo scelto.',
+    tombola: 'Trova la carta corrispondente alla carta estratta.',
+    tombola_sonora: 'Ascolta il suono e cerca la carta corrispondente.',
+    memory: 'Gira le carte e trova le coppie.',
+    search_find: 'Indica gli elementi da trovare dentro un’immagine.',
+    intraverbal_scenari: 'Rispondi a domande a partire da una scena.',
+    chi_cosa: 'Indica chi compie l’azione oppure cosa fa una persona.',
+    pool_random: 'Mostra carte pescate dai temi selezionati.',
+    pool_intraverbal: 'Scegli una risposta tra carte dei temi selezionati.',
+    intruso: 'Trova la carta che appartiene a un altro tema.',
+    topologia: 'Disponi le immagini secondo una consegna spaziale.',
+    sequenze: 'Metti le immagini nell’ordine richiesto.',
+    categorizzazione: 'Raggruppa le carte per tema.',
+    zoom: 'Riconosci lo stimolo da un dettaglio dell’immagine.',
+    quaderno: 'Registra risposte su una lista di stimoli.',
+    quaderno_task: 'Registra le risposte per ciascun passo di una sequenza.',
+    ricorda: 'Osserva le carte, poi ritrova quelle mostrate prima.',
+    singolare_plurale: 'Rispondi al singolare o al plurale in base alla consegna.',
+    stroop_numerico: 'Rispondi alla quantità degli elementi.',
+    go_nogo: 'Rispondi solo quando compare lo stimolo previsto.',
+    stroop_etichetta: 'Rispondi seguendo la regola del turno.',
+    topologia_comp: 'Esercita i concetti spaziali e di dimensione.',
+    memoria_lavoro: 'Osserva e ricostruisci una sequenza.'
+};
+
 function renderModeSelect() {
     const select = document.getElementById('mode-select');
     if (!select) return;
@@ -2839,15 +2995,12 @@ function renderModeSelect() {
                 ? `<div class="mode-dd-icon" style="font-size:1.1rem;">${escapeHtml(emoji)}</div>`
                 : `<div class="mode-dd-icon" style="color:${color};"><i class="fa-solid ${iconClass}"></i></div>`;
 
-            // Preview: count compatible sets
             const engine = getModeEngine(modeKey);
-            const compatCount = state.savedSets.filter(s => {
-                if (s.modes && Array.isArray(s.modes) && s.modes.length > 0) {
-                    const _modi = window.TiceGioco ? TiceGioco.modiDelSet(s.modes) : s.modes;
-                    return _modi.includes(engine) || _modi.includes(modeKey);
-                }
-                return false;
-            }).length;
+            const materiale = POOL_ENGINES.includes(engine) ? 'Temi delle carte'
+                : engine === 'memoria_lavoro' ? 'Materiale incluso' : 'Set di carte';
+
+            const compatCount = materiale === 'Set di carte'
+                ? state.savedSets.filter(set => setCompatibileCon(set, modeKey)).length : 0;
 
             // For RAN Intensivo, show error count from last RAN session of active set
             let extraInfo = '';
@@ -2875,11 +3028,12 @@ function renderModeSelect() {
                 }
             }
 
-            html += `<button type="button" class="mode-dd-item${isSelected ? ' selected' : ''}" aria-pressed="${isSelected}" onclick="selectModeFromDropdown('${jsAttr(modeKey)}')">
+            html += `<button type="button" class="mode-dd-item${isSelected ? ' selected' : ''}" data-modo="${escapeHtml(modeKey)}" aria-pressed="${isSelected}" onclick="scegliGiocoDaMenu('${jsAttr(modeKey)}')">
                 ${iconHtml}
                 <div style="flex:1; min-width:0;">
                     <div class="mode-dd-label">${escapeHtml(getModeLabel(modeKey))}</div>
-                    ${compatCount > 0 ? `<div style="font-size:0.65rem; color:var(--text-secondary);">${compatCount} set</div>` : ''}
+                    <div class="giochi-modo-info">${escapeHtml(DESCRIZIONI_GIOCHI[engine] || '')}</div>
+                    <div class="giochi-modo-materiale">${materiale}${materiale === 'Set di carte' && compatCount > 0 ? ' · ' + compatCount + ' disponibili' : ''}</div>
                     ${extraInfo}
                 </div>
             </button>`;
@@ -2895,7 +3049,7 @@ function renderModeSelect() {
     if (selVal) {
         label.textContent = getModeLabel(selVal);
     } else {
-        label.textContent = '-- Attivit\u00E0 --';
+        label.textContent = 'Scegli un gioco';
     }
 }
 
@@ -2906,7 +3060,7 @@ window.filtraGiochi = (valore) => {
         const nome = gruppo.querySelector('.mode-group-header')?.textContent || '';
         let mostrati = 0;
         gruppo.querySelectorAll('.mode-dd-item').forEach(button => {
-            button.hidden = !normalizzaRicercaSet(nome + ' ' + button.querySelector('.mode-dd-label').textContent).includes(filtro);
+            button.hidden = !normalizzaRicercaSet(nome + ' ' + button.textContent).includes(filtro);
             if (!button.hidden) mostrati++;
         });
         gruppo.hidden = !mostrati;
@@ -2941,6 +3095,20 @@ function closeModeDropdown() {
     if (p) p.classList.remove('open');
 }
 
+window.scegliGiocoDaMenu = async (modo) => {
+    const select = document.getElementById('mode-select');
+    if (select.value === modo && state.session?.active) {
+        closeModeDropdown();
+        return;
+    }
+    if (!(await confermaCambioGioco())) return;
+    selectModeFromDropdown(modo);
+    const engine = getModeEngine(modo);
+    if (POOL_ENGINES.includes(engine)) mostraPreparazioneGioco(engine);
+    else if (engine !== 'quaderno' && engine !== 'quaderno_task') startGame();
+    document.getElementById('mode-dropdown-trigger').focus();
+};
+
 window.selectModeFromDropdown = (modeKey) => {
     modeKey = normalizzaModo(modeKey); // «chi_lo_fa» / «cosa_fa» (vecchi) -> «chi_cosa»
     // i parametri di un avvio dal programma (topologia, memoria di lavoro…) valgono solo per quell'avvio
@@ -2948,6 +3116,11 @@ window.selectModeFromDropdown = (modeKey) => {
     if (state._topoCompState) state._topoCompState.daLancio = false;
     const select = document.getElementById('mode-select');
     if (select) { select.value = modeKey; }
+    document.querySelectorAll('#mode-dropdown-panel [data-modo]').forEach(button => {
+        const attivo = button.dataset.modo === modeKey;
+        button.classList.toggle('selected', attivo);
+        button.setAttribute('aria-pressed', attivo);
+    });
     closeModeDropdown();
     const label = document.getElementById('mode-dropdown-label');
     if (label) label.textContent = getModeLabel(modeKey);

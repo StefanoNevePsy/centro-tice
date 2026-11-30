@@ -324,3 +324,69 @@
 [data-theme^="taccuino"] #game-stage { border-color: var(--tq-matita-forte); }
 
 @media print { [data-theme^="taccuino"] body::after { display: none; } }
+
+/* Giochi: carta per il lavoro, colori semantici per gli esiti. */
+[data-theme^="taccuino"] .app-shell > #game-stage {
+    background: var(--dropdown-bg);
+    border: 1px solid var(--tq-matita);
+    border-radius: 14px;
+}
+[data-theme^="taccuino"] .app-shell.game-fullscreen > #game-stage { border: 0; border-radius: 0; }
+[data-theme^="taccuino"] .app-shell > .controls-row { border-bottom: 1px solid var(--tq-matita); }
+[data-theme^="taccuino"] .giochi-header .giochi-titolo { font-family: var(--f-display); font-weight: 400; }
+[data-theme^="taccuino"] .giochi-vuoto .empty-state-text { font-family: var(--f-display); font-size: 1.45rem; line-height: 1.22; }
+[data-theme^="taccuino"] :is(.giochi-menu-lista, .giochi-set-filtri, .game-cerca, .giochi-gruppo-set .set-dropdown-group-label) {
+    background: var(--modal-bg);
+    color: var(--text-primary);
+}
+[data-theme^="taccuino"] .giochi-menu-lista .btn-ghost { border-color: transparent; }
+[data-theme^="taccuino"] .giochi-menu-lista .btn-ghost:hover { background: var(--tq-hover); }
+[data-theme^="taccuino"] .game-gruppo .mode-group-header {
+    color: var(--text-secondary) !important;
+    background: var(--modal-bg);
+}
+[data-theme^="taccuino"] .mode-dd-icon { color: var(--text-primary) !important; background: var(--tq-hover); }
+[data-theme^="taccuino"] :is(.mode-dd-item, .set-dropdown-item):hover { background: var(--tq-hover); }
+[data-theme^="taccuino"] :is(.mode-dd-item, .set-dropdown-item).selected { background: rgba(var(--accent-rgb), .1); }
+[data-theme^="taccuino"] :is(.it-bar, .cf-bar, .ran-toolbar, .ran-controls-bar, .sf-toolbar) {
+    color: var(--text-primary); background: var(--dropdown-bg); border-color: var(--tq-matita);
+    box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+[data-theme^="taccuino"] :is(.tact-card-lg, .ran-card, .ran-main-img, .card-grid) {
+    background: var(--modal-bg); color: var(--text-primary); border: 1px solid var(--tq-matita);
+    box-shadow: none;
+}
+[data-theme^="taccuino"] .ran-main-img.cutout { background: transparent; border: 0; }
+[data-theme^="taccuino"] .tact-title {
+    font-family: var(--f-display); color: var(--text-primary); font-weight: 400;
+    text-transform: none; margin-block: 5px;
+}
+[data-theme^="taccuino"] .tact-card-lg img { min-height: 0; }
+[data-theme^="taccuino"] #game-stage[data-gioco="tact"] .tact-stage { padding-bottom: 88px; }
+[data-theme^="taccuino"] .tact-card-lg { padding: 10px 12px; }
+[data-theme^="taccuino"] :is(.cf-carta, .it-tasto, .btn-score, .ran-btn-nav) { box-shadow: none; }
+[data-theme^="taccuino"] .cf-varia button.on, [data-theme^="taccuino"] .ran-btn-nav {
+    background: var(--text-primary); color: var(--taccuino-carta); box-shadow: none;
+}
+[data-theme^="taccuino-scuro"] :is(.it-tasto, .btn-score) { color: var(--taccuino-carta); }
+[data-theme^="taccuino"] :is(.set-item-badge.badge-criterion, .set-item-badge.badge-repertorio, .set-item-badge.badge-near) {
+    color: var(--text-secondary); background: var(--tq-hover); border: 1px solid var(--tq-matita);
+}
+[data-theme^="taccuino"] .tag-chip.giochi-tema[aria-pressed="true"] {
+    background: rgba(var(--accent-rgb), .12); color: var(--accent-color); border-color: var(--accent-color);
+}
+@media (max-width: 650px) {
+    [data-theme^="taccuino"] .giochi-titolo { font-size: 1.5rem; }
+    [data-theme^="taccuino"] #game-stage[data-gioco="tact"] .tact-stage { padding: 8px 8px 82px; }
+}
+[data-theme^="taccuino"] .giochi-config-actions .controls-toggle-btn { color: var(--text-primary); border-color: var(--tq-matita-forte); }
+[data-theme^="taccuino"] .set-item-badge.badge-warning { color: var(--warning-color); background: var(--tq-hover); }
+[data-theme^="taccuino"] #game-stage .mem-carta:not(.mem-scoperta) { background: var(--glass-bg); border-color: var(--tq-matita-forte); }
+[data-theme^="taccuino"] .giochi-dorso { border-color: var(--tq-matita-forte); }
+[data-theme^="taccuino"] #game-stage[data-gioco="tact"] .tact-card-lg { background: transparent; border: 0; }
+[data-theme^="taccuino"] .themed-dialog-overlay { background: rgba(15, 20, 28, .54); backdrop-filter: none; }
+[data-theme^="taccuino"] .themed-dialog { box-shadow: var(--tq-ombra); }
+[data-theme^="taccuino"] .themed-dialog-input { font-family: var(--f-testo); }
+@media (max-width: 650px) {
+    body:has(.app-shell:not(.game-fullscreen)) #tice-linguetta:not(:has(span)) { display: none; }
+}

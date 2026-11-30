@@ -1716,46 +1716,21 @@ function renderVariantEditor() {
     const names = state._editingVariantNames || [];
     const activeVar = state._editingVariant || 0;
 
-    // Variant chips: Base + each named variant
-    let html = '<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">';
+    const base = `<option value="0" ${activeVar === 0 ? 'selected' : ''}>Immagini base</option>`;
+    const opzioni = names.map((nome, indice) => `<option value="${indice + 1}" ${activeVar === indice + 1 ? 'selected' : ''}>${escapeHtml(nome)}</option>`);
+    let html = `<div class="ed-varianti-riga">
+        ${names.length ? `<label class="ed-campo">Immagini in modifica
+            <select onchange="selectEditingVariant(Number(this.value))">${base}${opzioni.join('')}</select>
+        </label>` : ''}
+        <button type="button" class="btn btn-ghost" onclick="addVariant()">Aggiungi variante</button>
+        ${activeVar > 0 ? `
+            <button type="button" class="btn btn-ghost" onclick="renameVariant(${activeVar - 1})">Rinomina</button>
+            <button type="button" class="btn btn-ghost ed-elimina" onclick="removeVariant(${activeVar - 1})">Elimina variante</button>
+        ` : ''}
+    </div>`;
 
-    // Base variant chip
-    html += `<span class="tag-chip" style="cursor:pointer; font-size:0.8rem; padding:5px 12px;
-        ${activeVar === 0 ? 'background:rgba(99,102,241,0.3); border-color:var(--accent-color); color:var(--text-primary); font-weight:bold;' : ''}"
-        onclick="selectEditingVariant(0)">
-        <i class="fa-solid fa-image" style="margin-right:4px;"></i>Base
-    </span>`;
-
-    names.forEach((name, i) => {
-        const vIdx = i + 1;
-        const isActive = activeVar === vIdx;
-        // Count items that have this variant's image
-        const filled = state.editingItems.filter(item => item.variantUrls && item.variantUrls[vIdx]).length;
-        const total = state.editingItems.length;
-        html += `<span class="tag-chip" style="cursor:pointer; font-size:0.8rem; padding:5px 12px;
-            ${isActive ? 'background:rgba(99,102,241,0.3); border-color:var(--accent-color); color:var(--text-primary); font-weight:bold;' : ''}"
-            onclick="selectEditingVariant(${vIdx})">
-            <i class="fa-solid fa-layer-group" style="margin-right:4px;"></i>${name}
-            <span style="opacity:0.5; font-size:0.65rem; margin-left:4px;">${filled}/${total}</span>
-            <span onclick="event.stopPropagation(); renameVariant(${i})" style="cursor:pointer; opacity:0.5; margin-left:2px;" title="Rinomina"><i class="fa-solid fa-pen" style="font-size:0.6rem;"></i></span>
-            <span onclick="event.stopPropagation(); removeVariant(${i})" style="cursor:pointer; opacity:0.5; margin-left:2px; color:var(--danger-color);" title="Elimina"><i class="fa-solid fa-xmark" style="font-size:0.7rem;"></i></span>
-        </span>`;
-    });
-
-    // Add variant button
-    html += `<button class="btn btn-ghost" onclick="addVariant()" style="padding:4px 10px; font-size:0.75rem; border-radius:8px;">
-        <i class="fa-solid fa-plus"></i> Variante
-    </button>`;
-    html += '</div>';
-
-    // Hint when editing a non-base variant
     if (activeVar > 0) {
-        const varName = names[activeVar - 1] || `Variante ${activeVar}`;
-        html += `<div style="margin-top:6px; font-size:0.75rem; color:var(--accent-color); background:rgba(99,102,241,0.1); padding:6px 10px; border-radius:8px;">
-            <i class="fa-solid fa-info-circle"></i> Stai modificando la variante <b>${varName}</b>. Le immagini caricate andranno in questa variante.
-            Le immagini con bordo tratteggiato non hanno ancora un'immagine per questa variante (verr&agrave; usata l'immagine base).
-        </div>`;
-
+        html += '<p class="ed-nota">Le immagini che carichi vanno nella variante selezionata.</p>';
         const diag = diagnoseVariantData(state.editingItems, activeVar);
         const repairable = diag.fromOriginal.length + diag.fromBase.length;
         if (repairable > 0) {
