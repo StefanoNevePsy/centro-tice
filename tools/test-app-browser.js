@@ -1192,6 +1192,134 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     const gE = await p.evaluate(() => { const d = _vizApi.vizDailyData(state.patients.find((x) => x.id === 'p-eco')); return d.map((x) => [x.v, x.p, x.e, x.x].join()).join(';'); });
     ok(gE === '1,1,2,0', 'grafici: i dati giornalieri hanno e (E-) accanto a v, p, x (' + gE + ')');
     await p.evaluate(() => { const i = state.patients.findIndex((x) => x.id === 'p-eco'); state.patients.splice(i, 1); });
+    // ---- Generatori di immagini: «Genera N varianti» nell'editor (js/varianti-ai.js, js/immagini-ai.js), fetch intercettato ----
+    await p.evaluate(() => { try { closeEditor(); } catch (e) { /* già chiuso */ } try { TiceHome.chiudi(); } catch (e) { /* già chiusa */ } });
+    await p.setViewportSize({ width: 1100, height: 900 });
+    const vPng = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 48; c.height = 48; const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 48, 48); return c.toDataURL('image/png').split(',')[1]; });
+    const vRete = { cf: [], nv: [], ritardo: 0, quotaDal: 0 };
+    await ctx.route(/flux\.prova\.workers\.dev/, async (r) => {
+      const corpo = r.request().postDataJSON(); vRete.cf.push(corpo);
+      if (vRete.ritardo) await new Promise((x) => setTimeout(x, vRete.ritardo));
+      if (vRete.quotaDal && vRete.cf.length >= vRete.quotaDal) return r.fulfill({ status: 429, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ error: '4006: you have used up your daily free allocation of 10,000 neurons' }) });
+      await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ image: vPng, rif: (corpo.images || []).length }) });
+    });
+    await ctx.route(/ai\.api\.nvidia\.com/, async (r) => {
+      vRete.nv.push({ url: r.request().url(), corpo: r.request().postDataJSON(), auth: r.request().headers().authorization });
+      await r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ artifacts: [{ base64: vPng, finishReason: 'SUCCESS', seed: 1 }] }) });
+    });
+    await p.evaluate(async () => {
+      const img = (t, i) => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="hsl(${i * 40},70%,60%)"/><text x="60" y="64" font-size="14" text-anchor="middle" fill="#fff">${t}</text></svg>`);
+      const items = [{ label: 'beve', soggetto: 'nonno', url: img('b1', 1) }, { label: 'beve', soggetto: 'mamma', url: img('b2', 2) }, { label: 'mangia la mela', soggetto: 'nonno', url: img('m1', 3) }, { label: 'dorme', soggetto: 'zia', url: null }];
+      const st = { id: 'va1', name: 'Varianti AI', category: 'Prova', modes: ['chi_cosa'], items, date: new Date().toISOString() };
+      await DB.saveSet(st); state.savedSets.push(st);
+      localStorage.setItem('cloudflare_worker_url', 'https://flux.prova.workers.dev'); localStorage.setItem('cloudflare_auth_token', 'tok-prova');
+      localStorage.removeItem('nvidia_api_key'); localStorage.removeItem('varianti_ai_prefs');
+    });
+    await p.evaluate(() => editSet('va1')); await attesa(400);
+    await p.click('#modal-editor button:has-text("Chi fa cosa")'); await attesa(200);
+    ok(await p.locator('#editor-list .btn-varianti-ai').count() === 4 && await p.locator('#editor-list .btn-varianti-carta').count() === 4 && await p.locator('#editor-list .btn-varianti-soggetto').count() === 3, 'varianti AI: il comando c\'è su ogni riga, ogni carta e ogni soggetto');
+    const vNum = () => p.evaluate(() => state.editingItems.length);
+    const vFine = async (testo) => { await p.waitForFunction((t) => { const e = document.getElementById('vai-avanz-testo'); return e && new RegExp(t).test(e.textContent) && !document.getElementById('vai-annulla').offsetParent; }, testo, { timeout: 20000 }); };
+    const vApri = async (clic) => { await clic(); await p.waitForSelector('#modal-varianti-ai #vai-n'); await attesa(100); };
+    const vImp = async (n, motore, modello, extra) => { await p.fill('#vai-n', String(n)); await p.selectOption('#vai-motore', motore); await attesa(80); await p.selectOption('#vai-modello', modello); await attesa(80); if (extra) await extra(); };
+
+    // 1) una carta (nonno beve), Cloudflare FLUX.2 Klein 4B: l'immagine della carta fa da riferimento
+    await vApri(() => p.locator('.ed-gruppo-azione', { hasText: 'beve' }).first().locator('.btn-varianti-carta').click());
+    ok(/«nonno beve»/.test(await p.locator('#modal-varianti-ai').innerText()) && await p.locator('#vai-motore option').count() === 1 && await p.locator('#vai-motore').inputValue() === 'cloudflare', 'varianti AI: la finestra nomina la carta e offre solo i generatori configurati (Cloudflare)');
+    ok((await p.locator('#vai-modello').inputValue()) === '@cf/black-forest-labs/flux-2-klein-4b' && await p.locator('#vai-rif').isChecked() && !(await p.locator('#vai-rif').isDisabled()), 'varianti AI: con FLUX.2 Klein la casella del riferimento è attiva e spuntata');
+    ok(/consigliato/i.test(await p.locator('#vai-modello option', { hasText: 'Schnell' }).innerText()) && await p.locator('#vai-veloce').isVisible() && await p.locator('#vai-qualita').isVisible(), 'varianti AI: i modelli consigliati (veloce/qualità) sono indicati');
+    await p.click('#vai-veloce'); await attesa(80);
+    ok((await p.locator('#vai-modello').inputValue()) === '@cf/black-forest-labs/flux-1-schnell' && await p.locator('#vai-rif').isDisabled() && /non accetta/.test(await p.locator('#vai-rif-testo').innerText()), '«Consigliato: veloce» sceglie Schnell, che non accetta il riferimento (la finestra lo dice)');
+    await p.click('#vai-qualita'); await attesa(80);
+    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/varianti-ai.png' });
+    await p.fill('#vai-n', '3'); await p.click('.vai-p[data-p="persone"]'); await attesa(80);
+    ok(/3 immagini in totale/.test(await p.locator('#vai-stima').innerText()) && /312 neuroni/.test(await p.locator('#vai-stima').innerText()), 'varianti AI: la stima dice quante immagini e quanti neuroni (3 × 104)');
+    const vN0 = await vNum();
+    await p.click('#vai-avvia'); await vFine('3 varianti aggiunte su 3');
+    ok(await vNum() === vN0 + 3 && vRete.cf.length === 3, 'varianti AI: 3 richieste in sequenza, 3 immagini nuove nell\'elenco (' + vRete.cf.length + ' richieste)');
+    ok(vRete.cf.every((c) => c.model === '@cf/black-forest-labs/flux-2-klein-4b' && c.images.length === 1 && c.steps === 4 && c.width === 1024 && c.seed >= 1) && new Set(vRete.cf.map((c) => c.seed)).size === 3, 'varianti AI: ogni richiesta ha il modello, un riferimento (immagine della carta) e un seme diverso');
+    ok(vRete.cf.every((c) => /^the same subject, same character design and same visual style as the reference image: nonno beve/.test(c.prompt)) && new Set(vRete.cf.map((c) => c.prompt)).size === 3 && /different person/.test(vRete.cf[0].prompt), 'varianti AI: il testo è «nonno beve» + la variazione «persone diverse», diversa a ogni variante');
+    ok(vRete.cf.every((c) => /^[A-Za-z0-9+/=]{20,}$/.test(c.images[0])), 'varianti AI: il riferimento è base64 puro (senza «data:»)');
+    const vNuove = await p.evaluate((vN0) => state.editingItems.slice(vN0).map((i) => [i.label, i.soggetto, i.azione || '', /^data:image\//.test(i.url || '')].join('|')), vN0);
+    ok(vNuove.join() === 'beve|nonno||true,beve|nonno||true,beve|nonno||true', 'varianti AI: le nuove hanno lo stesso nome e soggetto e un\'immagine (' + vNuove.join() + ')');
+    ok(await p.locator('.ed-gruppo-azione', { hasText: 'beve' }).first().locator('.editor-item').count() === 4 && /4 varianti/.test(await p.locator('.ed-gruppo-azione', { hasText: 'beve' }).first().innerText()), 'varianti AI: restano nel gruppo «nonno › beve», che ora ha 4 varianti');
+    await p.click('#vai-chiudi'); await attesa(100);
+    ok(await p.locator('#modal-varianti-ai').count() === 0 && await p.evaluate(() => JSON.parse(localStorage.getItem('varianti_ai_prefs')).n) === 3, 'varianti AI: «Fatto» chiude la finestra e si ricorda il numero scelto');
+
+    // 2) Schnell: stesso testo, nessun riferimento; e l'avviso di un Worker non aggiornato
+    vRete.cf.length = 0;
+    await vApri(() => p.locator('.ed-gruppo-azione', { hasText: 'beve' }).nth(1).locator('.btn-varianti-carta').click());
+    ok(await p.locator('#vai-n').inputValue() === '3', 'varianti AI: il numero scelto l\'altra volta è già proposto');
+    await vImp(2, 'cloudflare', '@cf/black-forest-labs/flux-1-schnell', () => p.fill('#vai-testo', 'in cucina'));
+    await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
+    ok(vRete.cf.length === 2 && vRete.cf.every((c) => c.model === '@cf/black-forest-labs/flux-1-schnell' && !c.images && !c.seed && c.steps === 4 && /mamma beve.*in cucina/.test(c.prompt)), 'varianti AI: con Schnell nessun riferimento né seme, testo «mamma beve» + indicazione libera');
+    await p.click('#vai-chiudi');
+
+    // 3) NVIDIA: nessun riferimento, endpoint e corpo del modello (FLUX.3 Image Klein = qualità)
+    await p.evaluate(() => localStorage.setItem('nvidia_api_key', 'nvapi-prova'));
+    await vApri(() => p.evaluate(() => variantiAIRiga(2)));
+    ok(await p.locator('#vai-motore option').count() === 2, 'varianti AI: con una chiave NVIDIA compare anche NVIDIA');
+    await vImp(2, 'nvidia', 'black-forest-labs/flux.3-image-klein');
+    ok(await p.locator('#vai-rif').isDisabled() && /non accetta/.test(await p.locator('#vai-rif-testo').innerText()), 'varianti AI: NVIDIA non offre il riferimento e la finestra lo spiega');
+    await p.click('.vai-p[data-p="pose"]'); await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
+    ok(vRete.nv.length === 2 && vRete.nv.every((c) => c.url === 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.3-image-klein' && c.auth === 'Bearer nvapi-prova' && c.corpo.steps === 50 && c.corpo.cfg_scale === 3.5 && c.corpo.mode === 'Image Generation' && /mangia la mela/.test(c.corpo.prompt) && c.corpo.prompt.indexOf('nonno') >= 0), 'varianti AI: NVIDIA FLUX.3 chiamato con il suo endpoint, steps 50, cfg 3.5, testo della carta');
+    ok(new Set(vRete.nv.map((c) => c.corpo.seed)).size === 2 && new Set(vRete.nv.map((c) => c.corpo.prompt)).size === 2, 'varianti AI: semi e variazioni di posa diversi a ogni richiesta');
+    await p.click('#vai-chiudi');
+
+    // 4) tutte le azioni di un soggetto: N per ogni carta
+    vRete.cf.length = 0;
+    const vN4 = await vNum();
+    await vApri(() => p.locator('.ed-gruppo-soggetto', { hasText: 'nonno' }).first().locator('.btn-varianti-soggetto').click());
+    ok(/2 carte/.test(await p.locator('#modal-varianti-ai').innerText()) && /Il numero vale per ogni carta/.test(await p.locator('#modal-varianti-ai').innerText()), 'varianti AI: dal soggetto si genera per ogni sua carta (2 carte)');
+    await vImp(2, 'cloudflare', '@cf/black-forest-labs/flux-2-klein-4b');
+    await p.click('#vai-avvia'); await vFine('4 varianti aggiunte su 4');
+    ok(await vNum() === vN4 + 4 && vRete.cf.filter((c) => /mangia la mela/.test(c.prompt)).length === 2 && vRete.cf.filter((c) => /nonno beve/.test(c.prompt)).length === 2, 'varianti AI: 2 per «nonno beve» e 2 per «nonno mangia la mela»');
+    await p.click('#vai-chiudi');
+
+    // 5) quota Cloudflare finita alla terza immagine: si ferma, le prime restano e il messaggio è chiaro
+    vRete.cf.length = 0; vRete.quotaDal = 3;
+    const vN5 = await vNum();
+    await vApri(() => p.evaluate(() => variantiAIRiga(1)));
+    await vImp(6, 'cloudflare', '@cf/black-forest-labs/flux-1-schnell');
+    await p.click('#vai-avvia'); await vFine('Quota giornaliera Cloudflare finita');
+    ok(vRete.cf.length === 3 && await vNum() === vN5 + 2, 'varianti AI: quota finita alla 3ª richiesta: nessuna richiesta in più, le 2 immagini riuscite restano (' + vRete.cf.length + ' richieste, +' + (await vNum() - vN5) + ')');
+    ok(/2 varianti aggiunte su 6/.test(await p.locator('#vai-avanz-testo').innerText()) && /riprova domani/.test(await p.locator('#vai-avanz-testo').innerText()), 'varianti AI: «Quota giornaliera Cloudflare finita, riprova domani» con il conto delle riuscite');
+    if (process.env.TICE_SHOT) await p.screenshot({ path: process.env.TICE_SHOT + '/varianti-ai-quota.png' });
+    await p.click('#vai-chiudi'); vRete.quotaDal = 0;
+
+    // 6) annulla: l'immagine in corso finisce e resta, le altre non partono
+    vRete.cf.length = 0; vRete.ritardo = 500;
+    const vN6 = await vNum();
+    await vApri(() => p.evaluate(() => variantiAIRiga(0)));
+    await vImp(8, 'cloudflare', '@cf/black-forest-labs/flux-1-schnell');
+    await p.click('#vai-avvia'); await p.waitForFunction(() => /Variante 2 di 8/.test(document.getElementById('vai-avanz-testo').textContent), null, { timeout: 15000 });
+    await p.click('#vai-annulla'); await vFine('Annullato');
+    const vFatte = (await vNum()) - vN6;
+    ok(vFatte >= 1 && vFatte <= 3 && vRete.cf.length === vFatte, 'varianti AI: «Annulla» ferma la serie e le immagini già pronte restano (' + vFatte + ' di 8)');
+    vRete.ritardo = 0; await p.click('#vai-chiudi');
+
+    // 7) senza immagine in nessuna riga della carta: genera dal testo anche con FLUX.2; il salvataggio dell'editor conserva tutto
+    vRete.cf.length = 0;
+    await vApri(() => p.evaluate(() => variantiAIRiga(3)));
+    await vImp(1, 'cloudflare', '@cf/black-forest-labs/flux-2-klein-4b');
+    ok(await p.locator('#vai-rif').isDisabled() && /Nessuna immagine di partenza/.test(await p.locator('#vai-rif-testo').innerText()), 'varianti AI: se la carta non ha ancora un\'immagine il riferimento non si offre');
+    await p.click('#vai-avvia'); await vFine('1 variante aggiunta su 1');
+    ok(vRete.cf.length === 1 && !vRete.cf[0].images && /zia dorme/.test(vRete.cf[0].prompt), 'varianti AI: genera dal solo testo («zia dorme»)');
+    await p.click('#vai-chiudi');
+    const vTot = await vNum();
+    await p.evaluate(() => saveEditorChanges()); await attesa(500);
+    ok(await p.evaluate(() => state.savedSets.find((x) => x.id === 'va1').items.length) === vTot && await p.evaluate(() => state.savedSets.find((x) => x.id === 'va1').items.filter((i) => i.url).length) === vTot - 1, 'varianti AI: salvando il set le varianti generate ci sono tutte (' + vTot + ' immagini)');
+
+    // 8) preferenze vecchie: modelli ritirati migrano a uno esistente; le impostazioni mostrano i modelli attuali
+    const vMigr = await p.evaluate(() => { localStorage.setItem('nvidia_image_model', 'black-forest-labs/flux.2-dev'); localStorage.removeItem('nvidia_image_model_migrato'); const m = getNvidiaImageModel(); return { m, vecchio: localStorage.getItem('nvidia_image_model_migrato'), elenco: getNvidiaAvailableImageModels().map((x) => x.id) }; });
+    ok(vMigr.m === 'black-forest-labs/flux.3-image-klein' && vMigr.vecchio === 'black-forest-labs/flux.2-dev' && !vMigr.elenco.some((x) => /flux\.2-dev|klein-9b|3\.5-large/.test(x)) && vMigr.elenco.includes('black-forest-labs/flux.3-image-klein'), 'impostazioni NVIDIA: FLUX.2 Dev (ritirato) migra a FLUX.3 Image Klein e i ritirati non sono più nell\'elenco');
+    await p.evaluate(() => { try { closeEditor(); } catch (e) { /* già chiuso */ } });
+    await p.evaluate(() => { openSettings(); switchSettingsTab('images'); });
+    await attesa(300);
+    const vOptCf = await p.evaluate(() => [...document.querySelectorAll('#cloudflare-model option')].map((o) => o.value));
+    ok(vOptCf.length === 6 && vOptCf.includes('@cf/black-forest-labs/flux-2-dev') && vOptCf[0] === '@cf/black-forest-labs/flux-1-schnell', 'impostazioni Cloudflare: elenco dal catalogo (6 modelli, con FLUX.2 Dev)');
+    await p.evaluate(() => { try { closeSettings(); } catch (e) { /* niente */ } });
+    await p.evaluate(() => { localStorage.removeItem('nvidia_api_key'); localStorage.removeItem('cloudflare_worker_url'); localStorage.removeItem('cloudflare_auth_token'); localStorage.removeItem('nvidia_image_model'); });
     await p.setViewportSize({ width: 1100, height: 900 }); await attesa(300);
     ok(errori.length === 0, 'nessun errore di pagina' + (errori.length ? ': ' + errori.join(' | ') : ''));
   } catch (e) { falliti++; console.log('  ✗ interrotta: ' + (process.env.TICE_DEBUG ? (e.message || e) : (e.message || e).split('\n')[0]) + (errori.length ? ' · errori di pagina: ' + errori.join(' | ') : '')); }

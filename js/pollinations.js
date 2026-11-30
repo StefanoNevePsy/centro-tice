@@ -203,8 +203,8 @@ window.aiArasaacSearch = async (itemIndex) => {
     }
 };
 
-// --- CLOUDFLARE WORKERS AI (FLUX.1 Schnell, ~2000 img/day free) ---
-// Requires the user to deploy a small Worker proxy — see CLOUDFLARE_WORKER.md
+// --- CLOUDFLARE WORKERS AI (FLUX.1 Schnell / FLUX.2 Klein, 10.000 neurons/day free) ---
+// Requires the user to deploy a small Worker proxy (CLOUDFLARE_WORKER_CODE below, shown in the setup guide)
 function getCloudflareWorkerUrl() {
     return localStorage.getItem('cloudflare_worker_url') || '';
 }
@@ -221,24 +221,29 @@ function setCloudflareAuthToken(token) {
     localStorage.setItem('cloudflare_auth_token', token.trim());
 }
 
-const CLOUDFLARE_DEFAULT_MODEL = '@cf/black-forest-labs/flux-2-klein-4b';
+// Catalogo, campi e messaggi d'errore dei modelli: js/immagini-ai.js (puro, provato in Node).
+const CLOUDFLARE_DEFAULT_MODEL = ImmaginiAI.CLOUDFLARE_PREDEFINITO;
+const CLOUDFLARE_MODELS = ImmaginiAI.CLOUDFLARE_MODELLI.map(m => ({ value: m.value, label: m.etichetta, ruolo: m.ruolo, riferimento: m.riferimento }));
 
-const CLOUDFLARE_MODELS = [
-    { value: '@cf/black-forest-labs/flux-2-klein-4b', label: 'FLUX.2 Klein 4B — qualità (~320/g)' },
-    { value: '@cf/black-forest-labs/flux-1-schnell', label: 'FLUX.1 Schnell — veloce (~2000/g)' },
-    { value: '@cf/black-forest-labs/flux-2-klein-9b', label: 'FLUX.2 Klein 9B — top (~7/g)' },
-    { value: '@cf/leonardo/lucid-origin', label: 'Leonardo Lucid Origin (~15/g)' },
-    { value: '@cf/leonardo/phoenix-1.0', label: 'Leonardo Phoenix 1.0 (~18/g)' },
-];
+function _cfModelOptionsHtml(cur) {
+    return CLOUDFLARE_MODELS.map(m => `<option value="${m.value}"${m.value === cur ? ' selected' : ''}>${m.label}</option>`).join('');
+}
 
 function _cfModelSelectHtml(id) {
     const cur = getCloudflareModel();
     return `<select id="${id}" onchange="setCloudflareModel(this.value)" style="width:100%; padding:8px 10px; border-radius:8px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.82rem; margin-bottom:10px; cursor:pointer;">
-        ${CLOUDFLARE_MODELS.map(m => `<option value="${m.value}"${m.value === cur ? ' selected' : ''}>${m.label}</option>`).join('')}
+        ${_cfModelOptionsHtml(cur)}
     </select>`;
 }
 
+// the Impostazioni > Immagini select is filled from the same catalogue
+window.populateCloudflareModelSelect = function () {
+    const sel = document.getElementById('cloudflare-model');
+    if (sel) sel.innerHTML = _cfModelOptionsHtml(getCloudflareModel());
+};
+
 function getCloudflareModel() {
+    try { ImmaginiAI.migraPreferenze(localStorage); } catch (e) { /* niente */ }
     return localStorage.getItem('cloudflare_model') || CLOUDFLARE_DEFAULT_MODEL;
 }
 
@@ -246,17 +251,12 @@ function setCloudflareModel(model) {
     localStorage.setItem('cloudflare_model', (model || CLOUDFLARE_DEFAULT_MODEL).trim());
 }
 
-function _cloudflareStepsForModel(model) {
-    if (model.includes('flux-1-schnell')) return 4;
-    if (model.includes('flux-2-klein-4b')) return 4;
-    if (model.includes('flux-2-klein-9b')) return 25;
-    if (model.includes('leonardo')) return 25;
-    return undefined;
-}
-
-async function generateCloudflareImage(prompt, style) {
+// Returns { dataUrl, riferimentiUsati, avviso }. opts: { model, seed, riferimenti:[dataUrl…] }.
+// Errors carry .tipo (chiave | quota | limite | filtro | modello | rete | server | altro).
+async function generateCloudflareImageEx(prompt, style, opts) {
+    opts = opts || {};
     const workerUrl = getCloudflareWorkerUrl();
-    if (!workerUrl) throw new Error('Cloudflare Worker URL non configurato. Vai in Impostazioni > Immagini.');
+    if (!workerUrl) throw ImmaginiAI.errore('chiave', 'Cloudflare Worker URL non configurato. Vai in Impostazioni > Immagini.');
 
     const parts = [prompt, 'isolated on pure white background, centered, studio lighting, no shadow, single subject'];
     if (style) {
@@ -265,33 +265,20 @@ async function generateCloudflareImage(prompt, style) {
     }
     const fullPrompt = parts.join(', ');
 
-    const headers = { 'Content-Type': 'application/json' };
-    const token = getCloudflareAuthToken();
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const model = getCloudflareModel();
-    const body = { prompt: fullPrompt, width: 1024, height: 1024, model };
-    const steps = _cloudflareStepsForModel(model);
-    if (steps) body.steps = steps;
+    const model = opts.model || getCloudflareModel();
+    const rq = ImmaginiAI.cloudflareRichiesta(workerUrl, getCloudflareAuthToken(), model, fullPrompt, { seed: opts.seed, riferimenti: opts.riferimenti });
 
     let response;
     try {
-        response = await fetch(workerUrl, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(body)
-        });
+        response = await fetch(rq.url, { method: rq.metodo, headers: rq.intestazioni, body: JSON.stringify(rq.corpo) });
     } catch (e) {
-        throw new Error(
+        throw ImmaginiAI.errore('rete',
             'Impossibile contattare il Worker Cloudflare. ' +
             'Assicurati di aver fatto il deploy del codice aggiornato (vedi Istruzioni Setup) ' +
-            'e che il binding AI sia configurato.'
-        );
+            'e che il binding AI sia configurato.');
     }
 
     if (!response.ok) {
-        if (response.status === 401) throw new Error('Token Cloudflare non valido. Controlla nelle Impostazioni.');
-        if (response.status === 429) throw new Error('Rate limit Cloudflare. Attendi o controlla i neuroni consumati nel dashboard.');
         let errMsg = '';
         try {
             const errData = await response.json();
@@ -299,15 +286,16 @@ async function generateCloudflareImage(prompt, style) {
         } catch (_) {
             errMsg = await response.text().catch(() => '');
         }
-        throw new Error(`Errore Cloudflare (${response.status}): ${errMsg.slice(0, 300)}`);
+        throw ImmaginiAI.cloudflareErrore(response.status, String(errMsg));
     }
 
-    const data = await response.json();
-    if (data.error) throw new Error(`Errore modello Cloudflare: ${data.error}`);
-    if (!data.image) throw new Error('Nessuna immagine restituita dal Worker.');
-    const b64 = data.image;
-    const mime = b64.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
-    return `data:${mime};base64,${b64}`;
+    return ImmaginiAI.cloudflareRisposta(await response.json(), rq.corpo.images ? rq.corpo.images.length : 0);
+}
+window.generateCloudflareImageEx = generateCloudflareImageEx;
+
+async function generateCloudflareImage(prompt, style, opts) {
+    const r = await generateCloudflareImageEx(prompt, style, opts);
+    return r.dataUrl;
 }
 
 // Google "Nano Banana 2 Lite" (gemini-3.1-flash-lite-image) via the Gemini API.
@@ -315,7 +303,7 @@ async function generateCloudflareImage(prompt, style) {
 const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
 async function generateGeminiImage(prompt, style) {
     const key = (typeof getGeminiApiKey === 'function') ? getGeminiApiKey() : '';
-    if (!key) throw new Error('Chiave API Gemini non configurata. Vai in Impostazioni > API.');
+    if (!key) throw ImmaginiAI.errore('chiave', 'Chiave API Gemini non configurata. Vai in Impostazioni > API.');
 
     const parts = [prompt, 'isolated on pure white background, centered, studio lighting, no shadow, single subject'];
     if (style) { const s = POLL_STYLES.find(st => st.id === style); if (s) parts.push(s.prompt); }
@@ -333,16 +321,16 @@ async function generateGeminiImage(prompt, style) {
             })
         });
     } catch (e) {
-        throw new Error('Impossibile contattare l\'API Gemini. Verifica la connessione.');
+        throw ImmaginiAI.errore('rete', 'Impossibile contattare l\'API Gemini. Verifica la connessione.');
     }
 
     if (!response.ok) {
         let msg = '';
         try { const d = await response.json(); msg = (d.error && d.error.message) || JSON.stringify(d); }
         catch (_) { msg = await response.text().catch(() => ''); }
-        if (response.status === 429) throw new Error('Rate limit Gemini. Riprova tra poco.');
+        if (response.status === 429) throw ImmaginiAI.errore('limite', 'Troppe richieste a Gemini (o quota finita): riprova tra poco.');
         if (response.status === 403 || /billing|FAILED_PRECONDITION|not enabled/i.test(msg)) {
-            throw new Error('Nano Banana 2 Lite richiede la fatturazione attiva sul progetto Google (modello a pagamento).');
+            throw ImmaginiAI.errore('quota', 'Nano Banana 2 Lite richiede la fatturazione attiva sul progetto Google (modello a pagamento).');
         }
         throw new Error(`Errore Gemini (${response.status}): ${String(msg).slice(0, 300)}`);
     }
@@ -549,7 +537,7 @@ window.openPollinationsGenerator = (itemIndex) => {
             <!-- NVIDIA tab -->
             <div id="img-tab-nvidia" style="${_imgGenTab !== 'nvidia' ? 'display:none;' : ''}">
                 <div style="background:rgba(118,185,0,0.1); border:1px solid rgba(118,185,0,0.35); border-radius:10px; padding:6px 10px; margin-bottom:10px; font-size:0.74rem; color:#a3d55f;">
-                    <i class="fa-solid fa-microchip"></i> NVIDIA build.nvidia.com &mdash; gratis (~40 img/min). Modelli FLUX.2, SD3&hellip; selezionabili.
+                    <i class="fa-solid fa-microchip"></i> NVIDIA build.nvidia.com &mdash; gratis (~40 img/min). Consigliati: FLUX.2 Klein 4B (veloce) e FLUX.3 Image Klein (qualit&agrave;). Nessun modello accetta l&rsquo;immagine di riferimento: per varianti coerenti usa Cloudflare FLUX.2.
                 </div>
                 <label style="font-size:0.8rem; color:#aaa;">Modello</label>
                 ${typeof _nvImageModelSelectHtml === 'function' ? _nvImageModelSelectHtml('nvidia-model-single') : ''}
@@ -956,7 +944,7 @@ window.openBulkPollinations = () => {
             <div style="display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap;">
                 ${hasCloudflare ? `<button class="btn btn-ghost bulk-engine-btn selected" data-engine="cloudflare" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-cloud"></i> Cloudflare Flux</button>` : ''}
                 ${hasGeminiKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare ? 'selected' : ''}" data-engine="gemini" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Gratis con i crediti di prova Google (~8.800 immagini). Vedi guida in Impostazioni > API."><i class="fa-solid fa-wand-magic-sparkles"></i> Nano Banana</button>` : ''}
-                ${hasNvidiaKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="nvidia" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="NVIDIA build.nvidia.com — gratis, ~40 immagini/min. Modello scelto in Impostazioni > API."><i class="fa-solid fa-microchip"></i> NVIDIA</button>` : ''}
+                ${hasNvidiaKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="nvidia" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="NVIDIA build.nvidia.com — gratis, ~40 immagini/min. Modello scelto in Impostazioni > API (consigliati: FLUX.2 Klein 4B veloce, FLUX.3 Image Klein qualità)."><i class="fa-solid fa-microchip"></i> NVIDIA</button>` : ''}
                 ${hasPixabay ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="pixabay" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-search"></i> Pixabay</button>` : ''}
                 <button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasPixabay ? 'selected' : ''}" data-engine="arasaac" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-icons"></i> ARASAAC</button>
                 <button class="btn btn-ghost bulk-engine-btn" data-engine="openverse" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-images"></i> Openverse</button>
@@ -1144,7 +1132,13 @@ window.runBulkPollGeneration = async () => {
             log.innerHTML += `<div style="color:var(--success-color);"><i class="fa-solid fa-check"></i> ${escapeHtml(item.label)} → ${escapeHtml(translatedLabel)} (${styleName})</div>`;
         } catch (err) {
             errors++;
-            log.innerHTML += `<div style="color:var(--danger-color);"><i class="fa-solid fa-xmark"></i> ${escapeHtml(item.label)}: ${err.message}</div>`;
+            log.innerHTML += `<div style="color:var(--danger-color);"><i class="fa-solid fa-xmark"></i> ${escapeHtml(item.label)}: ${escapeHtml(err.message)}</div>`;
+            // quota/credito finiti o chiave non valida: inutile insistere sugli altri item
+            if (err.tipo === 'quota' || err.tipo === 'chiave') {
+                log.innerHTML += `<div style="color:var(--warning-color);"><i class="fa-solid fa-hand"></i> Mi fermo qui: le immagini già generate restano.</div>`;
+                completed++;
+                break;
+            }
         }
 
         completed++;
@@ -1178,21 +1172,32 @@ const CLOUDFLARE_WORKER_CODE = `export default {
 
     if (env.AUTH_TOKEN) {
       const got = request.headers.get('Authorization')?.replace('Bearer ', '');
-      if (got !== env.AUTH_TOKEN) return new Response('Unauthorized', { status: 401, headers: cors });
+      if (got !== env.AUTH_TOKEN) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json', ...cors } });
     }
 
     try {
-      const { prompt, width = 1024, height = 1024, steps, model } = await request.json();
+      const { prompt, width = 1024, height = 1024, steps, seed, model, images } = await request.json();
       const chosen = model || '@cf/black-forest-labs/flux-2-klein-4b';
+      let rif = 0;
 
       let result;
       if (chosen.includes('flux-2')) {
-        // FLUX.2 family requires multipart/form-data input
+        // La famiglia FLUX.2 vuole multipart/form-data. Se un campo ha un nome diverso, correggilo qui.
+        const CAMPO_RIFERIMENTO = 'input_image_'; // input_image_0, input_image_1, ...
         const form = new FormData();
         form.append('prompt', prompt);
         form.append('width', String(width));
         form.append('height', String(height));
         if (steps) form.append('steps', String(steps));
+        if (seed) form.append('seed', String(seed));
+        // immagini di riferimento (base64 JPEG) per varianti coerenti
+        (images || []).slice(0, 4).forEach((b64, i) => {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+          form.append(CAMPO_RIFERIMENTO + i, new Blob([bytes], { type: 'image/jpeg' }), 'rif' + i + '.jpg');
+          rif++;
+        });
         const formResponse = new Response(form);
         result = await env.AI.run(chosen, {
           multipart: {
@@ -1201,7 +1206,7 @@ const CLOUDFLARE_WORKER_CODE = `export default {
           }
         });
       } else {
-        // FLUX.1 Schnell / Leonardo use a plain JSON object input
+        // FLUX.1 Schnell / Leonardo: oggetto JSON semplice (nessuna immagine di riferimento)
         const inputs = { prompt, width, height };
         if (steps) inputs.steps = steps;
         result = await env.AI.run(chosen, inputs);
@@ -1218,12 +1223,15 @@ const CLOUDFLARE_WORKER_CODE = `export default {
         image = btoa(bin);
       }
 
-      return new Response(JSON.stringify({ image }), {
+      return new Response(JSON.stringify({ image, rif }), {
         headers: { 'Content-Type': 'application/json', ...cors }
       });
     } catch (e) {
-      return new Response(JSON.stringify({ error: e.message || 'Unknown AI error' }), {
-        status: 500, headers: { 'Content-Type': 'application/json', ...cors }
+      const msg = (e && e.message) || 'Unknown AI error';
+      // quota giornaliera dei neuroni finita (errore 4006): 429, l'app lo spiega
+      const quota = /4006|neurons|daily free allocation/i.test(msg);
+      return new Response(JSON.stringify({ error: msg }), {
+        status: quota ? 429 : 500, headers: { 'Content-Type': 'application/json', ...cors }
       });
     }
   }
@@ -1247,7 +1255,7 @@ window.showCloudflareInstructions = () => {
             <div style="background:rgba(243,128,32,0.08); border:1px solid rgba(243,128,32,0.25); border-radius:10px; padding:12px; margin-bottom:16px; font-size:0.85rem; color:#ddd;">
                 <b style="color:#f9a160;">Perché serve un Worker?</b><br>
                 I browser bloccano le chiamate dirette all'API Cloudflare (CORS). Un piccolo Worker (gratis) fa da ponte tra l'app e l'API.
-                Cloudflare regala 10.000 "neuroni"/giorno (da ~320 immagini con FLUX.2 Klein 4B fino a ~2000 con FLUX.1 Schnell), senza carta di credito. Scegli il modello in Impostazioni.
+                Cloudflare regala 10.000 "neuroni"/giorno (circa 100 immagini 1024&times;1024 con FLUX.2 Klein 4B; FLUX.1 Schnell ne consuma meno), senza carta di credito: finiti i neuroni le richieste falliscono fino al giorno dopo. Scegli il modello in Impostazioni.
             </div>
 
             <h4 style="margin:0 0 8px; color:var(--accent-color);">Step 1 — Crea account Cloudflare</h4>
@@ -1284,7 +1292,7 @@ window.showCloudflareInstructions = () => {
             </ul>
 
             <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:10px; margin-top:14px; font-size:0.8rem; color:#fcd34d;">
-                <i class="fa-solid fa-rotate"></i> <b>Se cambi modello</b> nelle Impostazioni, devi ri-fare il deploy con il codice qui sopra (basta sovrascrivere e cliccare Save and Deploy).
+                <i class="fa-solid fa-rotate"></i> <b>Aggiorna il Worker</b> se l'hai creato prima: il codice qui sopra aggiunge le <b>immagini di riferimento</b> (varianti coerenti con FLUX.2) e il messaggio di quota finita. Basta sovrascrivere e cliccare Save and Deploy.
             </div>
 
             <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:10px; padding:10px; margin-top:8px; font-size:0.8rem; color:#6ee7b7;">

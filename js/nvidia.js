@@ -1,6 +1,8 @@
 // === NVIDIA build.nvidia.com (NIM) INTEGRATION ===
-// Free developer APIs: image generation (FLUX.2 Klein, FLUX.1, SD3, SDXL, ...)
+// Free developer APIs: image generation (FLUX.2 Klein, FLUX.3 Image Klein, FLUX.1, SD3, SDXL...)
 // and OpenAI-compatible LLMs, ~40 requests/min on the free tier.
+// Catalogo dei modelli, corpi delle richieste, lettura delle risposte e messaggi d'errore
+// stanno in js/immagini-ai.js (puro, provato in Node: tools/test-immagini-ai.js).
 //
 // The NVIDIA endpoints do NOT send CORS headers, so a plain fetch from the
 // WebView is blocked. On Android we route every call through the native
@@ -11,9 +13,11 @@
 // - LLMs: the /v1/models catalog endpoint is public → refresh + cache.
 // - Images: there is no public catalog for the genai endpoints, so we PROBE a
 //   candidate list (an unauthenticated POST returns 404 if the model does not
-//   exist, 401 if it exists and wants a key). Future models (Qwen-Image, SANA,
-//   FLUX.2 Dev/9B...) are pre-listed as candidates and light up automatically
-//   once NVIDIA publishes them; arbitrary new slugs can be added by hand.
+//   exist, 401 if it exists and wants a key). Future models (Qwen-Image, SANA...)
+//   are pre-listed as candidates and light up automatically once NVIDIA
+//   publishes them; arbitrary new slugs can be added by hand.
+// Models gone from NVIDIA's index (FLUX.2 Dev, Klein 9B, SD 3.5 Large, Kontext) are no
+// longer offered; a saved choice of one of them is migrated (ImmaginiAI.NVIDIA_RITIRATI).
 
 const NVIDIA_GENAI_BASE = 'https://ai.api.nvidia.com/v1/genai/';
 const NVIDIA_LLM_BASE = 'https://integrate.api.nvidia.com/v1';
@@ -66,33 +70,18 @@ async function _nvFetch(url, opts) {
 // ------------------------------------------------------------
 // IMAGE MODELS — candidates, probing, selection
 // ------------------------------------------------------------
-// verified:true = endpoint confirmed live; verified:false = future candidate,
-// enabled automatically by "Aggiorna" the day NVIDIA publishes it.
-const NVIDIA_IMAGE_CANDIDATES = [
-    { id: 'black-forest-labs/flux.2-klein-4b', label: 'FLUX.2 Klein 4B — consigliato, ~3s', family: 'flux', verified: true },
-    { id: 'black-forest-labs/flux.1-schnell', label: 'FLUX.1 Schnell — rapido', family: 'flux-schnell', verified: true },
-    { id: 'black-forest-labs/flux.1-dev', label: 'FLUX.1 Dev — alta qualit\u00e0, lento (~1 min)', family: 'flux-dev', verified: true },
-    // Retired for new accounts (kept as probe candidates: the authenticated
-    // refresh re-enables them only where they still work)
-    { id: 'stabilityai/stable-diffusion-3-medium', label: 'Stable Diffusion 3 Medium', family: 'sd3', verified: false },
-    { id: 'stabilityai/stable-diffusion-xl', label: 'SDXL', family: 'sdxl', verified: false },
-    { id: 'briaai/bria-2.3', label: 'Bria 2.3 — licenza commerciale', family: 'sd3', verified: false },
-    // --- futuri (si attivano da soli quando NVIDIA li pubblica) ---
-    { id: 'black-forest-labs/flux.2-klein-9b', label: 'FLUX.2 Klein 9B', family: 'flux', verified: false },
-    { id: 'black-forest-labs/flux.2-dev', label: 'FLUX.2 Dev — top', family: 'flux-dev', verified: false },
-    { id: 'qwen/qwen-image', label: 'Qwen-Image — testo nelle immagini', family: 'flux', verified: false },
-    { id: 'qwen/qwen-image-2512', label: 'Qwen-Image 2512', family: 'flux', verified: false },
-    { id: 'nvidia/sana', label: 'SANA — ultra veloce', family: 'flux', verified: false },
-    { id: 'nvidia/sana-1.5', label: 'SANA 1.5', family: 'flux', verified: false },
-    { id: 'stabilityai/stable-diffusion-3.5-large', label: 'SD 3.5 Large', family: 'sd3', verified: false }
-];
+// verified:true = in NVIDIA's index; verified:false = to be confirmed by the key-authenticated probe.
+// ruolo 'veloce' / 'qualita' = recommended pick; riferimento = accepts a reference image (none on NVIDIA).
+const NVIDIA_IMAGE_CANDIDATES = ImmaginiAI.NVIDIA_MODELLI.map(m => ({
+    id: m.id, label: m.etichetta, family: m.famiglia, verified: m.verificato, ruolo: m.ruolo, riferimento: m.riferimento
+}));
 
 function _nvCustomModels() {
-    try { const a = JSON.parse(localStorage.getItem('nvidia_img_custom') || '[]'); return Array.isArray(a) ? a : []; }
+    try { return ImmaginiAI.ripulisciPersonalizzati(JSON.parse(localStorage.getItem('nvidia_img_custom') || '[]')); }
     catch (e) { return []; }
 }
 function _nvAvailableCache() {
-    try { return JSON.parse(localStorage.getItem('nvidia_img_available_v2') || 'null'); }
+    try { return JSON.parse(localStorage.getItem('nvidia_img_available_v3') || 'null'); }
     catch (e) { return null; }
 }
 
@@ -109,8 +98,11 @@ function getNvidiaAvailableImageModels() {
 }
 window.getNvidiaAvailableImageModels = getNvidiaAvailableImageModels;
 
+// A saved choice that NVIDIA no longer offers moves to an existing model (and the old id is remembered
+// in 'nvidia_image_model_migrato' so the settings can say so).
 function getNvidiaImageModel() {
-    const m = localStorage.getItem('nvidia_image_model') || 'black-forest-labs/flux.2-klein-4b';
+    try { ImmaginiAI.migraPreferenze(localStorage); } catch (e) { /* niente */ }
+    const m = localStorage.getItem('nvidia_image_model') || ImmaginiAI.NVIDIA_PREDEFINITO;
     const avail = getNvidiaAvailableImageModels();
     return avail.some(a => a.id === m) ? m : (avail[0] ? avail[0].id : m);
 }
@@ -148,7 +140,7 @@ window.refreshNvidiaImageModels = async function (manual) {
         const results = await Promise.all(slugs.map(async id => ({ id, ok: await _nvProbeModel(id) })));
         if (results.every(r => r.ok === null)) throw new Error('verifica non riuscita (di solito serve l\'app Android: il browser blocca la richiesta)');
         const ids = results.filter(r => r.ok === true).map(r => r.id);
-        localStorage.setItem('nvidia_img_available_v2', JSON.stringify({ ts: Date.now(), ids }));
+        localStorage.setItem('nvidia_img_available_v3', JSON.stringify({ ts: Date.now(), ids }));
         populateNvidiaImageSelect();
         if (status) status.textContent = `${ids.length} modelli attivi sul catalogo NVIDIA · aggiornato ${new Date().toLocaleTimeString('it-IT', Orario.opzioniOra())}`;
     } catch (e) {
@@ -164,6 +156,7 @@ window.addNvidiaCustomModel = async function () {
     const status = document.getElementById('nvidia-img-status');
     const slug = (input?.value || '').trim().replace(/^\/+|\/+$/g, '');
     if (!slug || !slug.includes('/')) { alert('Inserisci lo slug nel formato org/modello (es. qwen/qwen-image), come appare nell\'URL su build.nvidia.com.'); return; }
+    if (ImmaginiAI.NVIDIA_RITIRATI[slug]) { if (status) status.textContent = `"${slug}" non è più nel catalogo NVIDIA: usa ${ImmaginiAI.NVIDIA_RITIRATI[slug]}.`; return; }
     if (status) status.textContent = 'Verifica di ' + slug + '...';
     const ok = await _nvProbeModel(slug);
     if (ok === false) { if (status) status.textContent = `"${slug}" non esiste sul catalogo hosted NVIDIA (404).`; return; }
@@ -197,10 +190,11 @@ window._nvImageModelSelectHtml = _nvImageModelSelectHtml;
 // ------------------------------------------------------------
 // IMAGE GENERATION
 // ------------------------------------------------------------
-async function generateNvidiaImage(prompt, style) {
+async function generateNvidiaImage(prompt, style, opts) {
+    opts = opts || {};
     const key = getNvidiaApiKey();
-    if (!key) throw new Error('Chiave NVIDIA non configurata. Vai in Impostazioni > API.');
-    const model = getNvidiaImageModel();
+    if (!key) throw ImmaginiAI.errore('chiave', 'Chiave NVIDIA non configurata. Vai in Impostazioni > API.');
+    const model = opts.model || getNvidiaImageModel();
     const family = (NVIDIA_IMAGE_CANDIDATES.find(c => c.id === model) || {}).family || 'flux';
 
     const parts = [prompt];
@@ -210,7 +204,6 @@ async function generateNvidiaImage(prompt, style) {
     }
     parts.push('single subject, centered, isolated on a pure white background, no shadow');
     const fullPrompt = parts.join(', ');
-    const seed = Math.floor(Math.random() * 4294967295);
 
     if (family === 'chat-image') {
         // Chat-completions image models (DiffusionGemma & co.): the image comes
@@ -223,14 +216,11 @@ async function generateNvidiaImage(prompt, style) {
                 body: JSON.stringify({ model, messages: [{ role: 'user', content: fullPrompt }], max_tokens: 4096, stream: false })
             });
         } catch (e) {
-            throw new Error('Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
+            throw ImmaginiAI.errore('rete', 'Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
         }
         if (!res.ok) {
             let msg = ''; try { const d = await res.json(); msg = d.detail || (d.error && d.error.message) || JSON.stringify(d); } catch (e) {}
-            if (res.status === 401 || res.status === 403) throw new Error('Chiave NVIDIA non valida o scaduta. Controlla in Impostazioni > API.');
-            if (res.status === 404) throw new Error(`Il modello "${model}" non è più disponibile: premi Aggiorna nelle Impostazioni.`);
-            if (res.status === 429) throw new Error('Rate limit NVIDIA (~40 richieste/min). Riprova tra poco.');
-            throw new Error(`Errore NVIDIA (${res.status}): ${String(msg).slice(0, 250)}`);
+            throw ImmaginiAI.nvidiaErrore(res.status, msg, model);
         }
         const data = await res.json();
         const message = data.choices && data.choices[0] && data.choices[0].message;
@@ -238,52 +228,26 @@ async function generateNvidiaImage(prompt, style) {
         const m = blob.match(new RegExp('data:image/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)'));
         if (m) return `data:image/${m[1] === 'jpg' ? 'jpeg' : m[1]};base64,${m[2]}`;
         if (message && message.b64_json) return 'data:image/png;base64,' + message.b64_json;
-        throw new Error('Il modello non ha restituito un\'immagine. Risposta: ' + blob.slice(0, 160) + '…');
+        throw ImmaginiAI.errore('altro', 'Il modello non ha restituito un\'immagine. Risposta: ' + blob.slice(0, 160) + '…');
     }
 
-    let body;
-    if (family === 'sdxl') {
-        body = { text_prompts: [{ text: fullPrompt }], cfg_scale: 5, sampler: 'K_EULER_ANCESTRAL', seed, steps: 25 };
-    } else if (family === 'sd3') {
-        body = { prompt: fullPrompt, cfg_scale: 5, aspect_ratio: '1:1', seed, steps: 30, negative_prompt: '' };
-    } else if (family === 'flux-dev') {
-        body = { prompt: fullPrompt, mode: 'base', cfg_scale: 3.5, width: 1024, height: 1024, seed, steps: 30 };
-    } else if (family === 'flux-schnell') {
-        body = { prompt: fullPrompt, width: 1024, height: 1024, seed, steps: 4 };
-    } else { // flux.2 klein & default for unknown/custom slugs
-        // NVIDIA's Klein endpoint validates steps <= 4
-        body = { prompt: fullPrompt, width: 1024, height: 1024, seed, steps: 4 };
-    }
-
+    // the body per family (fields from each model's official page) lives in ImmaginiAI
+    const rq = ImmaginiAI.nvidiaRichiesta(model, fullPrompt, key, { seed: opts.seed });
     let res;
     try {
-        res = await _nvFetch(NVIDIA_GENAI_BASE + model, {
-            method: 'POST',
-            headers: { 'Authorization': 'Bearer ' + key, 'Accept': 'application/json', 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-        });
+        res = await _nvFetch(rq.url, { method: rq.metodo, headers: rq.intestazioni, body: JSON.stringify(rq.corpo) });
     } catch (e) {
-        throw new Error('Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
+        throw ImmaginiAI.errore('rete', 'Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
     }
 
     if (!res.ok) {
         let msg = '';
         try { const d = await res.json(); msg = d.detail || d.title || (d.error && d.error.message) || JSON.stringify(d); }
         catch (e) { msg = await res.text().catch(() => ''); }
-        if (res.status === 401 || res.status === 403) throw new Error('Chiave NVIDIA non valida o scaduta. Controlla in Impostazioni > API.');
-        if (res.status === 404) throw new Error(`Il modello "${model}" non è più disponibile: premi Aggiorna nelle Impostazioni.`);
-        if (res.status === 429) throw new Error('Rate limit NVIDIA (~40 richieste/min). Riprova tra poco.');
-        throw new Error(`Errore NVIDIA (${res.status}): ${String(msg).slice(0, 250)}`);
+        throw ImmaginiAI.nvidiaErrore(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg), model);
     }
 
-    const data = await res.json();
-    const b64 = (data.artifacts && data.artifacts[0] && data.artifacts[0].base64)
-        || data.image
-        || (data.images && data.images[0] && (typeof data.images[0] === 'string' ? data.images[0] : data.images[0].image || data.images[0].base64))
-        || (data.data && data.data[0] && data.data[0].b64_json);
-    if (!b64 || typeof b64 !== 'string') throw new Error('Risposta NVIDIA senza immagine.');
-    const mime = b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('UklGR') ? 'image/webp' : 'image/png';
-    return `data:${mime};base64,${b64}`;
+    return ImmaginiAI.nvidiaRisposta(await res.json());
 }
 window.generateNvidiaImage = generateNvidiaImage;
 
@@ -429,7 +393,9 @@ window.populateNvidiaSettings = function () {
     if (prov) prov.value = getTextProvider();
     const status = document.getElementById('nvidia-img-status');
     const cache = _nvAvailableCache();
-    if (status && cache) status.textContent = `${(cache.ids || []).length} modelli attivi · ultimo controllo ${new Date(cache.ts).toLocaleDateString('it-IT')} ${new Date(cache.ts).toLocaleTimeString('it-IT', Orario.opzioniOra())}`;
+    let migrato = ''; try { migrato = localStorage.getItem('nvidia_image_model_migrato') || ''; } catch (e) { /* niente */ }
+    if (status && migrato) status.textContent = `Il modello «${migrato}» non è più disponibile su NVIDIA: ora uso «${getNvidiaImageModel()}».`;
+    else if (status && cache) status.textContent = `${(cache.ids || []).length} modelli attivi · ultimo controllo ${new Date(cache.ts).toLocaleDateString('it-IT')} ${new Date(cache.ts).toLocaleTimeString('it-IT', Orario.opzioniOra())}`;
     // Auto-refresh both catalogs in background when stale (self-updating selectors).
     if (!cache || (Date.now() - cache.ts) > _NV_CACHE_TTL) setTimeout(() => window.refreshNvidiaImageModels(false), 400);
     const llmCache = _nvLlmCache();

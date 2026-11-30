@@ -387,6 +387,9 @@ function renderEditorList() {
             <button class="btn btn-ghost" style="padding:6px;" onclick="openPollinationsGenerator(${idx}); event.stopPropagation();" title="Cerca o genera immagine">
                 <i class="fa-solid fa-wand-magic-sparkles" style="font-size:0.8rem; ${item.url ? 'opacity:0.4' : 'color:var(--accent-color); opacity:0.8'}"></i>
             </button>
+            <button class="btn btn-ghost btn-varianti-ai" style="padding:6px;" onclick="variantiAIRiga(${idx}); event.stopPropagation();" title="Genera N varianti di questa immagine con l'AI">
+                <i class="fa-solid fa-clone" style="font-size:0.8rem; color:#34d399; opacity:0.85;"></i>
+            </button>
             <button class="btn btn-ghost" style="padding:6px;" onclick="openAiStudioPrompt(${idx}); event.stopPropagation();" title="Prompt per AI Studio / Gemini (gratis)">
                 <i class="fa-solid fa-clipboard" style="font-size:0.8rem; color:#22d3ee; opacity:0.85;"></i>
             </button>
@@ -663,6 +666,7 @@ function raggruppatoHtml(rigaHtml) {
                     <span style="color:var(--text-secondary); font-size:0.75rem;">${nv} ${nv === 1 ? 'variante' : 'varianti'}</span>
                     <button class="btn btn-ghost" onclick="aggiungiVariante(${rif})" style="padding:2px 8px; font-size:0.75rem;" title="Aggiunge un&rsquo;immagine vuota con lo stesso soggetto e la stessa azione"><i class="fa-solid fa-plus"></i> variante</button>
                     <button class="btn btn-ghost" onclick="aggiungiVarianteDaFile(${rif})" style="padding:2px 8px; font-size:0.75rem;" title="Carica una o pi&ugrave; immagini: ognuna diventa una variante"><i class="fa-solid fa-file-image"></i> da file</button>
+                    <button class="btn btn-ghost btn-varianti-carta" onclick="apriVariantiAI([${arg(A.idx)}])" style="padding:2px 8px; font-size:0.75rem;" title="Genera N varianti di questa carta con l&rsquo;AI (usa l&rsquo;immagine come riferimento se il modello lo permette)"><i class="fa-solid fa-clone"></i> genera N con AI</button>
                 </div>
                 ${A.idx.map(i => rigaHtml(state.editingItems[i], i)).join('')}
             </div>`;
@@ -672,6 +676,7 @@ function raggruppatoHtml(rigaHtml) {
                 <button class="btn btn-ghost" onclick="soggSelGruppo(${arg(tutti)})" style="padding:3px 10px; font-size:0.95rem; font-weight:700; color:${colore};" title="Seleziona tutte le immagini di questo soggetto">${S.nome ? '<i class="fa-solid fa-user"></i> ' : '<i class="fa-solid fa-circle-question"></i> '}${nome}</button>
                 <span style="color:var(--text-secondary); font-size:0.75rem;">${S.azioni.length} ${S.azioni.length === 1 ? 'azione' : 'azioni'} · ${tutti.length} ${tutti.length === 1 ? 'immagine' : 'immagini'}</span>
                 ${S.nome ? `<button class="btn btn-ghost" onclick="aggiungiAzione(${jsStringArg(S.nome)})" style="padding:2px 8px; font-size:0.75rem;"><i class="fa-solid fa-plus"></i> azione</button>` : ''}
+                <button class="btn btn-ghost btn-varianti-soggetto" onclick="apriVariantiAI([${S.azioni.map(A => arg(A.idx)).join(',')}])" style="padding:2px 8px; font-size:0.75rem;" title="Genera N varianti per ogni azione di questo soggetto con l&rsquo;AI"><i class="fa-solid fa-clone"></i> N varianti per azione</button>
             </div>
             ${azioniHtml}
         </section>`;

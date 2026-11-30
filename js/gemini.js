@@ -290,6 +290,7 @@ window.openSettings = () => {
     const cfTokenInput = document.getElementById('cloudflare-auth-token');
     if (cfUrlInput && typeof getCloudflareWorkerUrl === 'function') cfUrlInput.value = getCloudflareWorkerUrl();
     if (cfTokenInput && typeof getCloudflareAuthToken === 'function') cfTokenInput.value = getCloudflareAuthToken();
+    if (typeof populateCloudflareModelSelect === 'function') populateCloudflareModelSelect();
     const cfModelInput = document.getElementById('cloudflare-model');
     if (cfModelInput && typeof getCloudflareModel === 'function') cfModelInput.value = getCloudflareModel();
 

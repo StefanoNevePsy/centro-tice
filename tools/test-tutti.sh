@@ -4,9 +4,9 @@
 set -e
 cd "$(dirname "$0")/.."
 node tools/componi-custode.js --verifica
-for t in custode appsscript tice-gioco tice-azioni tice-intensive tice-collega tice-veloce tice-note tice-sync accesso-desktop tice-import tice-modalita tice-stampa orario tice-turni tice-ta tice-td tice-lu tice-eco tice-comportamenti tice-data scc; do
+for t in custode appsscript tice-gioco tice-azioni tice-intensive immagini-ai tice-collega tice-veloce tice-note tice-sync accesso-desktop tice-import tice-modalita tice-stampa orario tice-turni tice-ta tice-td tice-lu tice-eco tice-comportamenti tice-data scc; do
   echo "== $t"
   node "tools/test-$t.js"
 done
-for f in js/numbers-reader.js js/tice-*.js js/state.js js/patients.js js/dataviz.js js/gemini.js js/app.js tice-config.js sw.js electron/*.js; do node --check "$f"; done
+for f in js/numbers-reader.js js/tice-*.js js/state.js js/patients.js js/dataviz.js js/gemini.js js/immagini-ai.js js/varianti-ai.js js/nvidia.js js/pollinations.js js/editor.js js/app.js tice-config.js sw.js electron/*.js; do node --check "$f"; done
 echo "Tutti i test superati"
