@@ -535,9 +535,15 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     const tienigs = await p.evaluate(() => state.savedSets.filter((s) => s.id === 'gs1' || s.id === 'gs2').map((s) => JSON.parse(JSON.stringify(s))));
     // editor: organizzazione per soggetto e azione, assegnazione rapida
     await p.evaluate(() => editSet('az1')); await attesa(400);
-    ok(await p.locator('#editor-list .editor-item input[list="sogg-lista"]').count() === 12 && /0 soggetti · 2 azioni · 0 carte · 12 immagini/.test(await p.locator('#modal-editor').innerText()), 'editor: ogni immagine ha il campo «Soggetto» e il riepilogo dice 0 soggetti · 2 azioni · 12 immagini');
+    ok(await p.locator('#editor-list .editor-item input[list="sogg-lista"]').count() === 0 && /0 soggetti · 2 azioni · 0 carte · 12 immagini/.test(await p.locator('#modal-editor').innerText()), 'editor: i campi «Soggetto» vuoti si mostrano con «Chi fa cosa»; il riepilogo conta anche le immagini incomplete');
+    await p.fill('#ed-cerca', 'mela');
+    ok(await p.locator('#editor-list .editor-item:visible').count() === 6, 'editor: la ricerca filtra per etichetta lasciando invariato l’ordine delle carte');
+    await p.click('#modal-editor button:has-text("Aggiungi carta")');
+    await p.keyboard.type('Nuova carta da tastiera');
+    ok(await p.evaluate(() => document.activeElement?.classList.contains('ed-etichetta') && state.editingItems[12]?.label === 'Nuova carta da tastiera'), 'editor: la nuova carta è subito modificabile da tastiera, anche partendo da una lista filtrata');
+    await p.evaluate(() => deleteEditorItem(12));
     ok(await p.evaluate(() => [...document.querySelectorAll('#modal-editor button')].some((b) => /Chi fa cosa/.test(b.innerText))), 'editor: il pulsante è «Chi fa cosa»');
-    await p.click('#modal-editor button:has-text("Chi fa cosa")'); await attesa(200);
+    await p.click('#editor-list button:has-text("Chi fa cosa")'); await attesa(200);
     ok(await p.locator('#editor-list .sogg-sel').count() === 12 && await p.locator('#editor-list .editor-item input[list="azione-lista"]').count() === 12, 'editor: il pannello mette una casella di selezione e il campo «Azione» a ogni immagine');
     ok(await p.locator('.ed-gruppo-soggetto').count() === 1 && /Senza soggetto/.test(await p.locator('.ed-gruppo-soggetto').first().innerText()) && await p.locator('.ed-gruppo-azione').count() === 2, 'editor: senza soggetti, tutto sta nel gruppo «Senza soggetto» diviso per azione');
     await p.fill('#sogg-input', 'nonno, mamma, bambino'); await p.click('#modal-editor button:has-text("Distribuisci per azione")'); await attesa(200);
@@ -1315,7 +1321,7 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
       localStorage.removeItem('nvidia_api_key'); localStorage.removeItem('varianti_ai_prefs');
     });
     await p.evaluate(() => editSet('va1')); await attesa(400);
-    await p.click('#modal-editor button:has-text("Chi fa cosa")'); await attesa(200);
+    await p.click('#editor-list button:has-text("Chi fa cosa")'); await attesa(200);
     ok(await p.locator('#editor-list .btn-varianti-ai').count() === 4 && await p.locator('#editor-list .btn-varianti-carta').count() === 4 && await p.locator('#editor-list .btn-varianti-soggetto').count() === 3, 'varianti AI: il comando c\'è su ogni riga, ogni carta e ogni soggetto');
     const vNum = () => p.evaluate(() => state.editingItems.length);
     const vFine = async (testo) => { await p.waitForFunction((t) => { const e = document.getElementById('vai-avanz-testo'); return e && new RegExp(t).test(e.textContent) && !document.getElementById('vai-annulla').offsetParent; }, testo, { timeout: 20000 }); };

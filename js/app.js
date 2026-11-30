@@ -2471,6 +2471,10 @@ window.toggleLibCategory = (catName) => {
     renderLibList();
 };
 
+function normalizzaRicercaSet(testo) {
+    return String(testo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+
 function renderLibList() {
     const container = document.getElementById('lib-list');
     if (!container) return;
@@ -2482,7 +2486,12 @@ function renderLibList() {
     }
 
     const sortBy = state._libSort || 'category';
-    let sets = [...state.savedSets];
+    const cerca = normalizzaRicercaSet(document.getElementById('lib-search').value);
+    const sets = state.savedSets.filter(s => normalizzaRicercaSet([s.name, s.category, ...(s.tags || [])].join(' ')).includes(cerca));
+    if (!sets.length) {
+        container.innerHTML = '<p class="ed-nota">Nessun set corrisponde alla ricerca.</p>';
+        return;
+    }
 
     // Sort
     const sortFn = {
@@ -2505,7 +2514,7 @@ function renderLibList() {
             categories[cat].push(s);
         });
         for (const [catName, catSets] of Object.entries(categories)) {
-            const collapsed = state._libCollapsed[catName] || false;
+            const collapsed = !cerca && !!state._libCollapsed[catName];
             html += `<div class="lib-category-header" onclick="toggleLibCategory('${catName.replace(/'/g, "\\'")}')">
                 <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${catName}</h3>
                 <span class="cat-count">${catSets.length} set</span>
@@ -2513,7 +2522,7 @@ function renderLibList() {
             if (!collapsed) {
                 html += '<div class="lib-grid">';
                 catSets.forEach((s, idx) => {
-                    html += renderLibCard(s, idx, catSets.length);
+                    html += renderLibCard(s, cerca ? undefined : idx, catSets.length);
                 });
                 html += '</div>';
             }
@@ -2544,7 +2553,7 @@ function renderLibCard(s, idxInCat, catLength) {
     } else {
         previewHtml = `<div style="height:120px; background:rgba(var(--shade-rgb),0.2); border-radius:8px; display:flex; align-items:center; justify-content:center; color:#666; font-size:0.8rem; margin-bottom:8px; flex-direction:column; gap:5px;">
             <i class="fa-solid fa-image fa-2x" style="opacity:0.3"></i>
-            <span>No Img</span>
+            <span>Nessuna immagine</span>
         </div>`;
     }
 
@@ -2593,49 +2602,32 @@ function renderLibCard(s, idxInCat, catLength) {
             if (i.variantMaskedUrls && i.variantMaskedUrls[v]) maskedCount++;
         }
     });
-    const scontornoIcon = maskedCount === imgCount && imgCount > 0
-        ? 'color:var(--success-color)'
-        : (maskedCount > 0 ? 'color:var(--warning-color)' : 'opacity:0.4');
-
+    const id = jsAttr(s.id);
     return `
     <div class="lib-card ${s.isClinical ? 'clinical' : ''}">
         ${reorderHtml}
         ${previewHtml}
-        <div class="lib-title" style="font-weight:bold; font-size:1rem;">${s.name}</div>
-        <div class="lib-cat" style="color:var(--text-secondary); font-size:0.8rem;">${s.category || 'Generale'}</div>
-        <div style="font-size:0.8rem; color:#aaa; margin-top:2px;">${s.items.length} items</div>
+        <div class="lib-title">${escapeHtml(s.name)}</div>
+        <div class="lib-cat">${escapeHtml(s.category || 'Generale')} · ${s.items.length} ${s.items.length === 1 ? 'carta' : 'carte'}</div>
         ${modesHtml}
         ${tagsHtml}
         ${warningHtml}
 
-        <div style="display:flex; gap:5px; margin-top:10px;">
-            <button class="btn btn-primary" style="flex:1; padding:6px;" onclick="loadSet('${s.id}')" title="Carica">
-                <i class="fa-solid fa-play"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px;" onclick="editSet('${s.id}')" title="Modifica">
-                <i class="fa-solid fa-pen"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px;" onclick="scontornaSet('${s.id}')" title="Scontorna set (${maskedCount}/${imgCount})">
-                <i class="fa-solid fa-eraser" style="${scontornoIcon}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px; ${s.coverImage ? 'color:var(--success-color); border-color:rgba(16,185,129,0.3);' : ''}" onclick="uploadSetCoverImage('${s.id}')" title="${s.coverImage ? 'Cambia copertina' : 'Immagine di copertina'}">
-                <i class="fa-solid fa-image"></i>
-            </button>
-            ${s.coverImage ? `<button class="btn btn-ghost" style="padding:6px 12px; color:var(--danger-color); border-color:rgba(239,68,68,0.3);" onclick="removeSetCoverImage('${s.id}')" title="Rimuovi copertina">
-                <i class="fa-solid fa-image-slash"></i>
-            </button>` : ''}
-            <button class="btn btn-ghost" style="padding:6px 12px;" onclick="exportSingleSet('${s.id}')" title="Esporta file">
-                <i class="fa-solid fa-file-export"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px; color:#fbbf24; border-color:rgba(251,191,36,0.3);" onclick="quickShareSetDirect('${s.id}')" title="Quick Share">
-                <i class="fa-solid fa-share-from-square"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px; color:var(--accent-color); border-color:rgba(99,102,241,0.3);" onclick="p2pSendSet('${s.id}')" title="Invia via P2P">
-                <i class="fa-solid fa-wifi"></i>
-            </button>
-            <button class="btn btn-danger" style="padding:6px 12px;" onclick="deleteSet('${s.id}')" title="Elimina">
-                <i class="fa-solid fa-trash"></i>
-            </button>
+        <div class="lib-card-azioni">
+            <button type="button" class="btn btn-primary" onclick="editSet('${id}')">Modifica</button>
+            <button type="button" class="btn btn-ghost" onclick="loadSet('${id}')">Usa nel gioco</button>
+            <details class="lib-card-strumenti" name="lib-card-strumenti">
+                <summary>Altre azioni</summary>
+                <div class="ed-menu-carta">
+                    <button class="btn btn-ghost" onclick="scontornaSet('${id}')">Scontorna immagini (${maskedCount}/${imgCount})</button>
+                    <button class="btn btn-ghost" onclick="uploadSetCoverImage('${id}')">${s.coverImage ? 'Cambia copertina' : 'Carica copertina'}</button>
+                    ${s.coverImage ? `<button class="btn btn-ghost" onclick="removeSetCoverImage('${id}')">Rimuovi copertina</button>` : ''}
+                    <button class="btn btn-ghost" onclick="exportSingleSet('${id}')">Esporta file</button>
+                    <button class="btn btn-ghost" onclick="quickShareSetDirect('${id}')">Invia con Quick Share</button>
+                    <button class="btn btn-ghost" onclick="p2pSendSet('${id}')">Invia con sincronizzazione diretta</button>
+                    <button class="btn btn-ghost ed-elimina" onclick="deleteSet('${id}')">Elimina set</button>
+                </div>
+            </details>
         </div>
     </div>`;
 }
@@ -2721,20 +2713,26 @@ window.loadSet = async (id) => {
 
 // FIX: No more page reload for create/delete
 window.createEmptySet = async () => {
-    const name = await themedPrompt("Nome del nuovo Set?");
+    const name = (await themedPrompt("Nome del nuovo set?") || "").trim();
     if (!name) return;
+    const modo = document.getElementById('mode-select').value;
+    const motore = getModeEngine(modo);
+    const senzaCarte = POOL_ENGINES.includes(motore) || ['quaderno', 'quaderno_task', 'memoria_lavoro'].includes(motore);
+    const modoIniziale = !modo || senzaCarte ? 'tact' : (window.TiceGioco ? TiceGioco.modoDiPartenza(modo) : modo);
     const newSet = {
         id: Date.now().toString(),
         name: name,
         category: "Personale",
         items: [],
-        modes: [],
+        modes: [modoIniziale],
         tags: [],
         date: new Date().toLocaleDateString('it-IT'),
         isClinical: false
     };
     await DB.saveSet(newSet);
+    document.getElementById('lib-search').value = '';
     await reloadLibrary();
+    await editSet(newSet.id);
 };
 
 window.deleteSet = async (id) => {
@@ -2819,12 +2817,17 @@ function renderModeSelect() {
     if (!panel) return;
 
     const _themeColors = getThemeGroupColors();
-    let html = '';
+    const query = panel.querySelector('input')?.value || '';
+    let html = `<div class="game-cerca">
+        <input type="search" aria-label="Cerca gioco" placeholder="Cerca un gioco" oninput="filtraGiochi(this.value)"
+            onkeydown="if(event.key==='Escape'){ event.stopPropagation(); closeModeDropdown(); document.getElementById('mode-dropdown-trigger').focus(); }">
+    </div>`;
     layout.groups.forEach((group, gi) => {
+        html += '<div class="game-gruppo">';
         const color = (layout.groupColors && layout.groupColors[gi]) || _themeColors[gi % _themeColors.length];
         if (group.name) {
             html += `<div class="mode-group-header" style="color:${color};">
-                <span class="mode-group-dot" style="background:${color};"></span>${group.name}
+                <span class="mode-group-dot" style="background:${color};"></span>${escapeHtml(group.name)}
             </div>`;
         }
         (group.modes || []).forEach(modeKey => {
@@ -2833,7 +2836,7 @@ function renderModeSelect() {
             const emoji = (layout.modeEmojis && layout.modeEmojis[modeKey]) || '';
             const iconClass = getModeIcon(modeKey);
             const iconHtml = emoji
-                ? `<div class="mode-dd-icon" style="font-size:1.1rem;">${emoji}</div>`
+                ? `<div class="mode-dd-icon" style="font-size:1.1rem;">${escapeHtml(emoji)}</div>`
                 : `<div class="mode-dd-icon" style="color:${color};"><i class="fa-solid ${iconClass}"></i></div>`;
 
             // Preview: count compatible sets
@@ -2872,17 +2875,20 @@ function renderModeSelect() {
                 }
             }
 
-            html += `<div class="mode-dd-item${isSelected ? ' selected' : ''}" onclick="selectModeFromDropdown('${modeKey}')">
+            html += `<button type="button" class="mode-dd-item${isSelected ? ' selected' : ''}" aria-pressed="${isSelected}" onclick="selectModeFromDropdown('${jsAttr(modeKey)}')">
                 ${iconHtml}
                 <div style="flex:1; min-width:0;">
-                    <div class="mode-dd-label">${getModeLabel(modeKey)}</div>
+                    <div class="mode-dd-label">${escapeHtml(getModeLabel(modeKey))}</div>
                     ${compatCount > 0 ? `<div style="font-size:0.65rem; color:var(--text-secondary);">${compatCount} set</div>` : ''}
                     ${extraInfo}
                 </div>
-            </div>`;
+            </button>`;
         });
+        html += '</div>';
     });
-    panel.innerHTML = html;
+    panel.innerHTML = html + '<p class="ed-nota game-vuoto" role="status" hidden>Nessun gioco trovato.</p>';
+    panel.querySelector('input').value = query;
+    filtraGiochi(query);
 
     // Update trigger label
     const selVal = select.value;
@@ -2893,6 +2899,22 @@ function renderModeSelect() {
     }
 }
 
+window.filtraGiochi = (valore) => {
+    const filtro = normalizzaRicercaSet(valore);
+    let trovati = 0;
+    document.querySelectorAll('#mode-dropdown-panel .game-gruppo').forEach(gruppo => {
+        const nome = gruppo.querySelector('.mode-group-header')?.textContent || '';
+        let mostrati = 0;
+        gruppo.querySelectorAll('.mode-dd-item').forEach(button => {
+            button.hidden = !normalizzaRicercaSet(nome + ' ' + button.querySelector('.mode-dd-label').textContent).includes(filtro);
+            if (!button.hidden) mostrati++;
+        });
+        gruppo.hidden = !mostrati;
+        trovati += mostrati;
+    });
+    document.querySelector('#mode-dropdown-panel .game-vuoto').hidden = !!trovati;
+};
+
 window.toggleModeDropdown = () => {
     const trigger = document.getElementById('mode-dropdown-trigger');
     const panel = document.getElementById('mode-dropdown-panel');
@@ -2901,16 +2923,21 @@ window.toggleModeDropdown = () => {
     closeSetDropdown();
     closePatientDropdown();
     if (panel.classList.contains('open')) {
-        trigger.classList.remove('open'); panel.classList.remove('open');
+        closeModeDropdown();
     } else {
         trigger.classList.add('open'); panel.classList.add('open');
+        trigger.setAttribute('aria-expanded', 'true');
+        const campo = panel.querySelector('input');
+        campo.value = '';
+        filtraGiochi('');
+        if (matchMedia('(pointer: fine)').matches) campo.focus();
     }
 };
 
 function closeModeDropdown() {
     const t = document.getElementById('mode-dropdown-trigger');
     const p = document.getElementById('mode-dropdown-panel');
-    if (t) t.classList.remove('open');
+    if (t) { t.classList.remove('open'); t.setAttribute('aria-expanded', 'false'); }
     if (p) p.classList.remove('open');
 }
 

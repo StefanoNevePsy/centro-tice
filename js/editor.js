@@ -2,7 +2,18 @@
 
 window.editSet = async (id) => {
     const set = state.savedSets.find(s => s.id === id);
+    if (!set) return;
     state.editingSetId = id;
+    state.activeEditorIndex = null;
+    document.getElementById('edit-set-name').setCustomValidity('');
+    document.getElementById('ed-cerca').value = '';
+    document.getElementById('ed-filtro').value = 'tutte';
+    document.getElementById('ed-impostazioni').open = false;
+    document.getElementById('ed-strumenti').open = false;
+    document.getElementById('bulk-add-textarea').value = '';
+    document.getElementById('bulk-add-panel').classList.add('hidden');
+    document.getElementById('ed-bulk-toggle').setAttribute('aria-expanded', 'false');
+    document.getElementById('ed-feedback').textContent = '';
     state.editingItems = JSON.parse(JSON.stringify(set.items));
     state._soggPanel = false; state._soggSel = {}; state._soggTesto = ''; state._azioneTesto = '';
     state._editingHadSoggetti = set.items.some(i => (i.soggetto || '').trim());
@@ -17,10 +28,12 @@ window.editSet = async (id) => {
     const _derivate = (window.TiceGioco && TiceGioco.DERIVATE) || {};
     document.getElementById('edit-modes-container').innerHTML = Object.keys(MODES_CONFIG).filter(k => !_derivate[k] && !LEGACY_MODES[k]).map(k => {
         const isChecked = set.modes ? normalizzaModi(set.modes).includes(k) : true;
-        return `<div class="mode-check ${isChecked ? 'selected' : ''}" data-mode="${k}" onclick="toggleEditMode(this)">
-            <i class="fa-solid ${isChecked ? 'fa-check-square' : 'fa-square'}"></i> ${MODES_CONFIG[k]}
-        </div>`;
+        return `<button type="button" class="mode-check ${isChecked ? 'selected' : ''}" data-mode="${k}" aria-pressed="${isChecked}" onclick="toggleEditMode(this)">
+            <i aria-hidden="true" class="fa-solid ${isChecked ? 'fa-check-square' : 'fa-square'}"></i> ${MODES_CONFIG[k]}
+        </button>`;
     }).join('');
+
+    aggiornaGiochiDelSet();
 
     // Category editor
     populateEditorCategory(set.category || 'Personale');
@@ -36,14 +49,24 @@ window.editSet = async (id) => {
     renderEditorCover();
     renderEditorList();
     document.getElementById('modal-library').classList.remove('open');
-    document.getElementById('modal-editor').classList.add('open');
+    const editor = document.getElementById('modal-editor');
+    editor.classList.add('open');
+    editor.querySelector('.modal-body').scrollTop = 0;
 };
 
 window.toggleEditMode = (el) => {
-    el.classList.toggle('selected');
+    el.setAttribute('aria-pressed', el.classList.toggle('selected'));
     const i = el.querySelector('i');
     i.className = el.classList.contains('selected') ? 'fa-solid fa-check-square' : 'fa-solid fa-square';
+    aggiornaGiochiDelSet();
 };
+
+function aggiornaGiochiDelSet() {
+    const scelti = [...document.querySelectorAll('#edit-modes-container .mode-check.selected')];
+    document.getElementById('ed-giochi-stato').textContent = scelti.length === 1
+        ? '· ' + scelti[0].textContent.trim()
+        : scelti.length ? '· ' + scelti.length + ' giochi' : '· Nessun gioco associato';
+}
 
 // --- TAG EDITOR ---
 let editingTags = [];
@@ -226,51 +249,60 @@ function compressDataUrl(dataUrl, preset) {
 window.compressDataUrl = compressDataUrl;
 
 // --- SAVE EDITOR ---
-window.saveEditorChanges = () => {
-    const modes = [];
-    document.querySelectorAll('#edit-modes-container .mode-check.selected').forEach(el => {
-        modes.push(el.dataset.mode);
-    });
-
-    DB.getAllSets().then(all => {
+window.saveEditorChanges = async () => {
+    const salva = document.getElementById('ed-salva');
+    if (salva.disabled) return;
+    const nome = document.getElementById('edit-set-name');
+    if (!nome.value.trim()) {
+        nome.setCustomValidity('Scrivi il nome del set.');
+        nome.reportValidity();
+        nome.focus();
+        nome.addEventListener('input', () => nome.setCustomValidity(''), { once: true });
+        return;
+    }
+    const modes = [...document.querySelectorAll('#edit-modes-container .mode-check.selected')].map(el => el.dataset.mode);
+    salva.disabled = true;
+    try {
+        const all = await DB.getAllSets();
         const s = all.find(x => x.id === state.editingSetId);
-        if (s) {
-            s.name = document.getElementById('edit-set-name').value;
-            // Category
-            let cat = document.getElementById('edit-set-category').value;
-            if (cat === '__new__') cat = document.getElementById('edit-set-category-custom').value.trim() || 'Personale';
-            s.category = cat;
-            // il soggetto e' facoltativo: ripulito, e se e' la prima volta che il set ne ha, le due modalita' si attivano da sole
-            state.editingItems.forEach(i => { if (i.soggetto != null) { const v = String(i.soggetto).replace(/\s+/g, ' ').trim(); if (v) i.soggetto = v; else delete i.soggetto; } });
-            s.items = state.editingItems;
-            if (!state._editingHadSoggetti && state.editingItems.some(i => i.soggetto)) {
-                if (!modes.includes('chi_cosa')) modes.push('chi_cosa');
-            }
-            s.modes = modes;
-            s.tags = [...editingTags]; // Save semantic tags
-            s.imageQuality = state._editingImageQuality || 'media';
-            if (state._editingCoverImage) s.coverImage = state._editingCoverImage;
-            else delete s.coverImage;
-            // Save variant names (only if variants exist)
-            if (state._editingVariantNames && state._editingVariantNames.length > 0) {
-                s.variantNames = [...state._editingVariantNames];
-            } else {
-                delete s.variantNames;
-            }
-            DB.saveSet(s).then(() => {
-                reloadLibrary();
-                // If the edited set is the one currently loaded for play, refresh
-                // the in-memory copy so image/label edits show in the modes
-                // immediately (no app restart needed).
-                if (state.activeSetId === s.id) {
-                    state.items = JSON.parse(JSON.stringify(s.items));
-                    if (typeof _updateVariantSelector === 'function') _updateVariantSelector();
-                }
-                document.getElementById('modal-editor').classList.remove('open');
-                document.getElementById('modal-library').classList.add('open');
-            });
+        if (!s) {
+            document.getElementById('ed-feedback').textContent = 'Il set non è più in archivio.';
+            return;
         }
-    });
+        s.name = nome.value.trim();
+        const categoria = document.getElementById('edit-set-category').value;
+        s.category = categoria === '__new__'
+            ? document.getElementById('edit-set-category-custom').value.trim() || 'Personale'
+            : categoria;
+        s.items = state.editingItems.map(item => {
+            const copia = { ...item };
+            const soggetto = String(copia.soggetto || '').replace(/\s+/g, ' ').trim();
+            if (soggetto) copia.soggetto = soggetto; else delete copia.soggetto;
+            return copia;
+        });
+        if (!state._editingHadSoggetti && s.items.some(i => i.soggetto) && !modes.includes('chi_cosa')) {
+            modes.push('chi_cosa');
+        }
+        s.modes = modes;
+        s.tags = [...editingTags];
+        s.imageQuality = state._editingImageQuality || 'media';
+        if (state._editingCoverImage) s.coverImage = state._editingCoverImage;
+        else delete s.coverImage;
+        if (state._editingVariantNames?.length) s.variantNames = [...state._editingVariantNames];
+        else delete s.variantNames;
+        await DB.saveSet(s);
+        if (state.activeSetId === s.id) {
+            state.items = JSON.parse(JSON.stringify(s.items));
+            if (typeof _updateVariantSelector === 'function') _updateVariantSelector();
+        }
+        await reloadLibrary();
+        closeEditor();
+    } catch (e) {
+        console.error('Salvataggio del set:', e);
+        document.getElementById('ed-feedback').textContent = 'Salvataggio non riuscito. Le modifiche sono ancora qui: riprova.';
+    } finally {
+        salva.disabled = false;
+    }
 };
 
 // --- RENDER EDITOR LIST ---
@@ -308,24 +340,17 @@ function renderEditorList() {
         : 'Base';
 
     const counterHtml = `
-        <div style="position:sticky; top:0; z-index:10; background:var(--modal-bg); padding:10px; margin-bottom:10px; border-bottom:1px solid var(--glass-border); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; color:#ccc; font-size:0.9rem;">
-            <span><i class="fa-solid fa-list-ol"></i> Item Attivi: <b style="color:${activeItems >= 20 ? 'var(--success-color)' : 'var(--warning-color)'}">${activeItems}</b> / ${totalItems}</span>
-            <span style="font-size:0.78rem; display:flex; gap:10px; align-items:center;">
-                <span style="background:rgba(139,92,246,0.18); color:#a78bfa; padding:2px 8px; border-radius:6px;"><i class="fa-solid fa-layer-group" style="font-size:0.7rem;"></i> ${vName}</span>
-                <span title="Item con immagine in questa variante"><i class="fa-solid fa-image" style="opacity:0.7;"></i> <b style="color:${withImg === visible.length ? 'var(--success-color)' : 'var(--warning-color)'}">${withImg}</b>/${visible.length}</span>
-                <span title="Item scontornati in questa variante"><i class="fa-solid fa-eraser" style="opacity:0.7;"></i> <b style="color:${withMask === withImg && withImg > 0 ? 'var(--success-color)' : 'var(--text-secondary)'}">${withMask}</b>/${withImg}</span>
-            </span>
-            ${editVariant > 0 && missingInVariant > 0 ? `
-            <span style="flex-basis:100%; font-size:0.75rem; background:rgba(245,158,11,0.12); color:var(--warning-color); border:1px solid rgba(245,158,11,0.3); padding:5px 9px; border-radius:8px;">
-                <i class="fa-solid fa-triangle-exclamation"></i> <b>${missingInVariant}</b> item senza immagine propria in questa variante (marcati <b>BASE</b>): nelle attivit&agrave; mostreranno l&rsquo;immagine base.
-            </span>` : ''}
+        <div class="ed-riepilogo">
+            <span><strong>${activeItems}</strong> di ${totalItems} carte visibili in gioco</span>
+            <span>${escapeHtml(vName)} · ${withImg} con immagine${withMask ? ' · ' + withMask + ' scontornate' : ''}</span>
         </div>
+        ${editVariant > 0 && missingInVariant > 0 ? `
+            <p class="ed-nota">${missingInVariant} carte senza immagine propria in questa variante useranno l’immagine base.</p>
+        ` : ''}
     `;
     const soggettoHtml = soggettiEditorHtml();
     const rigaHtml = (item, idx) => {
         const isSelected = state.activeEditorIndex === idx;
-        const activeStyle = isSelected ? 'border:1px solid var(--accent-color); background:rgba(99, 102, 241, 0.1);' : 'border:1px solid transparent;';
-        const opacityStyle = item.hidden ? 'opacity: 0.6;' : 'opacity: 1;';
 
         const hasAudio = item.audio ? '<i class="fa-solid fa-volume-high" style="color:var(--success-color); font-size:0.6rem;"></i>' : '';
         const hasZoom = item.zoomArea ? '<i class="fa-solid fa-crop" style="color:var(--warning-color); font-size:0.6rem;"></i>' : '';
@@ -349,74 +374,91 @@ function renderEditorList() {
         if (showMasked) displayUrl = itemMasked;
         const thumbBg = showMasked ? 'background:repeating-conic-gradient(#777 0% 25%, #555 0% 50%) 50%/12px 12px;' : '';
 
+        const carta = escapeHtml(item.label || ('Carta ' + (idx + 1)));
         return `
-        <div class="editor-item" id="ed-row-${idx}" style="${activeStyle} ${opacityStyle} transition:0.2s; cursor:pointer;" onclick="setActiveItem(${idx})">
-            <div class="editor-thumb" style="cursor:pointer; position:relative;${thumbBg}${editVariant > 0 && !hasVariantImg ? ' outline:2px dashed var(--warning-color); outline-offset:-2px;' : ''}" onclick="triggerItemUpload(${idx}); event.stopPropagation();" title="Clicca per caricare">
-                <img src="${displayUrl || getPlaceholderUrl(item.label)}" style="width:100%; height:100%; object-fit:${showMasked ? 'contain' : 'cover'}; pointer-events:none;">
+        <article class="editor-item${isSelected ? ' ed-attiva' : ''}" id="ed-row-${idx}" data-ed-index="${idx}">
+            <button type="button" class="editor-thumb" onclick="triggerItemUpload(${idx})"
+                aria-label="${hasVariantImg ? 'Sostituisci' : 'Carica'} immagine: ${carta}" style="${thumbBg}">
+                ${displayUrl
+                    ? `<img src="${escapeHtml(displayUrl)}" loading="lazy" alt="">`
+                    : '<i class="fa-solid fa-image" aria-hidden="true"></i><span>Carica</span>'}
                 ${borrowedBadge}
-                <div style="position:absolute; inset:0; background:rgba(0,0,0,0.35); display:flex; justify-content:center; align-items:center; opacity:0;">
-                    <i class="fa-solid fa-camera" style="color:#fff;"></i>
-                </div>
-            </div>
-            ${state._soggPanel ? `<input type="checkbox" class="sogg-sel" ${(state._soggSel || {})[idx] ? 'checked' : ''} onclick="event.stopPropagation(); toggleSoggSel(${idx}, this.checked)" title="Seleziona per assegnare il soggetto" aria-label="Seleziona per assegnare il soggetto" style="width:20px; height:20px; flex-shrink:0;">` : ''}
+            </button>
+            ${state._soggPanel ? `<input type="checkbox" class="sogg-sel" ${(state._soggSel || {})[idx] ? 'checked' : ''} onclick="toggleSoggSel(${idx}, this.checked)" aria-label="Seleziona ${carta}">` : ''}
             <div class="ed-testi">
-                <input type="text" value="${escapeHtml(item.label)}"
-                    onchange="state.editingItems[${idx}].label=this.value"
-                    onfocus="setActiveItem(${idx})"
-                    onclick="event.stopPropagation()"
-                    placeholder="Etichetta"
-                    style="${item.hidden ? 'text-decoration:line-through; color:#888;' : ''}">
-                <input type="text" value="${escapeHtml(item.soggetto || '')}" list="sogg-lista"
-                    onchange="setSoggettoItem(${idx}, this.value)"
-                    onclick="event.stopPropagation()"
-                    placeholder="Soggetto (es. nonno)" autocomplete="off" aria-label="Soggetto: chi fa l'azione"
-                    style="margin-top:3px; font-size:0.78rem; padding:3px 6px; ${item.soggetto ? 'border-color:var(--accent-color);' : ''}">
-                ${state._soggPanel ? `<input type="text" value="${escapeHtml(item.azione || '')}" list="azione-lista"
-                    onchange="setAzioneItem(${idx}, this.value)"
-                    onclick="event.stopPropagation()"
-                    placeholder="Azione (se diversa dall'etichetta)" autocomplete="off" aria-label="Azione o complemento (vuoto: uguale all'etichetta)"
-                    style="margin-top:3px; font-size:0.78rem; padding:3px 6px; ${item.azione ? 'border-color:var(--accent-color);' : ''}">` : ''}
-                <div style="display:flex; gap:2px; margin-top:2px;">${hasAudio}${hasZoom}${hasSeq}${hasFront}</div>
+                <label class="ed-campo">Etichetta
+                    <input class="ed-etichetta" type="text" value="${escapeHtml(item.label)}"
+                        oninput="state.editingItems[${idx}].label=this.value"
+                        onfocus="setActiveItem(${idx})">
+                </label>
+                ${state._soggPanel || item.soggetto ? `<label class="ed-campo">Soggetto
+                    <input type="text" value="${escapeHtml(item.soggetto || '')}" list="sogg-lista"
+                        onchange="setSoggettoItem(${idx}, this.value)" placeholder="Es. nonna" autocomplete="off">
+                </label>` : ''}
+                ${state._soggPanel ? `<label class="ed-campo">Azione
+                    <input type="text" value="${escapeHtml(item.azione || '')}" list="azione-lista"
+                        onchange="setAzioneItem(${idx}, this.value)" placeholder="Come l’etichetta" autocomplete="off">
+                </label>` : ''}
+                <div class="ed-stato">${item.hidden ? '<span>Nascosta in gioco</span>' : ''}${hasAudio}${hasZoom}${hasSeq}${hasFront}</div>
             </div>
-            <input type="number" value="${item.seqNumber || ''}" min="1"
-                onchange="state.editingItems[${idx}].seqNumber=this.value?parseInt(this.value):null; renderEditorList();"
-                onclick="event.stopPropagation();"
-                placeholder="#"
-                title="N. Sequenza"
-                style="width:38px; padding:4px; border-radius:6px; background:${item.seqNumber ? 'rgba(99,102,241,0.2)' : 'rgba(var(--shade-rgb),0.2)'}; border:1px solid ${item.seqNumber ? 'var(--accent-color)' : 'var(--glass-border)'}; color:${item.seqNumber ? 'var(--accent-color)' : '#888'}; font-size:0.8rem; text-align:center; font-weight:bold;">
-            <button class="btn btn-ghost" style="padding:6px;" onclick="openPollinationsGenerator(${idx}); event.stopPropagation();" title="Cerca o genera immagine">
-                <i class="fa-solid fa-wand-magic-sparkles" style="font-size:0.8rem; ${item.url ? 'opacity:0.4' : 'color:var(--accent-color); opacity:0.8'}"></i>
-            </button>
-            <button class="btn btn-ghost btn-varianti-ai" style="padding:6px;" onclick="variantiAIRiga(${idx}); event.stopPropagation();" title="Genera N varianti di questa immagine con l'AI">
-                <i class="fa-solid fa-clone" style="font-size:0.8rem; color:#34d399; opacity:0.85;"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="openAiStudioPrompt(${idx}); event.stopPropagation();" title="Prompt per AI Studio / Gemini (gratis)">
-                <i class="fa-solid fa-clipboard" style="font-size:0.8rem; color:#22d3ee; opacity:0.85;"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="triggerAudioUpload(${idx}); event.stopPropagation();" title="Carica Audio">
-                <i class="fa-solid fa-music" style="font-size:0.8rem; ${item.audio ? 'color:var(--success-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="scontornaEditorItem(${idx}); event.stopPropagation();" title="${itemMasked ? 'Scontorno OK per «' + vName + '» (clicca per rifare)' : 'Rimuovi sfondo (' + vName + ')'}">
-                <i class="fa-solid fa-eraser" style="font-size:0.8rem; ${itemMasked ? 'color:var(--success-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="highlightEditorItem(${idx}); event.stopPropagation();" title="Evidenzia soggetto (resto in bianco e nero)">
-                <i class="fa-solid fa-highlighter" style="font-size:0.8rem; ${(editVariant > 0 ? (item.variantOriginalUrls && item.variantOriginalUrls[editVariant]) : item.originalUrl) ? 'color:var(--warning-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="openZoomEditor(${idx}); event.stopPropagation();" title="Imposta Area Zoom">
-                <i class="fa-solid fa-crop" style="font-size:0.8rem; ${item.zoomArea ? 'color:var(--warning-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="toggleItemVisibility(${idx}); event.stopPropagation();" title="${item.hidden ? 'Mostra' : 'Nascondi'}">
-                <i class="fa-solid ${item.hidden ? 'fa-eye-slash' : 'fa-eye'}" style="${item.hidden ? 'color:#888' : 'color:var(--success-color)'}"></i>
-            </button>
-            <button class="btn btn-danger" style="padding:6px;" onclick="deleteEditorItem(${idx}); event.stopPropagation();">
-                <i class="fa-solid fa-minus"></i>
-            </button>
-        </div>`;
+            <div class="ed-riga-azioni">
+                <button type="button" class="btn btn-ghost ed-incolla" aria-pressed="${isSelected}" onclick="setActiveItem(${idx})" title="Seleziona la carta, poi incolla l’immagine copiata">
+                    <i class="fa-solid fa-paste" aria-hidden="true"></i> <span>${isSelected ? 'Pronta per incollare' : 'Incolla qui'}</span>
+                </button>
+                <details class="ed-carta-strumenti" name="ed-carta-strumenti">
+                    <summary class="btn btn-ghost">Altre azioni</summary>
+                    <div class="ed-menu-carta">
+                        <button class="btn btn-ghost" onclick="openPollinationsGenerator(${idx})">Cerca o genera immagine</button>
+                        <button class="btn btn-ghost btn-varianti-ai" onclick="variantiAIRiga(${idx})">Genera varianti con AI</button>
+                        <button class="btn btn-ghost" onclick="openAiStudioPrompt(${idx})">Prompt per AI Studio</button>
+                        <button class="btn btn-ghost" onclick="triggerAudioUpload(${idx})">Carica audio</button>
+                        <button class="btn btn-ghost" onclick="scontornaEditorItem(${idx})">${itemMasked ? 'Rifai scontorno' : 'Rimuovi sfondo'}</button>
+                        <button class="btn btn-ghost" onclick="highlightEditorItem(${idx})">Evidenzia soggetto</button>
+                        <button class="btn btn-ghost" onclick="openZoomEditor(${idx})">Imposta area zoom</button>
+                        <label class="ed-campo">Numero in sequenza
+                            <input type="number" value="${item.seqNumber || ''}" min="1"
+                                onchange="state.editingItems[${idx}].seqNumber=this.value?parseInt(this.value):null;">
+                        </label>
+                        <button class="btn btn-ghost" onclick="toggleItemVisibility(${idx})">${item.hidden ? 'Mostra in gioco' : 'Nascondi in gioco'}</button>
+                        <button class="btn btn-ghost ed-elimina" onclick="removeEditorCard(${idx})">Elimina carta</button>
+                    </div>
+                </details>
+            </div>
+        </article>`;
     };
     const listHtml = state._soggPanel ? raggruppatoHtml(rigaHtml) : state.editingItems.map((item, idx) => rigaHtml(item, idx)).join('');
 
-    container.innerHTML = counterHtml + soggettoHtml + listHtml;
+    container.innerHTML = counterHtml + soggettoHtml + listHtml
+        + '<p id="ed-vuoto" class="ed-nota" role="status"></p>';
+    document.getElementById('ed-filtri').hidden = !!state._soggPanel;
+    filtraCarteEditor();
 }
+
+window.filtraCarteEditor = () => {
+    const filtro = state._soggPanel ? 'tutte' : document.getElementById('ed-filtro').value;
+    const cerca = state._soggPanel ? '' : normalizzaRicercaSet(document.getElementById('ed-cerca').value);
+    let mostrate = 0;
+    document.querySelectorAll('#editor-list [data-ed-index]').forEach(riga => {
+        const item = state.editingItems[Number(riga.dataset.edIndex)];
+        const testo = normalizzaRicercaSet([item.label, item.soggetto, item.azione].join(' '));
+        riga.hidden = !testo.includes(cerca)
+            || (filtro === 'senza-immagine' && hasOwnVariantImage(item, state._editingVariant || 0))
+            || (filtro === 'nascoste' && !item.hidden);
+        if (!riga.hidden) mostrate++;
+    });
+    const vuoto = document.getElementById('ed-vuoto');
+    vuoto.textContent = mostrate ? '' : state.editingItems.length
+        ? 'Nessuna carta corrisponde alla ricerca.'
+        : 'Aggiungi una carta, incolla un elenco di nomi o carica delle immagini.';
+};
+
+window.removeEditorCard = async (idx) => {
+    const carta = state.editingItems[idx];
+    if (await themedConfirm('Eliminare la carta «' + (carta.label || 'Senza etichetta') + '» dal set?')) {
+        const indice = state.editingItems.indexOf(carta);
+        if (indice >= 0) deleteEditorItem(indice);
+    }
+};
 
 
 // --- CHI FA COSA: soggetti, azioni e varianti ---
@@ -621,18 +663,18 @@ function soggettiEditorHtml() {
         if (org.mancanti.azioniUnSoggetto.length) avv.push('azioni con un solo soggetto (in «Varia soggetto» escono soggetti con altre azioni): ' + org.mancanti.azioniUnSoggetto.slice(0, 4).join(', ') + (org.mancanti.azioniUnSoggetto.length > 4 ? '…' : ''));
     }
     const barra = `<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; font-size:0.8rem; color:var(--text-secondary);">
-        <button class="btn btn-ghost" onclick="toggleSoggPanel()" style="padding:6px 10px; font-size:0.8rem; ${aperto ? 'border-color:var(--accent-color); color:var(--accent-color);' : ''}" title="Chi fa cosa: soggetti, azioni e varianti di ogni immagine"><i class="fa-solid fa-user-group"></i> Chi fa cosa</button>
+        <button class="btn btn-ghost" onclick="toggleSoggPanel()" style="padding:6px 10px; font-size:0.8rem; ${aperto ? 'border-color:var(--accent-color); color:var(--accent-color);' : ''}" aria-pressed="${aperto}" title="Chi fa cosa: soggetti, azioni e varianti di ogni immagine"><i class="fa-solid fa-user-group"></i> Chi fa cosa</button>
         ${info ? `<span title="Soggetti, azioni e carte (coppia soggetto + azione); le immagini in più della stessa carta sono varianti">${info.soggetti} soggetti · ${info.azioni} azioni · ${info.carte} carte · ${info.immagini} immagini</span>` : ''}
-        ${avv.length ? `<span style="color:var(--warning-color); flex-basis:100%;"><i class="fa-solid fa-triangle-exclamation"></i> ${avv.map(a => escapeHtml(a)).join(' &middot; ')}</span>` : ''}
+        ${aperto && avv.length ? `<span style="color:var(--warning-color); flex-basis:100%;"><i class="fa-solid fa-triangle-exclamation"></i> ${avv.map(a => escapeHtml(a)).join(' &middot; ')}</span>` : ''}
     </div>`;
     if (!aperto) return datalist + barra;
     return datalist + barra + `<div style="background:rgba(var(--ink-rgb),0.05); border:1px solid var(--glass-border); border-radius:10px; padding:10px; margin-bottom:10px;">
-        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px;">Ogni immagine ha un <b>soggetto</b> (nonno, mamma&hellip;) e un&rsquo;<b>azione</b> (beve, mangia la mela&hellip;; se vuota vale l&rsquo;etichetta). Pi&ugrave; immagini con lo stesso soggetto e la stessa azione sono <b>varianti</b>: in gioco ne esce una a caso. Spunta le immagini (o tocca il nome di un gruppo) e assegna; oppure scrivi pi&ugrave; soggetti separati da virgola e distribuiscili in ordine dentro ogni azione.</div>
+        <p class="ed-nota">Spunta le carte e assegna chi compie l’azione. Se lasci «Azione» vuota, il gioco usa l’etichetta.</p>
         <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <input type="text" id="sogg-input" list="sogg-lista" value="${escapeHtml(state._soggTesto || '')}" oninput="state._soggTesto=this.value" placeholder="Soggetto (nonno, o più: nonno, mamma)" autocomplete="off" aria-label="Soggetto o elenco di soggetti" style="flex:1 1 200px; min-width:0; margin:0;">
             <input type="text" id="azione-input" list="azione-lista" value="${escapeHtml(state._azioneTesto || '')}" oninput="state._azioneTesto=this.value" placeholder="Azione: beve" autocomplete="off" aria-label="Azione o complemento" style="flex:1 1 160px; min-width:0; margin:0;">
             <button class="btn btn-primary" onclick="soggAssegna()" style="padding:6px 10px; font-size:0.8rem;">Assegna ai selezionati (<span id="sogg-n">${nSel}</span>)</button>
-            <button class="btn btn-ghost" onclick="soggDistribuisci()" style="padding:6px 10px; font-size:0.8rem;" title="La 1ª immagine di ogni azione prende il 1º soggetto, la 2ª il 2º…">Distribuisci per azione</button>
+            <button class="btn btn-ghost" onclick="soggDistribuisci()" style="padding:6px 10px; font-size:0.8rem;" title="Scrivi più soggetti separati da virgola per distribuirli in ordine dentro ogni azione">Distribuisci per azione</button>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
             <button class="btn btn-ghost" onclick="aggiungiAzione()" style="padding:4px 8px; font-size:0.75rem;"><i class="fa-solid fa-plus"></i> Nuovo soggetto</button>
@@ -1080,19 +1122,30 @@ window.openScontornoSettings = async () => {
 };
 
 // --- EDITOR ACTIONS ---
-window.addNewItem = () => {
-    state.editingItems.push({ label: 'Nuovo', url: null, hidden: false });
+function mostraCarteAggiunte(prima) {
+    document.getElementById('ed-cerca').value = '';
+    document.getElementById('ed-filtro').value = 'tutte';
+    state.activeEditorIndex = prima;
     renderEditorList();
-    setTimeout(() => {
-        const list = document.getElementById('editor-list');
-        list.scrollTop = list.scrollHeight;
-    }, 100);
+    const etichetta = document.querySelector('#ed-row-' + prima + ' .ed-etichetta');
+    if (etichetta) {
+        etichetta.focus();
+        etichetta.select();
+    }
+}
+
+window.addNewItem = () => {
+    const indice = state.editingItems.length;
+    state.editingItems.push({ label: 'Nuovo', url: null, hidden: false });
+    mostraCarteAggiunte(indice);
 };
 
 window.toggleBulkAddPanel = () => {
     const panel = document.getElementById('bulk-add-panel');
     panel.classList.toggle('hidden');
-    if (!panel.classList.contains('hidden')) {
+    const aperto = !panel.classList.contains('hidden');
+    document.getElementById('ed-bulk-toggle').setAttribute('aria-expanded', aperto);
+    if (aperto) {
         document.getElementById('bulk-add-textarea').focus();
     }
 };
@@ -1103,16 +1156,14 @@ window.bulkAddItems = () => {
     if (!text) return;
     const names = text.split('\n').map(n => n.trim()).filter(n => n.length > 0);
     if (names.length === 0) return;
+    const prima = state.editingItems.length;
     names.forEach(name => {
         state.editingItems.push({ label: name, url: null, hidden: false });
     });
     textarea.value = '';
     document.getElementById('bulk-add-panel').classList.add('hidden');
-    renderEditorList();
-    setTimeout(() => {
-        const list = document.getElementById('editor-list');
-        list.scrollTop = list.scrollHeight;
-    }, 100);
+    document.getElementById('ed-bulk-toggle').setAttribute('aria-expanded', 'false');
+    mostraCarteAggiunte(prima);
 };
 
 window.closeEditor = () => {
@@ -1127,14 +1178,24 @@ window.toggleItemVisibility = (idx) => {
 
 window.setActiveItem = (index) => {
     if (state._coverPasteActive) { state._coverPasteActive = false; renderEditorCover(); }
-    if (state.activeEditorIndex === index) return; // skip re-render if already active
+    const prima = state.activeEditorIndex;
+    if (prima === index) return;
     state.activeEditorIndex = index;
-    renderEditorList();
+    for (const id of [prima, index]) {
+        const riga = document.getElementById('ed-row-' + id);
+        if (!riga) continue;
+        const attiva = index === id;
+        riga.classList.toggle('ed-attiva', attiva);
+        const pulsante = riga.querySelector('.ed-incolla');
+        pulsante.setAttribute('aria-pressed', attiva);
+        pulsante.querySelector('span').textContent = attiva ? 'Pronta per incollare' : 'Incolla qui';
+    }
 };
 
 // --- IMAGE UPLOAD ---
 window.triggerItemUpload = (index) => {
-    state.activeEditorIndex = index;
+    setActiveItem(index);
+    const carta = state.editingItems[index];
     const editVariant = state._editingVariant || 0;
     let input = document.createElement('input');
     input.type = 'file'; input.accept = 'image/*'; input.style.display = 'none';
@@ -1143,7 +1204,8 @@ window.triggerItemUpload = (index) => {
             const r = new FileReader();
             r.onload = async (ev) => {
                 const compressed = await compressDataUrl(ev.target.result, getEditingImageQuality());
-                setItemVariantUrl(state.editingItems[index], editVariant, compressed);
+                if (!state.editingItems.includes(carta)) return;
+                setItemVariantUrl(carta, editVariant, compressed);
                 renderEditorList();
             };
             r.readAsDataURL(e.target.files[0]);
@@ -1154,38 +1216,53 @@ window.triggerItemUpload = (index) => {
 };
 
 // --- BULK UPLOAD ---
-window.bulkUploadImages = (input) => {
-    if (!input.files || input.files.length === 0) return;
-    const files = Array.from(input.files);
-    const preset = getEditingImageQuality();
-    const editVariant = state._editingVariant || 0;
-
-    files.forEach(file => {
-        const r = new FileReader();
-        r.onload = async (ev) => {
-            const name = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
-            const url = await compressDataUrl(ev.target.result, preset);
-            if (editVariant === 0) {
-                state.editingItems.push({ label: name, url, hidden: false });
-            } else {
-                // For non-base variants, try to match by filename to existing items
-                const existing = state.editingItems.find(i =>
-                    i.label.toLowerCase().trim() === name.toLowerCase().trim());
-                if (existing) {
-                    setItemVariantUrl(existing, editVariant, url);
-                } else {
-                    // No matching item: create new item with this variant image
-                    const newItem = { label: name, url: null, hidden: false };
-                    setItemVariantUrl(newItem, editVariant, url);
-                    state.editingItems.push(newItem);
-                }
-            }
-            renderEditorList();
-        };
-        r.readAsDataURL(file);
-    });
-
+window.bulkUploadImages = async (input) => {
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
     input.value = '';
+    input.disabled = true;
+    const salva = document.getElementById('ed-salva');
+    const feedback = document.getElementById('ed-feedback');
+    const carte = state.editingItems;
+    const variante = state._editingVariant || 0;
+    const preset = getEditingImageQuality();
+    salva.disabled = true;
+    feedback.textContent = 'Caricamento delle immagini…';
+    let caricate = 0;
+    try {
+        for (const file of files) {
+            if (state.editingItems !== carte || !document.getElementById('modal-editor').classList.contains('open')) return;
+            try {
+                const contenuto = await new Promise((resolve, reject) => {
+                    const lettore = new FileReader();
+                    lettore.onload = () => resolve(lettore.result);
+                    lettore.onerror = reject;
+                    lettore.readAsDataURL(file);
+                });
+                const url = await compressDataUrl(contenuto, preset);
+                const label = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ').trim();
+                const esistente = variante && carte.find(carta => carta.label.toLowerCase().trim() === label.toLowerCase());
+                if (esistente) setItemVariantUrl(esistente, variante, url);
+                else {
+                    const nuova = { label, url: null, hidden: false };
+                    setItemVariantUrl(nuova, variante, url);
+                    carte.push(nuova);
+                }
+                caricate++;
+            } catch (errore) {
+                console.error('Lettura immagine:', errore);
+            }
+        }
+        if (state.editingItems === carte && document.getElementById('modal-editor').classList.contains('open')) {
+            document.getElementById('ed-cerca').value = '';
+            document.getElementById('ed-filtro').value = 'tutte';
+            renderEditorList();
+            feedback.textContent = caricate + ' di ' + files.length + ' immagini caricate.';
+        }
+    } finally {
+        input.disabled = false;
+        salva.disabled = false;
+    }
 };
 
 // --- AUDIO UPLOAD ---
@@ -1488,7 +1565,8 @@ async function handlePaste(e) {
         }
     }
 
-    if (state.activeEditorIndex === null || state.activeEditorIndex === undefined) return;
+    const carta = state.editingItems[state.activeEditorIndex];
+    if (!carta) return;
     const items = (e.clipboardData || e.originalEvent.clipboardData).items;
     const editVariant = state._editingVariant || 0;
     for (const item of items) {
@@ -1498,7 +1576,8 @@ async function handlePaste(e) {
             const r = new FileReader();
             r.onload = async (event) => {
                 const compressed = await compressDataUrl(event.target.result, getEditingImageQuality());
-                setItemVariantUrl(state.editingItems[state.activeEditorIndex], editVariant, compressed);
+                if (!state.editingItems.includes(carta)) return;
+                setItemVariantUrl(carta, editVariant, compressed);
                 renderEditorList();
             };
             r.readAsDataURL(blob);
