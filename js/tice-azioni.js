@@ -278,7 +278,45 @@
     return Object.keys(n).sort(function (a, b) { return n[b] - n[a] || (nomi[a] < nomi[b] ? -1 : 1); }).map(function (k) { return nomi[k]; });
   }
 
+  const RUOLI = ['soggetto', 'azione'];
+
+  function haCarteSeparate(items) {
+    return items.some(item => RUOLI.includes(item.ruoloChiFaCosa));
+  }
+
+  function raccolte(items) {
+    const pool = { soggetto: [], azione: [] };
+    items.forEach(item => {
+      const ruolo = item.ruoloChiFaCosa;
+      if (item.hidden || !RUOLI.includes(ruolo) || !pulisci(item.label)) return;
+      const foto = new Map();
+      function aggiungi(url, maskedUrl) {
+        if (url && !foto.has(url)) foto.set(url, { url, maskedUrl });
+      }
+      aggiungi(item.url, item.maskedUrl);
+      (Array.isArray(item.variantiChiFaCosa) ? item.variantiChiFaCosa : []).forEach(url => aggiungi(url));
+      Object.entries(item.variantUrls || {}).forEach(([indice, url]) => {
+        aggiungi(url, (item.variantMaskedUrls || {})[indice]);
+      });
+      if (foto.size) pool[ruolo].push({ item, foto: [...foto.values()] });
+    });
+    return pool;
+  }
+
+  function puoCambiare(pool, corrente) {
+    return pool.length > 1 || (pool.length === 1 && (!corrente || pool[0].foto.length > 1));
+  }
+
+  function pescaCarta(pool, corrente, rnd) {
+    if (!puoCambiare(pool, corrente)) return corrente;
+    const disponibili = pool.filter(carta => carta !== corrente?.carta || carta.foto.length > 1);
+    const carta = a_caso(disponibili, rnd);
+    const foto = carta === corrente?.carta ? carta.foto.filter(f => f !== corrente.foto) : carta.foto;
+    return { carta, foto: a_caso(foto, rnd) };
+  }
+
   return {
+    RUOLI, haCarteSeparate, raccolte, puoCambiare, pescaCarta,
     MODO: MODO, LEGACY: LEGACY, VARIA: VARIA, modoCanonico: modoCanonico, eAzioneSoggetto: eAzioneSoggetto, variaValida: variaValida, nomeVaria: nomeVaria,
     norm: norm, azioneDi: azioneDi, soggettoDi: soggettoDi, chiaveCarta: chiaveCarta, etichetta: etichetta, giocabile: giocabile,
     costruisci: costruisci, bersagli: bersagli, chiaveBersaglio: chiaveBersaglio, nuovoMazzo: nuovoMazzo, estrai: estrai, turno: turno,

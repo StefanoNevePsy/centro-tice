@@ -1247,6 +1247,10 @@ window.replayRound = () => {
     }
 };
 
+function usaCarteSeparate(engine) {
+    return !!(window.TiceAzioni && TiceAzioni.eAzioneSoggetto(engine) && TiceAzioni.haCarteSeparate(state.items));
+}
+
 function aggiornaComandiGioco(engine) {
     const aTemi = POOL_ENGINES.includes(engine);
     const autonomo = engine === 'memoria_lavoro';
@@ -1255,7 +1259,10 @@ function aggiornaComandiGioco(engine) {
     document.getElementById('giochi-riavvia').classList.toggle('hidden', !state.session?.active);
     const applica = document.querySelector('.giochi-avvia-temi');
     if (applica) applica.hidden = !state.session?.active;
-    document.querySelector('.giochi-stimoli').classList.toggle('hidden', aTemi || autonomo || engine.startsWith('quaderno'));
+    const carteSeparate = usaCarteSeparate(engine);
+    document.querySelector('.giochi-stimoli').classList.toggle('hidden', aTemi || autonomo || carteSeparate || engine.startsWith('quaderno'));
+    document.getElementById('grid-size').closest('.select-wrapper').classList.toggle('hidden', carteSeparate);
+    if (carteSeparate) document.getElementById('variant-selector-wrapper').classList.add('hidden');
 }
 
 function fermaTimerDeiGiochi() {
@@ -1275,6 +1282,9 @@ function mostraPreparazioneGioco(engine) {
         && !state.items.some(item => !item.hidden);
     let testo = 'Scegli un set di carte';
     let azione = '<button type="button" class="btn btn-primary" onclick="event.stopPropagation(); toggleSetDropdown()">Scegli set</button>';
+    if (!aTemi && !setVuoto && TiceAzioni.eAzioneSoggetto(engine)) {
+        azione += ' <button type="button" class="btn btn-ghost" onclick="createEmptySet(\'chi_cosa\')">Crea set Chi fa cosa</button>';
+    }
     if (aTemi) {
         testo = tags ? 'Pronto a iniziare' : 'Scegli i temi delle carte';
         azione = tags ? '<button type="button" class="btn btn-primary" onclick="riavviaGioco()">Inizia con i temi scelti</button>' : '';
@@ -1283,7 +1293,8 @@ function mostraPreparazioneGioco(engine) {
         azione = '<button type="button" class="btn btn-primary" onclick="editSet(state.activeSetId)">Modifica il set</button>';
     } else if (!_dropdownSets.length) {
         testo = 'Manca un set per questo gioco';
-        azione = '<button type="button" class="btn btn-primary" onclick="openLibrary()">Apri archivio dei set</button>';
+        if (!TiceAzioni.eAzioneSoggetto(engine)) azione = '<button type="button" class="btn btn-primary" onclick="openLibrary()">Apri archivio dei set</button>';
+        else azione = '<button type="button" class="btn btn-primary" onclick="createEmptySet(\'chi_cosa\')">Crea set Chi fa cosa</button>';
     }
     const stage = document.getElementById('game-stage');
     delete stage.dataset.gioco;
@@ -1451,7 +1462,7 @@ window.startGame = () => {
     const _isAzSogg = !!(window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine));
 
     if (_isAzSogg) {
-        state.session.usesField = true;
+        state.session.usesField = !usaCarteSeparate(engine);
     } else if (engine !== 'search_find' && engine !== 'intraverbal_scenari') {
         playItems.sort(() => Math.random() - 0.5);
         if (numStimuli > 0 && playItems.length > numStimuli) {
@@ -1471,7 +1482,7 @@ window.startGame = () => {
     }
 
     // Apply active variant URLs to play items
-    playItems = _applyVariantToItems(playItems, activeVariantIndex());
+    if (!usaCarteSeparate(engine)) playItems = _applyVariantToItems(playItems, activeVariantIndex());
 
     state.tactIndex = 0;
     state.ranIndex = 0;
@@ -2823,10 +2834,10 @@ window.loadSet = async (id) => {
 };
 
 // FIX: No more page reload for create/delete
-window.createEmptySet = async () => {
+window.createEmptySet = async (modoRichiesto) => {
     const name = (await themedPrompt("Nome del nuovo set?") || "").trim();
     if (!name) return;
-    const modo = document.getElementById('mode-select').value;
+    const modo = modoRichiesto || document.getElementById('mode-select').value;
     const motore = getModeEngine(modo);
     const senzaCarte = POOL_ENGINES.includes(motore) || ['quaderno', 'quaderno_task', 'memoria_lavoro'].includes(motore);
     const modoIniziale = !modo || senzaCarte ? 'tact' : (window.TiceGioco ? TiceGioco.modoDiPartenza(modo) : modo);
@@ -2928,7 +2939,7 @@ const DESCRIZIONI_GIOCHI = {
     memory: 'Gira le carte e trova le coppie.',
     search_find: 'Indica gli elementi da trovare dentro un’immagine.',
     intraverbal_scenari: 'Rispondi a domande a partire da una scena.',
-    chi_cosa: 'Indica chi compie l’azione oppure cosa fa una persona.',
+    chi_cosa: 'Abbina due carte e scegli quale cambiare a ogni turno.',
     pool_random: 'Mostra carte pescate dai temi selezionati.',
     pool_intraverbal: 'Scegli una risposta tra carte dei temi selezionati.',
     intruso: 'Trova la carta che appartiene a un altro tema.',

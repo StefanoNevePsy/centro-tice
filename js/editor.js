@@ -33,6 +33,11 @@ window.editSet = async (id) => {
         </button>`;
     }).join('');
 
+    state._editorChiCosa = TiceAzioni.haCarteSeparate(state.editingItems)
+        || (!state.editingItems.length && normalizzaModi(set.modes || []).includes('chi_cosa'));
+    state._editorCarteStandardCF = false;
+    if (state._editorCaricamentoCF) document.getElementById('ed-salva').disabled = false;
+    state._editorCaricamentoCF = null;
     aggiornaGiochiDelSet();
 
     // Category editor
@@ -58,6 +63,10 @@ window.toggleEditMode = (el) => {
     el.setAttribute('aria-pressed', el.classList.toggle('selected'));
     const i = el.querySelector('i');
     i.className = el.classList.contains('selected') ? 'fa-solid fa-check-square' : 'fa-solid fa-square';
+    if (el.dataset.mode === 'chi_cosa') {
+        state._editorChiCosa = el.classList.contains('selected') || TiceAzioni.haCarteSeparate(state.editingItems);
+        renderEditorList();
+    }
     aggiornaGiochiDelSet();
 };
 
@@ -67,6 +76,222 @@ function aggiornaGiochiDelSet() {
         ? '· ' + scelti[0].textContent.trim()
         : scelti.length ? '· ' + scelti.length + ' giochi' : '· Nessun gioco associato';
 }
+
+function chiudiAnteprimaCF() {
+    const anteprima = document.getElementById('ed-cf-anteprima');
+    anteprima.hidden = true;
+    anteprima.replaceChildren();
+    const prova = document.getElementById('ed-cf-prova');
+    prova.setAttribute('aria-expanded', 'false');
+    prova.textContent = 'Prova le carte';
+}
+
+function aggiornaStatoEditorCF() {
+    const pool = TiceAzioni.raccolte(state.editingItems);
+    const mancanti = TiceAzioni.RUOLI.filter(ruolo => !pool[ruolo].length);
+    const stato = document.getElementById('ed-cf-stato');
+    stato.textContent = mancanti.length
+        ? 'Per giocare aggiungi almeno una carta con nome e immagine in ogni raccolta.'
+        : 'Pronto per giocare';
+    stato.classList.toggle('ed-cf-pronto', !mancanti.length);
+    document.getElementById('ed-cf-prova').disabled = !!mancanti.length;
+    for (const ruolo of TiceAzioni.RUOLI) {
+        const conteggio = document.getElementById('ed-cf-conteggio-' + ruolo);
+        if (conteggio) conteggio.textContent = pool[ruolo].length + ' pronte';
+    }
+}
+
+function renderEditorChiCosa() {
+    const dedicato = state._editorChiCosa;
+    const standard = !dedicato || state._editorCarteStandardCF;
+    document.getElementById('ed-chi-cosa').hidden = !dedicato;
+    document.getElementById('ed-carte-standard').hidden = !standard;
+    document.getElementById('ed-cf-imposta').hidden = dedicato || !document.querySelector('#edit-modes-container [data-mode="chi_cosa"].selected');
+    document.getElementById('ed-carte-testa').classList.toggle('hidden', !standard);
+    document.getElementById('ed-strumenti').classList.toggle('hidden', !standard);
+    if (!dedicato) return;
+
+    const container = document.getElementById('ed-cf-raccolte');
+    const aperte = new Set([...container.querySelectorAll('details[open]')].map(el => el.id));
+    chiudiAnteprimaCF();
+    const ciSonoAltre = state.editingItems.some(i => !TiceAzioni.RUOLI.includes(i.ruoloChiFaCosa));
+    const altreBtn = document.getElementById('ed-cf-altre');
+    altreBtn.hidden = !standard && !state.editingItems.length;
+    altreBtn.setAttribute('aria-expanded', String(standard));
+    altreBtn.textContent = standard ? 'Chiudi vista completa' : 'Apri vista completa delle carte';
+    document.getElementById('ed-cf-precedenti').textContent = ciSonoAltre
+        ? 'Le carte senza raccolta restano nella vista completa, anche per gli altri giochi associati. Chi fa cosa usa le due raccolte appena contengono delle carte.'
+        : '';
+
+    container.innerHTML = TiceAzioni.RUOLI.map(ruolo => {
+        const soggetto = ruolo === 'soggetto';
+        const titolo = soggetto ? 'Soggetti' : 'Azioni e complementi';
+        const carte = state.editingItems.map((item, idx) =>
+            item.ruoloChiFaCosa === ruolo ? cartaEditorCF(item, idx, soggetto, aperte) : '').join('');
+        return `<section class="ed-cf-pool" aria-labelledby="ed-cf-${ruolo}">
+            <div class="ed-cf-pool-testa">
+                <h4 id="ed-cf-${ruolo}">${titolo}</h4>
+                <span class="ed-nota" id="ed-cf-conteggio-${ruolo}"></span>
+            </div>
+            <p class="ed-nota">${soggetto ? 'Chi? Es. la nonna, il gatto.' : 'Che cosa fa? Es. beve, legge un libro.'}</p>
+            <div class="ed-azioni">
+                <button type="button" class="btn btn-primary" onclick="this.nextElementSibling.click()">Carica carte</button>
+                <input type="file" class="hidden" multiple accept="image/*" onchange="caricaImmaginiCF(this, '${ruolo}')">
+                <button type="button" class="btn btn-ghost" onclick="aggiungiCartaCF('${ruolo}')">Aggiungi carta</button>
+            </div>
+            <div class="ed-cf-lista">${carte || '<p class="ed-nota">Carica una o più immagini. Ogni file crea una carta.</p>'}</div>
+        </section>`;
+    }).join('');
+    aggiornaStatoEditorCF();
+}
+
+function cartaEditorCF(item, idx, soggetto, aperte) {
+    const varianti = Array.isArray(item.variantiChiFaCosa) ? item.variantiChiFaCosa : [];
+    const dettagli = 'ed-cf-varianti-' + idx;
+    const nome = escapeHtml(item.label || 'carta senza nome');
+    return `<article class="ed-cf-carta">
+        <div class="ed-cf-riga">
+            <button type="button" class="ed-cf-foto" aria-label="${item.url ? 'Sostituisci' : 'Carica'} immagine: ${nome}" onclick="this.nextElementSibling.click()">
+                ${item.url ? `<img src="${escapeHtml(item.url)}" alt="" loading="lazy">` : '<i class="fa-solid fa-image" aria-hidden="true"></i> Carica'}
+            </button>
+            <input type="file" class="hidden" accept="image/*" onchange="caricaImmaginiCF(this, null, ${idx}, false)">
+            <label class="ed-campo">Nome della carta
+                <input id="ed-cf-nome-${idx}" type="text" value="${escapeHtml(item.label || '')}" placeholder="${soggetto ? 'Es. la nonna' : 'Es. beve'}"
+                    oninput="rinominaCartaCF(${idx}, this.value)">
+            </label>
+        </div>
+        <details id="${dettagli}" ${aperte.has(dettagli) ? 'open' : ''}>
+            <summary>Varianti della carta (${varianti.length})</summary>
+            ${varianti.length ? `<ul class="ed-cf-varianti">${varianti.map((url, i) => `<li>
+                <img src="${escapeHtml(url)}" alt="Variante ${i + 1}" loading="lazy">
+                <button type="button" class="btn btn-ghost" onclick="rimuoviVarianteCF(${idx}, ${i})" aria-label="Rimuovi variante ${i + 1}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </li>`).join('')}</ul>` : '<p class="ed-nota">Aggiungi altre immagini dello stesso soggetto o della stessa azione.</p>'}
+            <button type="button" class="btn btn-ghost" onclick="this.nextElementSibling.click()">Carica varianti</button>
+            <input type="file" class="hidden" multiple accept="image/*" onchange="caricaImmaginiCF(this, null, ${idx}, true)">
+        </details>
+        <details class="ed-cf-altre-azioni">
+            <summary>Gestisci carta</summary>
+            <div class="ed-azioni">
+                <button type="button" class="btn btn-ghost" onclick="spostaCartaCF(${idx})">Sposta in ${soggetto ? 'Azioni e complementi' : 'Soggetti'}</button>
+                <button type="button" class="btn btn-ghost" onclick="toggleItemVisibility(${idx})">${item.hidden ? 'Mostra in gioco' : 'Nascondi in gioco'}</button>
+                <button type="button" class="btn btn-ghost ed-elimina" onclick="removeEditorCard(${idx})">Elimina carta</button>
+            </div>
+        </details>
+        ${item.hidden ? '<p class="ed-nota">Nascosta in gioco</p>' : ''}
+    </article>`;
+}
+
+window.impostaRaccolteCF = () => {
+    state._editorChiCosa = true;
+    state._editorCarteStandardCF = false;
+    state.activeEditorIndex = null;
+    renderEditorList();
+    document.querySelector('#ed-cf-raccolte button').focus();
+};
+
+window.toggleCarteStandardCF = () => {
+    state._editorCarteStandardCF = !state._editorCarteStandardCF;
+    state.activeEditorIndex = null;
+    renderEditorList();
+};
+
+window.aggiungiCartaCF = ruolo => {
+    const idx = state.editingItems.push({ label: '', url: null, ruoloChiFaCosa: ruolo }) - 1;
+    renderEditorList();
+    document.getElementById('ed-cf-nome-' + idx).focus();
+};
+
+window.rinominaCartaCF = (idx, nome) => {
+    state.editingItems[idx].label = nome;
+    chiudiAnteprimaCF();
+    aggiornaStatoEditorCF();
+};
+
+window.spostaCartaCF = idx => {
+    const item = state.editingItems[idx];
+    item.ruoloChiFaCosa = item.ruoloChiFaCosa === 'soggetto' ? 'azione' : 'soggetto';
+    renderEditorList();
+    document.getElementById('ed-cf-nome-' + idx).focus();
+};
+
+window.rimuoviVarianteCF = (idx, variante) => {
+    state.editingItems[idx].variantiChiFaCosa.splice(variante, 1);
+    renderEditorList();
+    document.querySelector('#ed-cf-varianti-' + idx + ' summary').focus();
+};
+
+window.caricaImmaginiCF = async (input, ruolo, idx, varianti) => {
+    const files = Array.from(input.files || []);
+    input.value = '';
+    if (!files.length || state._editorCaricamentoCF) return;
+    const carte = state.editingItems;
+    const carta = carte[idx];
+    if (!carta && !TiceAzioni.RUOLI.includes(ruolo)) return;
+    const preset = getEditingImageQuality();
+    const salva = document.getElementById('ed-salva');
+    const feedback = document.getElementById('ed-feedback');
+    const attiva = () => state.editingItems === carte && document.getElementById('modal-editor').classList.contains('open');
+    state._editorCaricamentoCF = carte;
+    salva.disabled = true;
+    feedback.textContent = 'Caricamento delle immagini…';
+    let caricate = 0;
+    try {
+        for (const file of files) {
+            try {
+                const contenuto = await new Promise((resolve, reject) => {
+                    const lettore = new FileReader();
+                    lettore.onload = () => resolve(lettore.result);
+                    lettore.onerror = reject;
+                    lettore.readAsDataURL(file);
+                });
+                const url = await compressDataUrl(contenuto, preset);
+                if (!attiva()) return;
+                if (carta && !carte.includes(carta)) break;
+                const nome = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ').trim() || 'Carta';
+                if (!carta) {
+                carte.push({ label: nome, url, ruoloChiFaCosa: ruolo });
+                } else if (varianti) {
+                    (carta.variantiChiFaCosa ||= []).push(url);
+                } else {
+                    carta.url = url;
+                    delete carta.maskedUrl;
+                    if (!String(carta.label || '').trim()) carta.label = nome;
+                }
+                caricate++;
+            } catch (errore) {
+                console.error('Lettura immagine:', errore);
+            }
+        }
+        if (attiva()) {
+            renderEditorList();
+            feedback.textContent = caricate === files.length
+                ? (caricate === 1 ? 'Immagine caricata.' : caricate + ' immagini caricate.')
+                : caricate + ' immagini caricate su ' + files.length + '. Riprova con i file mancanti.';
+        }
+    } finally {
+        if (state._editorCaricamentoCF === carte) {
+            state._editorCaricamentoCF = null;
+            salva.disabled = false;
+        }
+    }
+};
+
+window.apriAnteprimaCF = () => {
+    const anteprima = document.getElementById('ed-cf-anteprima');
+    if (!anteprima.hidden) { chiudiAnteprimaCF(); return; }
+    const pool = TiceAzioni.raccolte(state.editingItems);
+    if (!pool.soggetto.length || !pool.azione.length) return;
+    anteprima.hidden = false;
+    const prova = document.getElementById('ed-cf-prova');
+    prova.setAttribute('aria-expanded', 'true');
+    prova.textContent = 'Chiudi prova';
+    let turno = turnoCoppiaCF(pool, null, null, 1);
+    montaCoppiaCF(anteprima, pool, turno, ruolo => {
+        turno = turnoCoppiaCF(pool, turno, ruolo, turno.n + 1);
+        aggiornaCoppiaCF(anteprima, pool, turno);
+    }, true);
+    anteprima.querySelector('button:not(:disabled)')?.focus();
+};
 
 // --- TAG EDITOR ---
 let editingTags = [];
@@ -322,6 +547,8 @@ window.deleteEditorItem = (idx) => {
 function renderEditorList() {
     const container = document.getElementById('editor-list');
     if (!container) return;
+    renderEditorChiCosa();
+    if (state._editorChiCosa && !state._editorCarteStandardCF) return;
 
     const totalItems = state.editingItems.length;
     const activeItems = state.editingItems.filter(i => !i.hidden).length;

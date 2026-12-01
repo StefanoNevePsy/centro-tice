@@ -298,6 +298,7 @@
         <div class="modal-body">
             <div class="lib-comandi">
                 <button type="button" class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nuovo set</button>
+                <button type="button" class="btn btn-ghost" onclick="createEmptySet('chi_cosa')">Nuovo set Chi fa cosa</button>
                 <button type="button" class="btn btn-ghost" onclick="openGeminiGenerator()">Genera con AI</button>
                 <details class="lib-trasferimenti">
                     <summary class="btn btn-ghost">Importa, esporta e condividi</summary>
@@ -334,7 +335,7 @@
             </div>
 
             <section class="ed-carte" aria-labelledby="ed-carte-titolo">
-                <div class="ed-carte-testa">
+                <div class="ed-carte-testa" id="ed-carte-testa">
                     <h3 id="ed-carte-titolo">Carte</h3>
                     <div class="ed-azioni">
                         <button class="btn btn-primary" onclick="addNewItem()"><i class="fa-solid fa-plus" aria-hidden="true"></i> Aggiungi carta</button>
@@ -343,6 +344,7 @@
                         <input type="file" id="bulk-upload" class="hidden" multiple accept="image/*" onchange="bulkUploadImages(this)">
                     </div>
                 </div>
+                <button type="button" class="btn btn-ghost" id="ed-cf-imposta" onclick="impostaRaccolteCF()" hidden>Prepara soggetti e azioni separati</button>
                 <div class="ed-sezioni">
                     <details class="ed-sezione" id="ed-impostazioni">
                         <summary>Impostazioni del set <span class="ed-nota" id="ed-giochi-stato"></span></summary>
@@ -380,22 +382,38 @@
                         </div>
                     </details>
                 </div>
-                <div id="bulk-add-panel" class="hidden">
-                    <label for="bulk-add-textarea">Scrivi o incolla un nome per riga</label>
-                    <textarea id="bulk-add-textarea" rows="5" placeholder="Mela&#10;Pera&#10;Banana"></textarea>
-                    <button class="btn btn-primary" onclick="bulkAddItems()">Aggiungi le carte</button>
-                </div>
                 <p id="ed-feedback" class="ed-nota" role="status"></p>
-                <div id="edit-variant-container" class="ed-varianti"></div>
-                <div class="ed-filtri" id="ed-filtri">
-                    <input id="ed-cerca" type="search" aria-label="Cerca carte" placeholder="Cerca per etichetta, soggetto o azione" oninput="filtraCarteEditor()">
-                    <select id="ed-filtro" aria-label="Filtra carte" onchange="filtraCarteEditor()">
-                        <option value="tutte">Tutte le carte</option>
-                        <option value="senza-immagine">Senza immagine</option>
-                        <option value="nascoste">Nascoste in gioco</option>
-                    </select>
+                <section id="ed-chi-cosa" aria-labelledby="ed-cf-titolo" hidden>
+                    <div class="ed-cf-testa">
+                        <div>
+                            <h3 id="ed-cf-titolo">Carte per Chi fa cosa</h3>
+                            <p class="ed-nota">In gioco si affiancano una carta da ciascuna raccolta. Aggiungi le immagini alternative alla carta a cui appartengono.</p>
+                        </div>
+                        <button type="button" class="btn btn-ghost" id="ed-cf-prova" aria-controls="ed-cf-anteprima" aria-expanded="false" onclick="apriAnteprimaCF()" disabled>Prova le carte</button>
+                    </div>
+                    <p id="ed-cf-stato" class="ed-cf-stato" role="status"></p>
+                    <div id="ed-cf-anteprima" class="ed-cf-anteprima" hidden></div>
+                    <div class="ed-cf-raccolte" id="ed-cf-raccolte"></div>
+                    <p id="ed-cf-precedenti" class="ed-nota"></p>
+                    <button type="button" class="btn btn-ghost" id="ed-cf-altre" aria-controls="ed-carte-standard" aria-expanded="false" onclick="toggleCarteStandardCF()">Altre carte del set</button>
+                </section>
+                <div id="ed-carte-standard">
+                    <div id="bulk-add-panel" class="hidden">
+                        <label for="bulk-add-textarea">Scrivi o incolla un nome per riga</label>
+                        <textarea id="bulk-add-textarea" rows="5" placeholder="Mela&#10;Pera&#10;Banana"></textarea>
+                        <button class="btn btn-primary" onclick="bulkAddItems()">Aggiungi le carte</button>
+                    </div>
+                    <div id="edit-variant-container" class="ed-varianti"></div>
+                    <div class="ed-filtri" id="ed-filtri">
+                        <input id="ed-cerca" type="search" aria-label="Cerca carte" placeholder="Cerca per etichetta, soggetto o azione" oninput="filtraCarteEditor()">
+                        <select id="ed-filtro" aria-label="Filtra carte" onchange="filtraCarteEditor()">
+                            <option value="tutte">Tutte le carte</option>
+                            <option value="senza-immagine">Senza immagine</option>
+                            <option value="nascoste">Nascoste in gioco</option>
+                        </select>
+                    </div>
+                    <div id="editor-list"></div>
                 </div>
-                <div id="editor-list"></div>
             </section>
 
         </div>

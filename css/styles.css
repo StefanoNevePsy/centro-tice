@@ -1996,3 +1996,73 @@ button.lib-category-header { width: 100%; color: var(--text-primary); font-famil
 button.lib-category-header:focus-visible { outline: 2px solid var(--accent-color); outline-offset: -2px; }
 .lib-modo { font-size: .73rem; padding: 2px 6px; border: 1px solid var(--glass-border); border-radius: 5px; color: var(--text-secondary); }
 .lib-avviso { display: flex; align-items: center; gap: 5px; color: var(--warning-color); font-size: .8rem; }
+
+/* Chi fa cosa */
+.cf2-gioco, .ed-cf-anteprima {
+    width: min(100%, 980px);
+    margin-inline: auto;
+    padding: clamp(10px, 2.5vw, 24px);
+}
+.cf2-gioco { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.cf2-bar, .ed-cf-testa {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-bottom: 12px;
+}
+.cf2-bar h3, .ed-cf-testa h3, .ed-cf-pool h4 { margin: 0; }
+.cf2-turno { color: var(--text-secondary); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.cf2-coppia, .ed-cf-raccolte { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(8px, 2vw, 20px); }
+.cf2-coppia { flex: 1; min-height: 0; align-items: start; }
+.cf2-lato { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; align-items: stretch; }
+.cf2-lato h4 { margin: 0; font-size: clamp(.85rem, 3vw, 1.05rem); line-height: 1.3; }
+.cf2-figura { display: grid; place-items: center; padding: 8px; height: clamp(110px, 40vh, 360px); min-width: 0; background: #fff; border: 1px solid var(--glass-border); border-radius: 12px; }
+.cf2-figura img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; color: #242424; }
+.cf2-cambia { min-height: 44px; padding: 6px; white-space: normal; }
+.cf2-cambia:disabled { opacity: .58; cursor: default; }
+.cf2-limite, .cf2-stato { color: var(--text-secondary); font-size: .85rem; }
+.cf2-stato { font-weight: 650; }
+.cf2-stato[data-esito="true"] { color: var(--success-color); }
+.cf2-stato[data-esito="prompt"] { color: var(--warning-color); }
+.cf2-stato[data-esito="false"] { color: var(--danger-color); }
+
+.ed-cf-testa { margin-top: 16px; }
+.ed-cf-testa p, .ed-cf-pool p, .ed-cf-carta p { margin: 4px 0 8px; }
+.ed-cf-stato, .ed-cf-anteprima, .ed-cf-pool {
+    background: var(--input-bg);
+    border: 1px solid var(--glass-border);
+    border-radius: 12px;
+    padding: 12px;
+}
+.ed-cf-stato { font-size: .88rem; margin: 0 0 12px; }
+.ed-cf-pronto { border-inline-start: 4px solid var(--success-color); }
+.ed-cf-anteprima { margin: 0 auto 12px; }
+.ed-cf-anteprima .cf2-figura { height: clamp(100px, 24vh, 210px); }
+.ed-cf-anteprima .cf2-stato { display: none; }
+.ed-cf-pool { min-width: 0; }
+.ed-cf-lista { display: grid; gap: 8px; margin-top: 8px; }
+.ed-cf-carta { border: 1px solid var(--glass-border); padding: 8px; border-radius: 8px; min-width: 0; }
+.ed-cf-riga { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; gap: 10px; }
+.ed-cf-riga input { width: 100%; }
+.ed-cf-foto { display: grid; place-items: center; width: 66px; height: 66px; padding: 3px; border: 1px solid var(--glass-border); border-radius: 8px; background: var(--input-bg); color: var(--text-primary); cursor: pointer; font-size: .72rem; }
+.ed-cf-foto img, .ed-cf-varianti img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; background: #fff; }
+.ed-cf-carta summary { cursor: pointer; align-content: center; color: var(--text-secondary); font-size: .87rem; }
+.ed-cf-varianti { list-style: none; display: flex; flex-wrap: wrap; padding: 0; gap: 8px; }
+.ed-cf-varianti li { display: grid; width: 66px; grid-template-rows: 66px auto; }
+#ed-cf-altre { margin-block: 4px 12px; }
+#ed-cf-prova:disabled { opacity: .58; }
+.cf2-gioco :focus-visible { outline: 2px solid var(--accent-color); outline-offset: 3px; }
+@media (max-width: 650px) {
+    .ed-cf-raccolte { grid-template-columns: 1fr; }
+    .cf2-lato h4 { min-height: 2.6em; }
+}
+.ed-cf-pool-testa { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+#ed-cf-imposta { margin-bottom: 8px; }
+#ed-cf-imposta[hidden], #ed-cf-altre[hidden] { display: none; }
+@media (max-width: 650px) {
+    .cf2-gioco .cf2-cambia { order: 0; min-height: 48px; }
+    .cf2-gioco .cf2-figura { order: 1; height: clamp(100px, 28vh, 206px); }
+    .cf2-gioco .cf2-limite { order: 2; }
+}

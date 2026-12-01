@@ -225,6 +225,44 @@ prova('più set insieme: soggetti e varianti di set diversi si mescolano nelle s
   assert.strictEqual(t.campo.length, 3); assert.ok(new Set(t.campo.map((x) => x._setId)).size >= 1);
 });
 
+prova('le raccolte separano i lati e ignorano carte combinate, nascoste o incomplete', () => {
+  const soggetto = { ruoloChiFaCosa: 'soggetto', label: 'Nonna', url: 'nonna', variantiChiFaCosa: ['nonna', 'nonna2'] };
+  const azione = { ruoloChiFaCosa: 'azione', label: 'Legge', variantiChiFaCosa: ['libro'] };
+  const pool = Z.raccolte([soggetto, azione, set[0], { ...soggetto, hidden: true }, { ...azione, label: ' ' }]);
+  assert.deepStrictEqual(pool.soggetto.map(c => c.item), [soggetto]);
+  assert.deepStrictEqual(pool.azione.map(c => c.item), [azione]);
+  assert.deepStrictEqual(pool.soggetto[0].foto.map(f => f.url), ['nonna', 'nonna2']);
+  assert.strictEqual(Z.haCarteSeparate([set[0]]), false);
+  assert.strictEqual(Z.haCarteSeparate([soggetto]), true);
+});
+prova('la pesca raggiunge ogni immagine della raccolta, comprese le varianti, senza ripetere subito la stessa', () => {
+  const { soggetto } = Z.raccolte([
+    { ruoloChiFaCosa: 'soggetto', label: 'Nonna', url: 'nonna1', variantiChiFaCosa: ['nonna2', 'nonna3'] },
+    { ruoloChiFaCosa: 'soggetto', label: 'Nonno', url: 'nonno1', variantiChiFaCosa: ['nonno2'] },
+    { ruoloChiFaCosa: 'soggetto', label: 'Cane', url: 'cane' },
+  ]);
+  let corrente;
+  const estratte = new Set(), rnd = seme(123);
+  for (let i = 0; i < 100; i++) {
+    const nuova = Z.pescaCarta(soggetto, corrente, rnd);
+    assert.notStrictEqual(nuova.foto, corrente?.foto);
+    estratte.add(nuova.foto.url);
+    corrente = nuova;
+  }
+  assert.deepStrictEqual([...estratte].sort(), ['cane', 'nonna1', 'nonna2', 'nonna3', 'nonno1', 'nonno2']);
+});
+prova('una carta con varianti può cambiare immagine anche da sola; una carta singola resta disponibile', () => {
+  const { soggetto, azione } = Z.raccolte([
+    { ruoloChiFaCosa: 'soggetto', label: 'Gatto', url: 'gatto1', variantiChiFaCosa: ['gatto2'] },
+    { ruoloChiFaCosa: 'azione', label: 'Dorme', url: 'letto' },
+  ]);
+  const gatto = Z.pescaCarta(soggetto, null, () => 0);
+  assert.strictEqual(Z.pescaCarta(soggetto, gatto, () => 0).foto.url, 'gatto2');
+  const dorme = Z.pescaCarta(azione, null, () => 0);
+  assert.strictEqual(Z.puoCambiare(azione, dorme), false);
+  assert.strictEqual(Z.pescaCarta(azione, dorme), dorme);
+});
+
 // ---------- compatibilità con i dati vecchi ----------
 prova('una seduta del vecchio «Chi lo fa?» / «Cosa fa?» è una seduta di gioco; i modi dei set vecchi valgono per «Chi fa cosa»', () => {
   ['chi_lo_fa', 'cosa_fa', 'chi_cosa'].forEach((m) => assert.strictEqual(G.eSedutaGioco({ date: new Date().toISOString(), mode: m, total: 4, correct: 3, setId: 'sa', setName: 'A' }), true, m));

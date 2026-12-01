@@ -250,6 +250,16 @@ function _addSetToZip(zip, set) {
             }
         }
 
+        if (Array.isArray(item.variantiChiFaCosa)) {
+            item.variantiChiFaCosa = item.variantiChiFaCosa.map((url, indice) => {
+                const parsed = typeof url === 'string' && url.startsWith('data:') && parseDataUrl(url);
+                if (!parsed) return url;
+                const name = `${setSlug}_${i}_cf${indice}.${parsed.ext}`;
+                itemImagesFolder.file(name, parsed.base64, { base64: true });
+                return `images/items/${name}`;
+            });
+        }
+
         // Extract audio
         if (item.audio && item.audio.startsWith('data:')) {
             const parsed = parseDataUrl(item.audio);
@@ -660,6 +670,13 @@ async function importFromZip(file) {
                     item[field] = (await zipEntryToDataUrl(zip, item[field])) || item[field];
                 }
             }
+            if (Array.isArray(item.variantiChiFaCosa)) {
+                for (const [indice, path] of item.variantiChiFaCosa.entries()) {
+                    if (typeof path === 'string' && !path.startsWith('data:') && !path.startsWith('http')) {
+                        item.variantiChiFaCosa[indice] = (await zipEntryToDataUrl(zip, path)) || path;
+                    }
+                }
+            }
             // Rehydrate variant images
             if (item.variantUrls && typeof item.variantUrls === 'object') {
                 for (const [vIdx, vPath] of Object.entries(item.variantUrls)) {
@@ -905,7 +922,8 @@ function mergeSets(local, incoming) {
     // Le immagini si abbinano per etichetta E soggetto: nei set di azioni la stessa parola compare piu' volte
     // (6 x «bere», soggetti diversi) e non vanno fuse in una sola. A parita' di chiave, la n-esima con la n-esima.
     // (con il campo facoltativo `azione`, la chiave comprende anche quella: due varianti di soggetti e azioni uguali restano varianti)
-    const chiave = (it) => (it.label || it.l || '') + '\u0001' + String(it.soggetto || '').trim().toLowerCase() + '\u0001' + String(it.azione || '').trim().toLowerCase();
+    const ruolo = (it) => it.ruoloChiFaCosa || '';
+    const chiave = (it) => ruolo(it) + '\u0001' + (it.label || it.l || '') + '\u0001' + String(it.soggetto || '').trim().toLowerCase() + '\u0001' + String(it.azione || '').trim().toLowerCase();
     const localByKey = {};
     merged.items.forEach((item, i) => { (localByKey[chiave(item)] = localByKey[chiave(item)] || []).push(i); });
     const presi = new Set();
@@ -917,8 +935,8 @@ function mergeSets(local, incoming) {
             const label = bItem.label || bItem.l || '';
             const bS = String(bItem.soggetto || '').trim();
             // stessa etichetta e stessa immagine: e' la stessa carta, anche se il soggetto e' stato cambiato
-            pos = bItem.url ? merged.items.findIndex((it, i) => !presi.has(i) && (it.label || it.l || '') === label && it.url === bItem.url) : -1;
-            if (pos < 0) pos = merged.items.findIndex((it, i) => !presi.has(i) && (it.label || it.l || '') === label && (!bS || !String(it.soggetto || '').trim()));
+            pos = bItem.url ? merged.items.findIndex((it, i) => !presi.has(i) && ruolo(it) === ruolo(bItem) && (it.label || it.l || '') === label && it.url === bItem.url) : -1;
+            if (pos < 0) pos = merged.items.findIndex((it, i) => !presi.has(i) && ruolo(it) === ruolo(bItem) && (it.label || it.l || '') === label && (!bS || !String(it.soggetto || '').trim()));
             if (pos < 0) pos = undefined;
         }
         if (pos !== undefined) {

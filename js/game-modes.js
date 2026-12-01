@@ -1354,10 +1354,105 @@ function _azVariaLeggi() {
 }
 function _azVariaSalva(v) { try { localStorage.setItem('chi_cosa_varia', v); } catch (e) { /* senza memoria locale: vale per questa partita */ } }
 
+const NOMI_CF = { soggetto: 'Soggetto', azione: 'Azione o complemento' };
+const CAMBIA_CF = { soggetto: 'Cambia soggetto', azione: 'Cambia azione o complemento' };
+
+function montaCoppiaCF(container, pool, turno, cambia, anteprima = false) {
+    container.innerHTML = `
+        <div class="cf2-bar">
+            <h3>${anteprima ? 'Prova le carte' : 'Chi fa cosa'}</h3>
+            <div class="cf2-turno" role="status">
+                <span class="cf2-numero"></span><span class="cf2-stato"></span>
+            </div>
+        </div>
+        <div class="cf2-coppia">${TiceAzioni.RUOLI.map(ruolo => `
+            <section class="cf2-lato" data-lato="${ruolo}">
+                <h4>${NOMI_CF[ruolo]}</h4>
+                <div class="cf2-figura"><img alt=""></div>
+                <button type="button" class="btn btn-ghost cf2-cambia">
+                    <i class="fa-solid fa-shuffle" aria-hidden="true"></i> ${CAMBIA_CF[ruolo]}
+                </button>
+                <small class="cf2-limite" hidden>Serve un’altra carta o variante per cambiare.</small>
+            </section>`).join('')}</div>`;
+    TiceAzioni.RUOLI.forEach(ruolo => {
+        container.querySelector(`[data-lato="${ruolo}"] button`).addEventListener('click', () => cambia(ruolo));
+    });
+    aggiornaCoppiaCF(container, pool, turno);
+}
+
+function aggiornaCoppiaCF(container, pool, turno) {
+    for (const ruolo of TiceAzioni.RUOLI) {
+        const lato = container.querySelector(`[data-lato="${ruolo}"]`);
+        const { carta, foto } = turno.coppia[ruolo];
+        const immagine = lato.querySelector('img');
+        const src = imgUrl(foto);
+        immagine.alt = carta.item.label;
+        if (immagine.dataset.src !== src) {
+            immagine.onerror = () => handleImgError(immagine, carta.item.label);
+            immagine.dataset.src = src;
+            immagine.src = src;
+        }
+        const puoCambiare = TiceAzioni.puoCambiare(pool[ruolo], turno.coppia[ruolo]);
+        lato.querySelector('button').disabled = !puoCambiare;
+        lato.querySelector('small').hidden = puoCambiare;
+    }
+    const contatore = container.querySelector('.cf2-numero');
+    contatore.textContent = 'Turno ' + turno.n;
+    const stato = container.querySelector('.cf2-stato');
+    stato.textContent = turno.fatto === null ? ''
+        : ' · ' + (turno.fatto === true ? 'Corretta' : turno.fatto === 'prompt' ? 'Con aiuto' : 'Errata');
+    stato.dataset.esito = turno.fatto === null ? '' : String(turno.fatto);
+}
+
+function turnoCoppiaCF(pool, precedente, ruolo, n) {
+    const coppia = precedente ? { ...precedente.coppia } : {};
+    const daPescare = precedente ? [ruolo] : TiceAzioni.RUOLI;
+    daPescare.forEach(lato => { coppia[lato] = TiceAzioni.pescaCarta(pool[lato], coppia[lato]); });
+    return { coppia, varia: ruolo, n, chiave: 'cf_' + n, fatto: null };
+}
+
+function avviaCoppiaCF(items, stage) {
+    const pool = TiceAzioni.raccolte(items);
+    const mancanti = TiceAzioni.RUOLI.filter(ruolo => !pool[ruolo].length);
+    if (mancanti.length) {
+        stage.innerHTML = `<div class="empty-state giochi-vuoto">
+            <p class="empty-state-text">Aggiungi almeno una carta con nome e immagine per ogni lato.</p>
+            <p>Da completare: ${mancanti.map(ruolo => NOMI_CF[ruolo]).join(' e ')}.</p>
+        </div>`;
+        if (state.savedSets.some(set => set.id === state.activeSetId)) {
+            const modifica = document.createElement('button');
+            modifica.className = 'btn btn-primary';
+            modifica.textContent = 'Completa il set';
+            modifica.onclick = () => editSet(state.activeSetId);
+            stage.firstElementChild.append(modifica);
+        }
+        state.session.active = false;
+        document.getElementById('scoring-controls').classList.add('hidden');
+        document.getElementById('btn-undo-marker').classList.add('hidden');
+        aggiornaComandiGioco(getModeEngine(document.getElementById('mode-select').value));
+        return;
+    }
+    const S = state._azSogg = { pool, corrente: turnoCoppiaCF(pool, null, null, 1), n: 1, turni: [], storico: {} };
+    const quadro = document.createElement('div');
+    quadro.className = 'cf2-gioco';
+    stage.append(quadro);
+    S.quadro = quadro;
+    montaCoppiaCF(quadro, pool, S.corrente, ruolo => {
+        if (!state.session.active || state._azSogg !== S || !TiceAzioni.puoCambiare(pool[ruolo], S.corrente.coppia[ruolo])) return;
+        S.corrente = turnoCoppiaCF(pool, S.corrente, ruolo, ++S.n);
+        aggiornaCoppiaCF(quadro, pool, S.corrente);
+        window._startTDCountdown();
+    });
+}
+
 function renderAzioneSoggetto(items, stage) {
     const Z = window.TiceAzioni;
     clearTimeout(state._azSogg && state._azSogg.timer);
     state._azSogg = null;
+    if (TiceAzioni.haCarteSeparate(items) || TiceAzioni.haCarteSeparate(state.items)) {
+        avviaCoppiaCF(items, stage);
+        return;
+    }
     const S = state._azSogg = {
         info: Z.costruisci(items), varia: _azVariaLeggi(), mazzi: {}, ultimo: null,
         turni: [], storico: {}, corrente: null, n: 0, bloccato: false, timer: null, avvisoChiuso: false
@@ -1482,7 +1577,26 @@ function coloraAzSogg(result) {
 window._azSoggHandleScore = (result) => {
     const S = state._azSogg, Z = window.TiceAzioni;
     if (!S || !S.corrente || S.bloccato || !state.session.active) return false;
-    const c = S.corrente, it = c.bers;
+    const c = S.corrente;
+    if (S.pool) {
+        if (c.fatto !== null) return false;
+        const soggetto = c.coppia.soggetto.carta.item;
+        const azione = c.coppia.azione.carta.item;
+        const it = c.varia === 'soggetto' ? soggetto : azione;
+        S.turni.push({
+            chiave: c.chiave, label: soggetto.label + ' · ' + azione.label,
+            soggetto: soggetto.label, azione: azione.label, varia: c.varia,
+            setId: it._setId, setName: it._setName, setCat: it._setCat
+        });
+        S.storico[c.chiave] = c;
+        c.fatto = result;
+        state.session.itemResults[c.chiave] = result;
+        (state.session.scoreHistory ||= []).push(c.chiave);
+        aggiornaCoppiaCF(S.quadro, S.pool, c);
+        window._stopTDCountdown();
+        return true;
+    }
+    const it = c.bers;
     const turno = { chiave: c.chiave, label: Z.etichetta(it), azione: Z.azioneDi(it), soggetto: Z.soggettoDi(it), varia: c.varia };
     if (it._setId) { turno.setId = it._setId; turno.setName = it._setName; turno.setCat = it._setCat; }
     S.turni = S.turni.filter(t => t.chiave !== c.chiave).concat([turno]);
@@ -1505,6 +1619,15 @@ window._azSoggUndone = (chiave) => {
     clearTimeout(S.timer);
     const c = S.storico[chiave];
     if (!c) { S.bloccato = false; return; }
+    if (S.pool) {
+        S.turni = S.turni.filter(t => t.chiave !== chiave);
+        delete S.storico[chiave];
+        c.fatto = null;
+        S.corrente = c;
+        aggiornaCoppiaCF(S.quadro, S.pool, c);
+        window._startTDCountdown();
+        return;
+    }
     // il turno gia' estratto ma non segnato torna in cima al suo mazzo
     const cur = S.corrente;
     if (cur && cur !== c && cur.fatto === null && S.mazzi[cur.varia]) S.mazzi[cur.varia].coda.unshift(cur.carta);
@@ -1520,7 +1643,7 @@ window._azSoggUndone = (chiave) => {
 
 window.skipAzSoggRound = () => {
     const S = state._azSogg;
-    if (!S || !S.corrente || S.bloccato) return;
+    if (!S || S.pool || !S.corrente || S.bloccato) return;
     S.bloccato = true;
     clearTimeout(S.timer);
     S.timer = setTimeout(() => { S.bloccato = false; prossimoAzSogg(); }, 200);
