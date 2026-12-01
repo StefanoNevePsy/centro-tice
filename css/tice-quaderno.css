@@ -223,6 +223,13 @@
 
 /* schermata dei giochi: carta aperta, testata in Gloock */
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .app-shell { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .app-shell::before { content: none; }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .app-shell > #game-stage {
+    background: var(--q-carta);
+    border: 0;
+    border-radius: 0;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] #game-stage .sf-viewport { background: transparent; }
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .app-shell > header h1 .tice-torna span { font-family: var(--f-display); font-weight: 400; font-size: 1.6rem; letter-spacing: -0.01em; }
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .app-shell > header { border-bottom: 1px solid var(--q-matita); }
 
