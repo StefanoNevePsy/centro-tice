@@ -1,0 +1,67 @@
+# Mappa rapida del codice · Centro TICE
+
+Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) per orientarsi subito senza rileggere i file interi.
+
+---
+
+## 1. Giochi (vecchia app integrata nel tema Taccuino)
+
+- **Struttura HTML**: `index.html`
+  - Barra superiore (`.app-topbar`): ritorno alla presa dati (`.tice-torna`), selettore bambino (`#patient-dropdown`), pulsante Archivio (`#lib-count`), menu secondario `#header-more-menu` (Impostazioni, Cartella avanzata, Manuale, Schermo intero, Sync personale, Privacy).
+  - Barra controlli (`.controls-row`): attività (`#mode-dropdown`, `#mode-select`), set (`#set-dropdown`), tag per modalità pool (`#tag-selector-wrapper`), Field (`#num-stimuli`), controlli secondari (`#grid-size`, `#variant-select`, `#session-type-toggle`, `#td-seconds-ctrl`), riavvia (`.ctrl-restart-btn`).
+  - Stage di gioco (`#game-stage`): canvas puntatore (`#pointer-canvas`) e launchpad interattivo (`#games-launchpad`) mostrato quando non c'è un gioco attivo.
+  - Controlli flottanti (`.global-floating-controls`): tasti di punteggio flottanti e nascondibili (`#scoring-controls`, `#btn-score-x`, `#td-timer-wrapper`, `#btn-score-p`, `#score-display`, `.btn-score.success`), nome sessione (`#session-name-wrapper`), salva (`#btn-save-session`), menu strumenti con etichette (`#fab-menu-items`, `#fab-toggle-btn`).
+- **Logica JS**:
+  - `js/app.js`: popover condivisi (`toggleAppPopover`, `closeAppPopovers`), launchpad interattivo (`renderGamesLaunchpad`, `lpSetCat`, `lpSelectMode`, `lpSearchSets`, `lpStartSet`), avvio/salvataggio sessione (`startGame`, `loadSet`, `loadSetsTogether`, `recordResponse`, `confirmSaveSession`, `toggleFabMenu`, `handleShortcuts`).
+  - `js/game-modes.js`: rendering di tutte le 25+ modalità di gioco (`renderTact`, `renderIntensiveTact`, `renderTombola`, `renderChiCosa`, `renderSearchFind`, ecc.).
+  - `js/state.js`: configurazione modalità (`MODES_CONFIG`, `BUILTIN_MODES`, `LEGACY_MODES`, `POOL_MODES`) e stato globale `state`.
+  - `js/tice-gioco.js`, `js/tice-azioni.js`, `js/tice-intensive.js`: moduli puri per set multipli, *Chi fa cosa* e *Intensive tact*.
+  - `js/tice-home-giochi.js`: aggancio tra giochi avviati direttamente e la bozza di seduta del Centro TICE.
+
+---
+
+## 2. Archivio dei Set (`#modal-library`)
+
+- **Struttura HTML**: `index.html` (`#modal-library`)
+  - Azioni principali (`.lib-actions-bar`): *Nuovo set*, *Genera con AI*, menu popover *Importa / Condividi* (`#lib-transfer-menu`: Backup ZIP, Importa, Quick Share, Sync P2P, Condivisione Offline).
+  - Ricerca e filtri (`.lib-filter-row`): input ricerca (`#lib-search-input`), barra ordinamento (`#lib-sort-bar`), filtro rapido *Foto mancanti* (`#lib-filter-missing`).
+  - Elenco schede: `#lib-list`.
+- **Logica JS**: `js/app.js`
+  - `onLibSearchInput`, `toggleLibFilterMissing`, `renderLibSortBar`, `changeLibSort`, `toggleLibCategory`, `renderLibList`, `renderLibCard` (3 azioni dirette: *Gioca*, *Modifica*, menu `⋮` con Scontorna set, Copertina, Esporta, Quick Share, P2P, Elimina).
+
+---
+
+## 3. Editor dei Set (`#modal-editor`)
+
+- **Struttura HTML**: `index.html` (`#modal-editor`)
+  - Segmento a 2 schede (`.ed-seg`):
+    - **Carte** (`#ed-tab-carte` / `#editor-panel-carte`): barra varianti (`#edit-variant-container`), toolbar compatta (`Aggiungi carta`, `Carica foto (Bulk)`, menu `#ed-ai-menu` per strumenti AI/scontorno/testo bulk, filtro `#ed-filter-missing-btn`), elenco carte (`#editor-list`), pannello aggiunta da elenco testo (`#bulk-add-panel`).
+    - **Impostazioni set** (`#ed-tab-impostazioni` / `#editor-panel-impostazioni`): copertina (`#edit-cover-slot`), nome (`#edit-set-name`), categoria (`#edit-set-category`), tag semantici (`#edit-tags-container`), qualità immagini (`#edit-image-quality-container`), modalità compatibili raggruppate (`#edit-modes-container`).
+- **Logica JS**: `js/editor.js`
+  - `switchEditorTab`, `toggleEditorFilterMissing`, `editSet`, `toggleEditMode`, `saveEditorChanges`.
+  - `renderEditorList`: barra stato variante, barra *Chi fa cosa* (`soggettiEditorHtml`, `raggruppatoHtml`), righe carta (`.editor-item`) con miniatura, campi etichetta/soggetto/azione, stato compatto e 3 azioni (*Immagine*, *Scontorna*, menu `⋮` con `.btn-varianti-ai`, Prompt AI Studio, Audio, Evidenzia, Zoom, N. sequenza, Nascondi, Elimina).
+  - Generazione e scontorno immagini: `js/immagini-ai.js`, `js/varianti-ai.js`, `js/pollinations.js`, `js/nvidia.js`, `js/gemini.js`, `js/scontorno.js`, `js/mask-editor.js`, `js/ai-engine.js`.
+
+---
+
+## 4. Quaderno TICE, Grafici e Date delle Sedute
+
+- **Nucleo Quaderno**: `js/tice-home.js` (`TiceHome`, bozza seduta, cambio data `data-a="data"`, `salvaPaziente`, `disegna`, `TiceMorph`).
+- **Salvataggio seduta**: `js/tice-home-salvataggio.js` (`salvaSeduta` aggiorna `t.inizio` anche se si salva una seduta di un giorno precedente a `t.inizio`).
+- **Date e spostamenti**: `js/tice-data.js` (`quando`, `spostaVoce`, `spostaGiornata`).
+- **Grafici**:
+  - `js/tice-home-grafici.js`: schermata Grafici; `firmaGrafici` calcola la firma su tutto lo storico (`date`, conteggi, `attivitaId`, `targetId`), sugli stati/date dei target e sulle fasi, così qualunque aggiunta o modifica di giorni passati ridisegna il grafico.
+  - `js/dataviz-tice.js`: grafici programma (*Target nel tempo*, *Target acquisiti*, *Sedute al criterio*); `righeProgramma` usa sempre la data più vecchia tra `t.inizio` e la prima seduta.
+  - `js/dataviz.js` / `js/dataviz-extra.js`: grafici giornalieri e per item (`vizDailyData`, `vizFilteredPatient`).
+  - `js/patients.js`: cartella clinica avanzata; `unisciSeduteDelGiorno` e `renderActivitySVGChart` (ordina cronologicamente le sedute dopo l'unione giornaliera).
+  - `js/scc.js`, `js/scc-grafico.js`, `js/scc-viz.js`: Standard Celeration Chart.
+
+---
+
+## 5. Stile e Design System
+
+- `docs/DESIGN.md`: specifica del design system **Taccuino**.
+- `css/taccuino.css`: variabili e base dei temi `taccuino` (Carta chiaro) e `taccuino-scuro` (Inchiostro scuro).
+- `css/tice-quaderno.css`: estensione dell'aspetto «quaderno» (`.tq-`, cartella, giochi launchpad, archivio set, editor a 2 schede, tasti flottanti a timbro).
+- `css/styles.css`: layout base dell'app personale, giochi, archivio, editor e popover.
+- `css/tice.css`: stili delle viste del Centro TICE (turni, seduta, programma, cartella, grafici).

@@ -75,7 +75,18 @@
     const firmaGrafici = (p, sc) => {
         const s = typeof state !== 'undefined' ? state : {};
         let pelle = ''; try { pelle = window.getVizSkin ? window.getVizSkin() : ''; } catch (e) { /* niente */ }
-        return [p.id, (p.history || []).length, String((p.history[p.history.length - 1] || {}).date || ''), sc.corrente ? sc.corrente.id : '', s._vizFilter || 'all', s._vizFrom || '', s._vizTo || '', pelle].join('|');
+        const hist = p.history || [];
+        let sum = 0, dh = 0;
+        for (let i = 0; i < hist.length; i++) {
+            const x = hist[i];
+            if (!x) continue;
+            sum += (x.correct || 0) * 7 + (x.total || 0) * 13 + (x.percentage || 0) * 3 + (x.rawV || 0) * 5 + (x.rawP || 0) * 11 + (x.rawX || 0) * 17;
+            const seg = String(x.date || '') + ':' + String(x.attivitaId || '') + ':' + String(x.targetId || '');
+            for (let j = 0; j < seg.length; j++) dh = ((dh << 5) - dh + seg.charCodeAt(j)) | 0;
+        }
+        const prog = ((p.programma && p.programma.attivita) || [])
+            .map((a) => (a.target || []).map((t) => (t.inizio || '') + ':' + (t.fine || '') + ':' + (t.stato || '')).join(',')).join(';');
+        return [p.id, hist.length, sum, dh, prog, (p.fasi || []).length, sc.corrente ? sc.corrente.id : '', s._vizFilter || 'all', s._vizFrom || '', s._vizTo || '', pelle].join('|');
     };
     const dataBreve = (k) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(k || '')); return m ? `${+m[3]}/${+m[2]}/${m[1]}` : ''; };
 

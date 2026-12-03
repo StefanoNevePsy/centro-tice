@@ -40,10 +40,15 @@ Questo file serve a chi (persona o assistente) riprende lo sviluppo **senza aver
 | `docs/configurazione.md` | configurazione di Drive, Google, custode, app | **vecchia in alcuni punti** (non descrive aule, corsia veloce; descrive un progetto Cloud «Centro TICE» che nella realtà è diverso: sez. 11) |
 | `docs/quaderno-tice.md` | progetto, cifratura, ruoli, import, app installata | utile per la cifratura; non descrive aule, riservati, comportamenti, diario a voci, cartella nuova |
 | `docs/DESIGN.md` | il design system «Taccuino» (colori, font, componenti) | buona |
+| `docs/MAPPA-CODICE.md` | mappa rapida delle sezioni di codice (giochi, archivio, editor, grafici, quaderno) | aggiornata |
 | `docs/grafici-scc.md` | celeration chart | buona |
 | `PRODUCT.md` | descrive l'**app personale** da cui il ramo deriva (Ampliamento Lessicale), non il Centro TICE | solo storica |
 | `custode/backup/LEGGIMI.md` | come tornare al custode precedente alle aule | valida |
 | `docs/guida-centro-tice.pdf` | guida per le colleghe, generata con `tools/guida/` | da rigenerare se cambiano le schermate |
+
+> **Aggiornamento branch `redesign/giochi-set-ui` (3 dicembre 2026):**
+> - **UI/UX Giochi, Archivio Set ed Editor Set** uniformati al design system Taccuino (`index.html`, `js/app.js`, `js/editor.js`, `css/styles.css`, `css/tice-quaderno.css`): barra superiore essenziale con menu `⋮` per le funzioni secondarie, launchpad interattivo nello stage vuoto per avviare subito attività/set anche fuori programma, tasti di valutazione flottanti e nascondibili in stile timbro con menu strumenti etichettato, Archivio Set con ricerca, filtro «Foto mancanti» e schede a 3 azioni (*Gioca*, *Modifica*, `⋮`), Editor Set diviso in due schede (*Carte* | *Impostazioni set* con modalità raggruppate) e righe carta pulite a 3 azioni.
+> - **Fix grafici per sedute non di oggi**: `salvaSeduta` (`js/tice-home-salvataggio.js`) aggiorna `t.inizio` se la data salvata è precedente; `righeProgramma` (`js/dataviz-tice.js`) usa sempre la data più antica tra `t.inizio` e la prima seduta; `firmaGrafici` (`js/tice-home-grafici.js`) controlla tutto lo storico e i target per forzare il ridisegno su aggiunte/spostamenti; `renderActivitySVGChart` (`js/patients.js`) ordina cronologicamente le sedute dopo l'unione giornaliera.
 
 ---
 

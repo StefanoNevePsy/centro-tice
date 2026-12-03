@@ -2439,9 +2439,150 @@ window.reloadLibrary = async () => {
     if (typeof filterSetsByMode === 'function') filterSetsByMode();
 };
 
+// --- POPOVER MENUS (condivisi tra Header, Archivio ed Editor) ---
+window.closeAppPopovers = () => {
+    document.querySelectorAll('.app-popover:not(.hidden)').forEach(p => p.classList.add('hidden'));
+};
+window.toggleAppPopover = (id, ev) => {
+    if (ev && ev.stopPropagation) ev.stopPropagation();
+    const el = document.getElementById(id);
+    if (!el) return;
+    const wasHidden = el.classList.contains('hidden');
+    window.closeAppPopovers();
+    if (wasHidden) el.classList.remove('hidden');
+};
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-popover-wrap]')) window.closeAppPopovers();
+});
+
+// --- GAMES LAUNCHPAD (avvio rapido attività + set nello stage vuoto) ---
+if (!state._lpCat) state._lpCat = 'Tutte';
+if (!state._lpSearch) state._lpSearch = '';
+
+window.lpSetCat = (cat) => { state._lpCat = cat; renderGamesLaunchpad(); };
+window.lpSelectMode = (modeKey) => {
+    if (typeof selectMode === 'function') selectMode(modeKey);
+    else {
+        const sel = document.getElementById('mode-select');
+        if (sel) { sel.value = modeKey; sel.dispatchEvent(new Event('change')); }
+    }
+    renderGamesLaunchpad();
+};
+window.lpSearchSets = (val) => { state._lpSearch = val || ''; renderGamesLaunchpad(); };
+window.lpStartSet = (setId) => {
+    const modeSel = document.getElementById('mode-select');
+    if (modeSel && !modeSel.value) {
+        const s = (state.savedSets || []).find(x => x.id === setId);
+        const firstMode = (s && s.modes && s.modes.length) ? normalizzaModi(s.modes)[0] : 'tact';
+        if (typeof selectMode === 'function') selectMode(firstMode || 'tact');
+    }
+    if (typeof loadSet === 'function') loadSet(setId);
+};
+
+window.renderGamesLaunchpad = () => {
+    const box = document.getElementById('games-launchpad');
+    if (!box) return;
+    const modeSel = document.getElementById('mode-select');
+    const curMode = (modeSel && modeSel.value) || 'tact';
+    const activePatient = (state.patients || []).find(p => p.id === state.activePatientId);
+    const patientNote = activePatient ? `<span class="gl-mano">con ${escapeHtml(activePatient.name)}</span>` : '';
+
+    // Categorie modalità (da getActivityLayout se presente, altrimenti da MODES_CONFIG)
+    const layout = typeof getActivityLayout === 'function' ? getActivityLayout() : null;
+    const groups = (layout && Array.isArray(layout.groups) && layout.groups.length)
+        ? layout.groups.filter(g => (g.modes || []).length)
+        : [{ name: 'Attività', color: 'var(--cat-1)', modes: Object.keys(MODES_CONFIG || {}).filter(k => !LEGACY_MODES[k]) }];
+
+    const catNames = ['Tutte', ...groups.map(g => g.name)];
+    if (!catNames.includes(state._lpCat)) state._lpCat = 'Tutte';
+
+    const visibleModes = [];
+    groups.forEach((g, gi) => {
+        if (state._lpCat !== 'Tutte' && state._lpCat !== g.name) return;
+        (g.modes || []).forEach(mKey => {
+            if (!MODES_CONFIG[mKey] || LEGACY_MODES[mKey]) return;
+            visibleModes.push({ key: mKey, label: typeof getModeLabel === 'function' ? getModeLabel(mKey) : MODES_CONFIG[mKey], group: g.name, col: g.color || `var(--cat-${(gi % 6) + 1})` });
+        });
+    });
+
+    const isPool = typeof POOL_MODES !== 'undefined' && POOL_MODES.includes(curMode);
+    const isNoSet = curMode === 'memoria_lavoro' || curMode === 'topologia_comp';
+    const q = (state._lpSearch || '').trim().toLowerCase();
+    const sets = (state.savedSets || []).filter(s => {
+        const matchQ = !q || (s.name || '').toLowerCase().includes(q) || (s.category || '').toLowerCase().includes(q) || (s.tags || []).some(t => t.toLowerCase().includes(q));
+        if (!matchQ) return false;
+        if (!curMode || curMode === 'search_find') return true;
+        const mList = s.modes ? normalizzaModi(s.modes) : [];
+        if (curMode === 'intensive_tact') return mList.includes('tact') || mList.includes('intensive_tact');
+        return mList.length === 0 || mList.includes(curMode);
+    }).slice(0, 18);
+
+    const setsHtml = isPool || isNoSet
+        ? `<div class="gl-info-box">
+            <p>${isPool ? 'Questa attività pesca stimoli da tutti i set in base ai <b>tag</b> scelti nella barra in alto.' : 'Questa attività funziona senza set: premi <b>Avvia</b> per iniziare subito.'}</p>
+            <button type="button" class="btn btn-primary" onclick="startGame()"><i class="fa-solid fa-play"></i> Avvia ${escapeHtml(MODES_CONFIG[curMode] || '')}</button>
+           </div>`
+        : `<div class="gl-sets-head">
+            <div class="lib-search-wrap" style="max-width:340px;">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" value="${escapeHtml(state._lpSearch || '')}" oninput="lpSearchSets(this.value)" placeholder="Cerca un set per nome o tag..." autocomplete="off">
+            </div>
+            <button type="button" class="btn btn-ghost" onclick="openLibrary()"><i class="fa-solid fa-folder-open"></i> Tutti i set (${(state.savedSets || []).length})</button>
+           </div>
+           ${sets.length ? `<div class="gl-sets-list">${sets.map(s => {
+                const thumb = s.coverImage || ((s.items || []).find(i => i.url) || {}).url || '';
+                const missing = (s.items || []).filter(i => !i.url).length;
+                return `<div class="gl-set-row" onclick="lpStartSet('${s.id}')">
+                    <div class="gl-set-thumb">${thumb ? `<img src="${thumb}" loading="lazy" alt="">` : '<i class="fa-solid fa-image"></i>'}</div>
+                    <div class="gl-set-info">
+                        <div class="gl-set-name">${escapeHtml(s.name)}</div>
+                        <div class="gl-set-meta">${escapeHtml(s.category || 'Generale')} &middot; ${(s.items || []).length} carte${missing ? ` &middot; <span style="color:var(--warning-color);">${missing} senza foto</span>` : ''}</div>
+                    </div>
+                    <button type="button" class="btn btn-primary gl-set-play" onclick="event.stopPropagation(); lpStartSet('${s.id}')"><i class="fa-solid fa-play"></i> Avvia</button>
+                </div>`;
+           }).join('')}</div>` : `<div class="gl-empty-note">Nessun set compatibile trovato. <button type="button" class="btn btn-ghost" onclick="openLibrary()" style="margin-left:8px;">Apri archivio</button></div>`}`;
+
+    box.innerHTML = `
+        <div class="gl-wrap">
+            <div class="gl-head">
+                <div class="gl-eyebrow">Giochi &middot; Stimolazione clinica</div>
+                <h2 class="gl-title">Prepara l&rsquo;attivit&agrave; ${patientNote}</h2>
+            </div>
+
+            <div class="gl-section">
+                <div class="gl-sec-label">1 &middot; Scegli l&rsquo;attivit&agrave;</div>
+                <div class="gl-cats">${catNames.map(c => `<button type="button" class="gl-cat-pill ${state._lpCat === c ? 'active' : ''}" onclick="lpSetCat('${c.replace(/'/g, "\\'")}')">${escapeHtml(c)}</button>`).join('')}</div>
+                <div class="gl-modes-grid">${visibleModes.map(m => `
+                    <button type="button" class="gl-mode-card ${curMode === m.key ? 'active' : ''}" onclick="lpSelectMode('${m.key}')">
+                        <span class="gl-mode-name" style="--col:${m.col};">${escapeHtml(m.label)}</span>
+                        <span class="gl-mode-cat">${escapeHtml(m.group)}</span>
+                    </button>
+                `).join('')}</div>
+            </div>
+
+            <div class="gl-section">
+                <div class="gl-sec-label">2 &middot; ${isPool ? 'Seleziona i tag' : isNoSet ? 'Avvia attivit&agrave;' : 'Scegli il set'}</div>
+                ${setsHtml}
+            </div>
+        </div>`;
+};
+
 // --- LIBRARY LIST ---
 if (!state._libSort) state._libSort = 'category';
 if (!state._libCollapsed) state._libCollapsed = {};
+if (state._libSearch === undefined) state._libSearch = '';
+if (state._libOnlyMissing === undefined) state._libOnlyMissing = false;
+
+window.onLibSearchInput = (val) => {
+    state._libSearch = val || '';
+    renderLibList();
+};
+window.toggleLibFilterMissing = () => {
+    state._libOnlyMissing = !state._libOnlyMissing;
+    const btn = document.getElementById('lib-filter-missing');
+    if (btn) btn.classList.toggle('active', state._libOnlyMissing);
+    renderLibList();
+};
 
 function renderLibSortBar() {
     const bar = document.getElementById('lib-sort-bar');
@@ -2451,7 +2592,7 @@ function renderLibSortBar() {
         { key: 'category', icon: 'fa-folder', label: 'Categoria' },
         { key: 'name', icon: 'fa-font', label: 'Nome' },
         { key: 'recent', icon: 'fa-clock', label: 'Recenti' },
-        { key: 'items-desc', icon: 'fa-arrow-down-9-1', label: 'Field' },
+        { key: 'items-desc', icon: 'fa-arrow-down-9-1', label: 'Carte' },
         { key: 'modes', icon: 'fa-gamepad', label: 'Modalit\u00E0' }
     ];
     bar.innerHTML = opts.map(o =>
@@ -2459,6 +2600,8 @@ function renderLibSortBar() {
             <i class="fa-solid ${o.icon}"></i> ${o.label}
         </button>`
     ).join('');
+    const fBtn = document.getElementById('lib-filter-missing');
+    if (fBtn) fBtn.classList.toggle('active', !!state._libOnlyMissing);
 }
 
 window.changeLibSort = (sortBy) => {
@@ -2475,14 +2618,29 @@ function renderLibList() {
     const container = document.getElementById('lib-list');
     if (!container) return;
     renderLibSortBar();
+    if (document.getElementById('games-launchpad')) renderGamesLaunchpad();
 
     if (state.savedSets.length === 0) {
-        container.innerHTML = '<p style="text-align:center; opacity:0.5; padding:40px;">Nessun set in archivio.</p>';
+        container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set in archivio.</p>';
         return;
     }
 
     const sortBy = state._libSort || 'category';
-    let sets = [...state.savedSets];
+    const q = (state._libSearch || '').trim().toLowerCase();
+    let sets = state.savedSets.filter(s => {
+        const matchQ = !q
+            || (s.name || '').toLowerCase().includes(q)
+            || (s.category || '').toLowerCase().includes(q)
+            || (s.tags || []).some(t => t.toLowerCase().includes(q));
+        if (!matchQ) return false;
+        if (state._libOnlyMissing && !(s.items || []).some(i => !i.url)) return false;
+        return true;
+    });
+
+    if (sets.length === 0) {
+        container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set corrisponde ai filtri attuali.</p>';
+        return;
+    }
 
     // Sort
     const sortFn = {
@@ -2507,7 +2665,7 @@ function renderLibList() {
         for (const [catName, catSets] of Object.entries(categories)) {
             const collapsed = state._libCollapsed[catName] || false;
             html += `<div class="lib-category-header" onclick="toggleLibCategory('${catName.replace(/'/g, "\\'")}')">
-                <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${catName}</h3>
+                <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${escapeHtml(catName)}</h3>
                 <span class="cat-count">${catSets.length} set</span>
             </div>`;
             if (!collapsed) {
@@ -2532,57 +2690,54 @@ function renderLibCard(s, idxInCat, catLength) {
     let previewHtml = '';
 
     if (s.coverImage) {
-        // A custom cover always wins over the auto-generated 4-image preview.
-        previewHtml = `<div style="height:120px; border-radius:8px; overflow:hidden; background:rgba(var(--shade-rgb),0.3); margin-bottom:8px;">
-            <img src="${s.coverImage}" loading="lazy" alt="" style="width:100%; height:100%; object-fit:cover;">
+        previewHtml = `<div class="lib-cover-box" onclick="editSet('${s.id}')">
+            <img src="${s.coverImage}" loading="lazy" alt="">
         </div>`;
     } else if (previews.length > 0) {
-        previewHtml = `<div class="lib-preview-grid" style="display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:2px; height:120px; border-radius:8px; overflow:hidden; background:rgba(var(--shade-rgb),0.3); margin-bottom:8px;">
-            ${previews.map(i => `<img src="${i.url}" style="width:100%; height:100%; object-fit:cover;">`).join('')}
-            ${previews.length < 4 ? Array(4 - previews.length).fill('<div style="background:rgba(var(--ink-rgb),0.05);"></div>').join('') : ''}
+        previewHtml = `<div class="lib-preview-grid" onclick="editSet('${s.id}')">
+            ${previews.map(i => `<img src="${i.url}" loading="lazy" alt="" style="width:100%; height:100%; object-fit:cover;">`).join('')}
+            ${previews.length < 4 ? Array(4 - previews.length).fill('<div class="lib-preview-empty"></div>').join('') : ''}
         </div>`;
     } else {
-        previewHtml = `<div style="height:120px; background:rgba(var(--shade-rgb),0.2); border-radius:8px; display:flex; align-items:center; justify-content:center; color:#666; font-size:0.8rem; margin-bottom:8px; flex-direction:column; gap:5px;">
+        previewHtml = `<div class="lib-cover-empty" onclick="editSet('${s.id}')">
             <i class="fa-solid fa-image fa-2x" style="opacity:0.3"></i>
-            <span>No Img</span>
+            <span>Nessuna immagine</span>
         </div>`;
     }
 
     const missingCount = s.items.filter(i => !i.url).length;
     const warningHtml = missingCount > 0
-        ? `<div style="color:var(--warning-color); font-size:0.75rem; background:rgba(245, 158, 11, 0.1); padding:4px 8px; border-radius:6px; margin-top:5px; display:flex; align-items:center; gap:5px;">
-            <i class="fa-solid fa-triangle-exclamation"></i> ${missingCount} immagini mancanti
-           </div>`
+        ? `<span class="lib-missing-badge">${missingCount} senza foto</span>`
         : '';
 
     const tagsHtml = (s.tags && s.tags.length > 0)
-        ? `<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
-            ${s.tags.map(t => `<span class="tag-chip" style="font-size:0.65rem; padding:1px 6px;">${t}</span>`).join('')}
+        ? `<div class="lib-card-tags">
+            ${s.tags.map(t => `<span class="tag-chip">#${escapeHtml(t)}</span>`).join('')}
            </div>`
         : '';
 
-    // Mode labels
-    const modesHtml = (s.modes && s.modes.length > 0)
-        ? `<div style="display:flex; gap:3px; flex-wrap:wrap; margin-top:2px;">
-            ${normalizzaModi(s.modes).map(m => `<span style="font-size:0.6rem; padding:1px 5px; border-radius:4px; background:rgba(99,102,241,0.15); color:var(--accent-color);">${getModeLabel ? getModeLabel(m) : m}</span>`).join('')}
+    const modesList = s.modes && s.modes.length > 0 ? normalizzaModi(s.modes) : [];
+    const modesHtml = modesList.length > 0
+        ? `<div class="lib-card-modes">
+            ${modesList.slice(0, 4).map(m => `<span class="lib-mode-pill">${escapeHtml(getModeLabel ? getModeLabel(m) : m)}</span>`).join('')}
+            ${modesList.length > 4 ? `<span class="lib-mode-pill">+${modesList.length - 4}</span>` : ''}
            </div>`
         : '';
 
     // Reorder buttons (only in category sort)
     let reorderHtml = '';
-    if (idxInCat !== undefined && catLength !== undefined) {
-        reorderHtml = `<div style="position:absolute; top:6px; right:6px; display:flex; gap:2px; z-index:2;">
-            <button onclick="event.stopPropagation(); moveSetInCategory('${s.id}',-1)" style="width:24px; height:24px; border:1px solid var(--glass-border); border-radius:6px; background:rgba(var(--shade-rgb),0.4); color:${idxInCat > 0 ? 'var(--text-secondary)' : '#333'}; cursor:${idxInCat > 0 ? 'pointer' : 'default'}; font-size:0.6rem; display:flex; align-items:center; justify-content:center;" title="Sposta su" ${idxInCat === 0 ? 'disabled' : ''}>
+    if (idxInCat !== undefined && catLength !== undefined && catLength > 1) {
+        reorderHtml = `<div class="lib-reorder-btns">
+            <button type="button" onclick="event.stopPropagation(); moveSetInCategory('${s.id}',-1)" title="Sposta prima" ${idxInCat === 0 ? 'disabled' : ''}>
                 <i class="fa-solid fa-arrow-left"></i>
             </button>
-            <button onclick="event.stopPropagation(); moveSetInCategory('${s.id}',1)" style="width:24px; height:24px; border:1px solid var(--glass-border); border-radius:6px; background:rgba(var(--shade-rgb),0.4); color:${idxInCat < catLength - 1 ? 'var(--text-secondary)' : '#333'}; cursor:${idxInCat < catLength - 1 ? 'pointer' : 'default'}; font-size:0.6rem; display:flex; align-items:center; justify-content:center;" title="Sposta giù" ${idxInCat >= catLength - 1 ? 'disabled' : ''}>
+            <button type="button" onclick="event.stopPropagation(); moveSetInCategory('${s.id}',1)" title="Sposta dopo" ${idxInCat >= catLength - 1 ? 'disabled' : ''}>
                 <i class="fa-solid fa-arrow-right"></i>
             </button>
         </div>`;
     }
 
-    // Count across base + variants: a set with variants has several pictures
-    // per item, each with its own cut-out.
+    // Count across base + variants
     const _vCount = (s.variantNames || []).length;
     let imgCount = 0, maskedCount = 0;
     s.items.forEach(i => {
@@ -2593,49 +2748,47 @@ function renderLibCard(s, idxInCat, catLength) {
             if (i.variantMaskedUrls && i.variantMaskedUrls[v]) maskedCount++;
         }
     });
-    const scontornoIcon = maskedCount === imgCount && imgCount > 0
-        ? 'color:var(--success-color)'
-        : (maskedCount > 0 ? 'color:var(--warning-color)' : 'opacity:0.4');
+    const menuId = 'lib-card-menu-' + String(s.id).replace(/[^a-zA-Z0-9_-]/g, '_');
 
     return `
     <div class="lib-card ${s.isClinical ? 'clinical' : ''}">
         ${reorderHtml}
         ${previewHtml}
-        <div class="lib-title" style="font-weight:bold; font-size:1rem;">${s.name}</div>
-        <div class="lib-cat" style="color:var(--text-secondary); font-size:0.8rem;">${s.category || 'Generale'}</div>
-        <div style="font-size:0.8rem; color:#aaa; margin-top:2px;">${s.items.length} items</div>
+        <div class="lib-card-head">
+            <h4 class="lib-title">${escapeHtml(s.name)}</h4>
+            ${warningHtml}
+        </div>
+        <div class="lib-meta-line">
+            <span>${s.items.length} carte</span>
+            <span>&middot;</span>
+            <span>${maskedCount}/${imgCount} scontornate</span>
+            ${_vCount > 0 ? `<span>&middot; ${_vCount + 1} varianti</span>` : ''}
+        </div>
         ${modesHtml}
         ${tagsHtml}
-        ${warningHtml}
 
-        <div style="display:flex; gap:5px; margin-top:10px;">
-            <button class="btn btn-primary" style="flex:1; padding:6px;" onclick="loadSet('${s.id}')" title="Carica">
-                <i class="fa-solid fa-play"></i>
+        <div class="lib-card-actions">
+            <button type="button" class="btn btn-primary lib-act-main" onclick="loadSet('${s.id}')" title="Gioca questo set">
+                <i class="fa-solid fa-play"></i> Gioca
             </button>
-            <button class="btn btn-ghost" style="padding:6px 12px;" onclick="editSet('${s.id}')" title="Modifica">
-                <i class="fa-solid fa-pen"></i>
+            <button type="button" class="btn btn-ghost lib-act-main" onclick="editSet('${s.id}')" title="Modifica carte e impostazioni">
+                <i class="fa-solid fa-pen"></i> Modifica
             </button>
-            <button class="btn btn-ghost" style="padding:6px 12px;" onclick="scontornaSet('${s.id}')" title="Scontorna set (${maskedCount}/${imgCount})">
-                <i class="fa-solid fa-eraser" style="${scontornoIcon}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px; ${s.coverImage ? 'color:var(--success-color); border-color:rgba(16,185,129,0.3);' : ''}" onclick="uploadSetCoverImage('${s.id}')" title="${s.coverImage ? 'Cambia copertina' : 'Immagine di copertina'}">
-                <i class="fa-solid fa-image"></i>
-            </button>
-            ${s.coverImage ? `<button class="btn btn-ghost" style="padding:6px 12px; color:var(--danger-color); border-color:rgba(239,68,68,0.3);" onclick="removeSetCoverImage('${s.id}')" title="Rimuovi copertina">
-                <i class="fa-solid fa-image-slash"></i>
-            </button>` : ''}
-            <button class="btn btn-ghost" style="padding:6px 12px;" onclick="exportSingleSet('${s.id}')" title="Esporta file">
-                <i class="fa-solid fa-file-export"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px; color:#fbbf24; border-color:rgba(251,191,36,0.3);" onclick="quickShareSetDirect('${s.id}')" title="Quick Share">
-                <i class="fa-solid fa-share-from-square"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px 12px; color:var(--accent-color); border-color:rgba(99,102,241,0.3);" onclick="p2pSendSet('${s.id}')" title="Invia via P2P">
-                <i class="fa-solid fa-wifi"></i>
-            </button>
-            <button class="btn btn-danger" style="padding:6px 12px;" onclick="deleteSet('${s.id}')" title="Elimina">
-                <i class="fa-solid fa-trash"></i>
-            </button>
+            <div class="app-popover-wrap" data-popover-wrap>
+                <button type="button" class="btn btn-ghost lib-act-more" onclick="toggleAppPopover('${menuId}', event)" title="Altre azioni" aria-label="Altre azioni">
+                    <i class="fa-solid fa-ellipsis-vertical"></i>
+                </button>
+                <div id="${menuId}" class="app-popover app-popover-up hidden">
+                    <button type="button" onclick="closeAppPopovers(); scontornaSet('${s.id}')"><i class="fa-solid fa-eraser"></i> Scontorna set (${maskedCount}/${imgCount})</button>
+                    <button type="button" onclick="closeAppPopovers(); uploadSetCoverImage('${s.id}')"><i class="fa-solid fa-image"></i> ${s.coverImage ? 'Cambia copertina' : 'Imposta copertina'}</button>
+                    ${s.coverImage ? `<button type="button" onclick="closeAppPopovers(); removeSetCoverImage('${s.id}')"><i class="fa-solid fa-image-slash"></i> Rimuovi copertina</button>` : ''}
+                    <button type="button" onclick="closeAppPopovers(); exportSingleSet('${s.id}')"><i class="fa-solid fa-file-export"></i> Esporta file</button>
+                    <button type="button" onclick="closeAppPopovers(); quickShareSetDirect('${s.id}')"><i class="fa-solid fa-share-from-square"></i> Quick Share</button>
+                    <button type="button" onclick="closeAppPopovers(); p2pSendSet('${s.id}')"><i class="fa-solid fa-wifi"></i> Invia via P2P</button>
+                    <div class="app-popover-sep"></div>
+                    <button type="button" class="pericolo" onclick="closeAppPopovers(); deleteSet('${s.id}')"><i class="fa-solid fa-trash"></i> Elimina set</button>
+                </div>
+            </div>
         </div>
     </div>`;
 }
@@ -3405,7 +3558,7 @@ window.toggleFabMenu = () => {
     btn.classList.toggle('fab-open', isCollapsed);
     const icon = document.getElementById('fab-toggle-icon');
     if (icon) {
-        icon.className = isCollapsed ? 'fa-solid fa-xmark' : 'fa-solid fa-wrench';
+        icon.className = isCollapsed ? 'fa-solid fa-xmark' : 'fa-solid fa-sliders';
     }
 };
 

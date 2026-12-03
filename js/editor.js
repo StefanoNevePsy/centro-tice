@@ -1,26 +1,72 @@
 // === SET EDITOR ===
 
+window.switchEditorTab = (tab) => {
+    state._editorTab = tab === 'impostazioni' ? 'impostazioni' : 'carte';
+    const pCarte = document.getElementById('editor-panel-carte');
+    const pImp = document.getElementById('editor-panel-impostazioni');
+    const tCarte = document.getElementById('ed-tab-carte');
+    const tImp = document.getElementById('ed-tab-impostazioni');
+    if (pCarte) pCarte.classList.toggle('hidden', state._editorTab !== 'carte');
+    if (pImp) pImp.classList.toggle('hidden', state._editorTab !== 'impostazioni');
+    if (tCarte) { tCarte.classList.toggle('active', state._editorTab === 'carte'); tCarte.setAttribute('aria-selected', state._editorTab === 'carte' ? 'true' : 'false'); }
+    if (tImp) { tImp.classList.toggle('active', state._editorTab === 'impostazioni'); tImp.setAttribute('aria-selected', state._editorTab === 'impostazioni' ? 'true' : 'false'); }
+};
+
+window.toggleEditorFilterMissing = () => {
+    state._editorFilterMissing = !state._editorFilterMissing;
+    const btn = document.getElementById('ed-filter-missing-btn');
+    if (btn) btn.classList.toggle('active', !!state._editorFilterMissing);
+    renderEditorList();
+};
+
 window.editSet = async (id) => {
     const set = state.savedSets.find(s => s.id === id);
     state.editingSetId = id;
     state.editingItems = JSON.parse(JSON.stringify(set.items));
     state._soggPanel = false; state._soggSel = {}; state._soggTesto = ''; state._azioneTesto = '';
+    state._editorFilterMissing = false;
     state._editingHadSoggetti = set.items.some(i => (i.soggetto || '').trim());
     state._editingVariantNames = set.variantNames ? [...set.variantNames] : [];
     state._editingVariant = 0; // Always start editing the base variant
     state._editingCoverImage = set.coverImage || null;
     state._coverPasteActive = false;
     document.getElementById('edit-set-name').value = set.name;
+    const edHead = document.querySelector('#modal-editor > .modal-header h2');
+    if (edHead) edHead.textContent = set.name || 'Modifica Set';
+    const fBtn = document.getElementById('ed-filter-missing-btn');
+    if (fBtn) fBtn.classList.remove('active');
 
-    // Mode checkboxes
+    // Mode checkboxes raggruppati per famiglia di attività
     // le modalità derivate (intensive tact) valgono da sole per i set con il tact: non si spuntano
     const _derivate = (window.TiceGioco && TiceGioco.DERIVATE) || {};
-    document.getElementById('edit-modes-container').innerHTML = Object.keys(MODES_CONFIG).filter(k => !_derivate[k] && !LEGACY_MODES[k]).map(k => {
-        const isChecked = set.modes ? normalizzaModi(set.modes).includes(k) : true;
-        return `<div class="mode-check ${isChecked ? 'selected' : ''}" data-mode="${k}" onclick="toggleEditMode(this)">
-            <i class="fa-solid ${isChecked ? 'fa-check-square' : 'fa-square'}"></i> ${MODES_CONFIG[k]}
-        </div>`;
-    }).join('');
+    const selectedModes = set.modes ? normalizzaModi(set.modes) : null;
+    const allKeys = Object.keys(MODES_CONFIG).filter(k => !_derivate[k] && !LEGACY_MODES[k]);
+    const layout = typeof getActivityLayout === 'function' ? getActivityLayout() : null;
+    const used = new Set();
+    const groups = [];
+    if (layout && Array.isArray(layout.groups)) {
+        layout.groups.forEach(g => {
+            const ks = (g.modes || []).filter(k => allKeys.includes(k) && !used.has(k));
+            ks.forEach(k => used.add(k));
+            if (ks.length) groups.push({ name: g.name, keys: ks });
+        });
+    }
+    const rem = allKeys.filter(k => !used.has(k));
+    if (rem.length) groups.push({ name: groups.length ? 'Altre' : 'Modalità', keys: rem });
+
+    document.getElementById('edit-modes-container').innerHTML = groups.map(g => `
+        <div class="ed-mode-group">
+            <div class="ed-mode-group-title">${escapeHtml(g.name)}</div>
+            <div class="ed-mode-group-pills">
+                ${g.keys.map(k => {
+                    const isChecked = selectedModes ? selectedModes.includes(k) : true;
+                    return `<div class="mode-check ${isChecked ? 'selected' : ''}" data-mode="${k}" onclick="toggleEditMode(this)">
+                        <i class="fa-solid ${isChecked ? 'fa-check' : 'fa-plus'}"></i> ${escapeHtml(MODES_CONFIG[k])}
+                    </div>`;
+                }).join('')}
+            </div>
+        </div>
+    `).join('');
 
     // Category editor
     populateEditorCategory(set.category || 'Personale');
@@ -35,6 +81,7 @@ window.editSet = async (id) => {
     renderVariantEditor();
     renderEditorCover();
     renderEditorList();
+    switchEditorTab('carte');
     document.getElementById('modal-library').classList.remove('open');
     document.getElementById('modal-editor').classList.add('open');
 };
@@ -42,7 +89,7 @@ window.editSet = async (id) => {
 window.toggleEditMode = (el) => {
     el.classList.toggle('selected');
     const i = el.querySelector('i');
-    i.className = el.classList.contains('selected') ? 'fa-solid fa-check-square' : 'fa-solid fa-square';
+    i.className = el.classList.contains('selected') ? 'fa-solid fa-check' : 'fa-solid fa-plus';
 };
 
 // --- TAG EDITOR ---
@@ -293,13 +340,13 @@ function renderEditorList() {
 
     const totalItems = state.editingItems.length;
     const activeItems = state.editingItems.filter(i => !i.hidden).length;
+    const tabCountEl = document.getElementById('ed-tab-carte-count');
+    if (tabCountEl) tabCountEl.textContent = '(' + totalItems + ')';
+
     const editVariant = state._editingVariant || 0;
     // Counters refer to the variant being edited: a variant is an independent
     // picture set, so "missing image" / "cut out" must be judged on ITS images.
     const visible = state.editingItems.filter(i => !i.hidden);
-    // NB: getItemVariantUrl() falls back to the base picture, so it can never be
-    // used to count coverage — it would report a variant as complete while the
-    // modes silently play the base images. Ask for the variant's OWN picture.
     const withImg = visible.filter(i => hasOwnVariantImage(i, editVariant)).length;
     const withMask = visible.filter(i => hasOwnVariantImage(i, editVariant) && getItemVariantMasked(i, editVariant)).length;
     const missingInVariant = visible.length - withImg;
@@ -308,112 +355,110 @@ function renderEditorList() {
         : 'Base';
 
     const counterHtml = `
-        <div style="position:sticky; top:0; z-index:10; background:var(--modal-bg); padding:10px; margin-bottom:10px; border-bottom:1px solid var(--glass-border); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; color:#ccc; font-size:0.9rem;">
-            <span><i class="fa-solid fa-list-ol"></i> Item Attivi: <b style="color:${activeItems >= 20 ? 'var(--success-color)' : 'var(--warning-color)'}">${activeItems}</b> / ${totalItems}</span>
-            <span style="font-size:0.78rem; display:flex; gap:10px; align-items:center;">
-                <span style="background:rgba(139,92,246,0.18); color:#a78bfa; padding:2px 8px; border-radius:6px;"><i class="fa-solid fa-layer-group" style="font-size:0.7rem;"></i> ${vName}</span>
-                <span title="Item con immagine in questa variante"><i class="fa-solid fa-image" style="opacity:0.7;"></i> <b style="color:${withImg === visible.length ? 'var(--success-color)' : 'var(--warning-color)'}">${withImg}</b>/${visible.length}</span>
-                <span title="Item scontornati in questa variante"><i class="fa-solid fa-eraser" style="opacity:0.7;"></i> <b style="color:${withMask === withImg && withImg > 0 ? 'var(--success-color)' : 'var(--text-secondary)'}">${withMask}</b>/${withImg}</span>
+        <div class="ed-counter-bar">
+            <span>Carte attive: <b style="color:${activeItems >= 20 ? 'var(--success-color)' : 'var(--text-primary)'}">${activeItems}</b> / ${totalItems}</span>
+            <span class="ed-counter-meta">
+                <span class="ed-variant-pill"><i class="fa-solid fa-layer-group"></i> ${escapeHtml(vName)}</span>
+                <span title="Carte con immagine in questa variante"><i class="fa-solid fa-image"></i> <b style="color:${withImg === visible.length ? 'var(--success-color)' : 'var(--warning-color)'}">${withImg}</b>/${visible.length}</span>
+                <span title="Carte scontornate in questa variante"><i class="fa-solid fa-eraser"></i> <b style="color:${withMask === withImg && withImg > 0 ? 'var(--success-color)' : 'var(--text-secondary)'}">${withMask}</b>/${withImg}</span>
             </span>
             ${editVariant > 0 && missingInVariant > 0 ? `
-            <span style="flex-basis:100%; font-size:0.75rem; background:rgba(245,158,11,0.12); color:var(--warning-color); border:1px solid rgba(245,158,11,0.3); padding:5px 9px; border-radius:8px;">
-                <i class="fa-solid fa-triangle-exclamation"></i> <b>${missingInVariant}</b> item senza immagine propria in questa variante (marcati <b>BASE</b>): nelle attivit&agrave; mostreranno l&rsquo;immagine base.
+            <span class="ed-variant-warn">
+                <i class="fa-solid fa-triangle-exclamation"></i> <b>${missingInVariant}</b> carte senza immagine propria in questa variante (marcate <b>BASE</b>): nelle attivit&agrave; mostreranno l&rsquo;immagine base.
             </span>` : ''}
         </div>
     `;
     const soggettoHtml = soggettiEditorHtml();
     const rigaHtml = (item, idx) => {
         const isSelected = state.activeEditorIndex === idx;
-        const activeStyle = isSelected ? 'border:1px solid var(--accent-color); background:rgba(99, 102, 241, 0.1);' : 'border:1px solid transparent;';
-        const opacityStyle = item.hidden ? 'opacity: 0.6;' : 'opacity: 1;';
-
-        const hasAudio = item.audio ? '<i class="fa-solid fa-volume-high" style="color:var(--success-color); font-size:0.6rem;"></i>' : '';
-        const hasZoom = item.zoomArea ? '<i class="fa-solid fa-crop" style="color:var(--warning-color); font-size:0.6rem;"></i>' : '';
-        const hasSeq = item.seqNumber ? `<i class="fa-solid fa-arrow-down-1-9" style="color:var(--accent-color); font-size:0.6rem;" title="Seq: ${item.seqNumber}"></i>` : '';
-        const hasFront = item.frontMaskUrl ? '<i class="fa-solid fa-box-open" style="color:#f59e0b; font-size:0.6rem;" title="Contenitore (maschera davanti)"></i>' : '';
-
-        // Resolve display URL based on active editing variant
-        let displayUrl = getItemVariantUrl(item, editVariant);
-        const hasVariantImg = hasOwnVariantImage(item, editVariant);
-        // The thumbnail falls back to the base picture so the row is never empty —
-        // say so out loud, otherwise a borrowed image reads as a real one.
-        const borrowedBadge = editVariant > 0 && !hasVariantImg
-            ? `<span title="Nessuna immagine per questa variante: in attivit&agrave; verr&agrave; usata quella base"
-                     style="position:absolute; left:2px; top:2px; font-size:0.5rem; font-weight:700; letter-spacing:0.3px;
-                            background:var(--warning-color); color:#000; padding:1px 4px; border-radius:4px;">BASE</span>`
-            : '';
-        // When "show cut-outs" is on, preview the masked (scontornata) version so
-        // the AI/bulk results are visible. Checkerboard makes transparency obvious.
         const itemMasked = getItemVariantMasked(item, editVariant);
+        const hasVariantImg = hasOwnVariantImage(item, editVariant);
+        const hasAudio = item.audio ? '<span class="ed-status-chip"><i class="fa-solid fa-volume-high"></i> Audio</span>' : '';
+        const hasZoom = item.zoomArea ? '<span class="ed-status-chip"><i class="fa-solid fa-crop"></i> Zoom</span>' : '';
+        const hasSeq = item.seqNumber ? `<span class="ed-status-chip">Seq #${item.seqNumber}</span>` : '';
+        const hasFront = item.frontMaskUrl ? '<span class="ed-status-chip"><i class="fa-solid fa-box-open"></i> Contenitore</span>' : '';
+        const hasMaskChip = itemMasked ? '<span class="ed-status-chip ok">Scontornata</span>' : (!hasVariantImg ? '<span class="ed-status-chip warn">Senza foto</span>' : '');
+        const hasHigh = (editVariant > 0 ? (item.variantOriginalUrls && item.variantOriginalUrls[editVariant]) : item.originalUrl);
+
+        let displayUrl = getItemVariantUrl(item, editVariant);
+        const borrowedBadge = editVariant > 0 && !hasVariantImg
+            ? `<span class="ed-borrowed-badge" title="Nessuna immagine per questa variante: in attivit&agrave; verr&agrave; usata quella base">BASE</span>`
+            : '';
         const showMasked = state._editorShowMasked && itemMasked;
         if (showMasked) displayUrl = itemMasked;
         const thumbBg = showMasked ? 'background:repeating-conic-gradient(#777 0% 25%, #555 0% 50%) 50%/12px 12px;' : '';
+        const menuId = 'ed-item-menu-' + idx;
 
         return `
-        <div class="editor-item" id="ed-row-${idx}" style="${activeStyle} ${opacityStyle} transition:0.2s; cursor:pointer;" onclick="setActiveItem(${idx})">
-            <div class="editor-thumb" style="cursor:pointer; position:relative;${thumbBg}${editVariant > 0 && !hasVariantImg ? ' outline:2px dashed var(--warning-color); outline-offset:-2px;' : ''}" onclick="triggerItemUpload(${idx}); event.stopPropagation();" title="Clicca per caricare">
+        <div class="editor-item ${isSelected ? 'selected' : ''} ${item.hidden ? 'is-hidden' : ''}" id="ed-row-${idx}" onclick="setActiveItem(${idx})">
+            <div class="editor-thumb ${!hasVariantImg ? 'is-missing' : ''}" style="${thumbBg}" onclick="triggerItemUpload(${idx}); event.stopPropagation();" title="Clicca per caricare o seleziona e premi Ctrl+V">
                 <img src="${displayUrl || getPlaceholderUrl(item.label)}" style="width:100%; height:100%; object-fit:${showMasked ? 'contain' : 'cover'}; pointer-events:none;">
                 ${borrowedBadge}
-                <div style="position:absolute; inset:0; background:rgba(0,0,0,0.35); display:flex; justify-content:center; align-items:center; opacity:0;">
-                    <i class="fa-solid fa-camera" style="color:#fff;"></i>
-                </div>
             </div>
             ${state._soggPanel ? `<input type="checkbox" class="sogg-sel" ${(state._soggSel || {})[idx] ? 'checked' : ''} onclick="event.stopPropagation(); toggleSoggSel(${idx}, this.checked)" title="Seleziona per assegnare il soggetto" aria-label="Seleziona per assegnare il soggetto" style="width:20px; height:20px; flex-shrink:0;">` : ''}
             <div class="ed-testi">
                 <input type="text" value="${escapeHtml(item.label)}"
+                    class="ed-label-input"
                     onchange="state.editingItems[${idx}].label=this.value"
                     onfocus="setActiveItem(${idx})"
                     onclick="event.stopPropagation()"
                     placeholder="Etichetta"
-                    style="${item.hidden ? 'text-decoration:line-through; color:#888;' : ''}">
+                    style="${item.hidden ? 'text-decoration:line-through; opacity:0.6;' : ''}">
                 <input type="text" value="${escapeHtml(item.soggetto || '')}" list="sogg-lista"
+                    class="ed-sub-input ${item.soggetto ? 'has-val' : ''}"
                     onchange="setSoggettoItem(${idx}, this.value)"
                     onclick="event.stopPropagation()"
-                    placeholder="Soggetto (es. nonno)" autocomplete="off" aria-label="Soggetto: chi fa l'azione"
-                    style="margin-top:3px; font-size:0.78rem; padding:3px 6px; ${item.soggetto ? 'border-color:var(--accent-color);' : ''}">
+                    placeholder="Soggetto (es. nonno)" autocomplete="off" aria-label="Soggetto: chi fa l'azione">
                 ${state._soggPanel ? `<input type="text" value="${escapeHtml(item.azione || '')}" list="azione-lista"
+                    class="ed-sub-input ${item.azione ? 'has-val' : ''}"
                     onchange="setAzioneItem(${idx}, this.value)"
                     onclick="event.stopPropagation()"
-                    placeholder="Azione (se diversa dall'etichetta)" autocomplete="off" aria-label="Azione o complemento (vuoto: uguale all'etichetta)"
-                    style="margin-top:3px; font-size:0.78rem; padding:3px 6px; ${item.azione ? 'border-color:var(--accent-color);' : ''}">` : ''}
-                <div style="display:flex; gap:2px; margin-top:2px;">${hasAudio}${hasZoom}${hasSeq}${hasFront}</div>
+                    placeholder="Azione (se diversa dall'etichetta)" autocomplete="off" aria-label="Azione o complemento (vuoto: uguale all'etichetta)">` : ''}
+                <div class="ed-status-row">
+                    ${isSelected ? '<span class="ed-status-chip spot">Pronta per Ctrl+V</span>' : ''}
+                    ${hasMaskChip}${hasAudio}${hasZoom}${hasSeq}${hasFront}
+                </div>
             </div>
-            <input type="number" value="${item.seqNumber || ''}" min="1"
-                onchange="state.editingItems[${idx}].seqNumber=this.value?parseInt(this.value):null; renderEditorList();"
-                onclick="event.stopPropagation();"
-                placeholder="#"
-                title="N. Sequenza"
-                style="width:38px; padding:4px; border-radius:6px; background:${item.seqNumber ? 'rgba(99,102,241,0.2)' : 'rgba(var(--shade-rgb),0.2)'}; border:1px solid ${item.seqNumber ? 'var(--accent-color)' : 'var(--glass-border)'}; color:${item.seqNumber ? 'var(--accent-color)' : '#888'}; font-size:0.8rem; text-align:center; font-weight:bold;">
-            <button class="btn btn-ghost" style="padding:6px;" onclick="openPollinationsGenerator(${idx}); event.stopPropagation();" title="Cerca o genera immagine">
-                <i class="fa-solid fa-wand-magic-sparkles" style="font-size:0.8rem; ${item.url ? 'opacity:0.4' : 'color:var(--accent-color); opacity:0.8'}"></i>
-            </button>
-            <button class="btn btn-ghost btn-varianti-ai" style="padding:6px;" onclick="variantiAIRiga(${idx}); event.stopPropagation();" title="Genera N varianti di questa immagine con l'AI">
-                <i class="fa-solid fa-clone" style="font-size:0.8rem; color:#34d399; opacity:0.85;"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="openAiStudioPrompt(${idx}); event.stopPropagation();" title="Prompt per AI Studio / Gemini (gratis)">
-                <i class="fa-solid fa-clipboard" style="font-size:0.8rem; color:#22d3ee; opacity:0.85;"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="triggerAudioUpload(${idx}); event.stopPropagation();" title="Carica Audio">
-                <i class="fa-solid fa-music" style="font-size:0.8rem; ${item.audio ? 'color:var(--success-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="scontornaEditorItem(${idx}); event.stopPropagation();" title="${itemMasked ? 'Scontorno OK per «' + vName + '» (clicca per rifare)' : 'Rimuovi sfondo (' + vName + ')'}">
-                <i class="fa-solid fa-eraser" style="font-size:0.8rem; ${itemMasked ? 'color:var(--success-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="highlightEditorItem(${idx}); event.stopPropagation();" title="Evidenzia soggetto (resto in bianco e nero)">
-                <i class="fa-solid fa-highlighter" style="font-size:0.8rem; ${(editVariant > 0 ? (item.variantOriginalUrls && item.variantOriginalUrls[editVariant]) : item.originalUrl) ? 'color:var(--warning-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="openZoomEditor(${idx}); event.stopPropagation();" title="Imposta Area Zoom">
-                <i class="fa-solid fa-crop" style="font-size:0.8rem; ${item.zoomArea ? 'color:var(--warning-color)' : 'opacity:0.4'}"></i>
-            </button>
-            <button class="btn btn-ghost" style="padding:6px;" onclick="toggleItemVisibility(${idx}); event.stopPropagation();" title="${item.hidden ? 'Mostra' : 'Nascondi'}">
-                <i class="fa-solid ${item.hidden ? 'fa-eye-slash' : 'fa-eye'}" style="${item.hidden ? 'color:#888' : 'color:var(--success-color)'}"></i>
-            </button>
-            <button class="btn btn-danger" style="padding:6px;" onclick="deleteEditorItem(${idx}); event.stopPropagation();">
-                <i class="fa-solid fa-minus"></i>
-            </button>
+            <div class="ed-row-actions" onclick="event.stopPropagation()">
+                <button type="button" class="btn btn-ghost ed-act-btn" onclick="openPollinationsGenerator(${idx})" title="Cerca o genera immagine">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i><span class="ed-act-lbl">Immagine</span>
+                </button>
+                <button type="button" class="btn btn-ghost ed-act-btn ed-act-scont" onclick="scontornaEditorItem(${idx})" title="${itemMasked ? 'Scontorno OK per «' + vName + '» (clicca per rifare)' : 'Rimuovi sfondo (' + vName + ')'}">
+                    <i class="fa-solid fa-eraser"></i><span class="ed-act-lbl">${itemMasked ? 'Rifinisci' : 'Scontorna'}</span>
+                </button>
+                <div class="app-popover-wrap" data-popover-wrap>
+                    <button type="button" class="btn btn-ghost ed-act-more" onclick="toggleAppPopover('${menuId}', event)" title="Altre azioni carta" aria-label="Altre azioni carta">
+                        <i class="fa-solid fa-ellipsis-vertical"></i>
+                    </button>
+                    <div id="${menuId}" class="app-popover hidden">
+                        <button type="button" class="btn-varianti-ai" onclick="closeAppPopovers(); variantiAIRiga(${idx})"><i class="fa-solid fa-clone"></i> Genera N varianti AI</button>
+                        <button type="button" onclick="closeAppPopovers(); openAiStudioPrompt(${idx})"><i class="fa-solid fa-clipboard"></i> Prompt per AI Studio</button>
+                        <button type="button" onclick="closeAppPopovers(); scontornaEditorItem(${idx})"><i class="fa-solid fa-eraser"></i> ${itemMasked ? 'Rifinisci scontorno' : 'Scontorna sfondo'}</button>
+                        <button type="button" onclick="closeAppPopovers(); triggerAudioUpload(${idx})"><i class="fa-solid fa-music"></i> ${item.audio ? 'Cambia audio' : 'Aggiungi audio'}</button>
+                        <button type="button" onclick="closeAppPopovers(); highlightEditorItem(${idx})"><i class="fa-solid fa-highlighter"></i> ${hasHigh ? 'Modifica evidenziazione' : 'Evidenzia soggetto'}</button>
+                        <button type="button" onclick="closeAppPopovers(); openZoomEditor(${idx})"><i class="fa-solid fa-crop"></i> Area Zoom</button>
+                        <div class="app-popover-seq" onclick="event.stopPropagation()">
+                            <span>N. sequenza</span>
+                            <input type="number" value="${item.seqNumber || ''}" min="1"
+                                onchange="state.editingItems[${idx}].seqNumber=this.value?parseInt(this.value):null; renderEditorList();"
+                                placeholder="#">
+                        </div>
+                        <button type="button" onclick="closeAppPopovers(); toggleItemVisibility(${idx})"><i class="fa-solid ${item.hidden ? 'fa-eye' : 'fa-eye-slash'}"></i> ${item.hidden ? 'Mostra carta' : 'Nascondi carta'}</button>
+                        <div class="app-popover-sep"></div>
+                        <button type="button" class="pericolo" onclick="closeAppPopovers(); deleteEditorItem(${idx})"><i class="fa-solid fa-trash"></i> Elimina carta</button>
+                    </div>
+                </div>
+            </div>
         </div>`;
     };
-    const listHtml = state._soggPanel ? raggruppatoHtml(rigaHtml) : state.editingItems.map((item, idx) => rigaHtml(item, idx)).join('');
+
+    const listHtml = state._soggPanel
+        ? raggruppatoHtml(rigaHtml)
+        : state.editingItems
+            .map((item, idx) => ({ item, idx }))
+            .filter(({ item }) => !state._editorFilterMissing || !hasOwnVariantImage(item, editVariant))
+            .map(({ item, idx }) => rigaHtml(item, idx))
+            .join('') || '<p style="text-align:center; opacity:0.6; padding:30px;">Nessuna carta corrisponde al filtro.</p>';
 
     container.innerHTML = counterHtml + soggettoHtml + listHtml;
 }

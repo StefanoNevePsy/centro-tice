@@ -139,7 +139,7 @@
                 const t = v.targetId ? att.target.find((x) => x.id === v.targetId) : null;
                 const senza = !(att.target || []).length;
                 const prima = t || senza ? P.criterioDi(p, att, t) : null;
-                if (t && !t.inizio) t.inizio = b.data;
+                if (t && (!t.inizio || t.inizio > b.data)) t.inizio = b.data;
                 const giaIn = controlla.some((c) => c.att === att);
                 // con più prese dati: quali erano già a criterio, per avvisare di quelle nuove
                 const primaM = misure(att).map((x) => x.mantenimento || !!P.criterioRaggiunto(P.sedute(p, att, t || undefined, x.id), att.criterio));

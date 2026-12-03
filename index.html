@@ -32,18 +32,12 @@
     <div id="tice" class="tice" aria-live="polite"></div>
 
     <div class="app-shell">
-        <header>
+        <header class="app-topbar">
             <h1><button class="tice-torna" onclick="TiceHome.apri()" title="Torna alla presa dati">
                 <img class="logo-scuro" src="img/tice/logo-bianco.svg" alt=""><img class="logo-chiaro" src="img/tice/logo-scuro.svg" alt="">
                 <span>Presa dati</span></button></h1>
 
             <div class="header-actions">
-                <a class="btn-icon" href="privacy.html" target="_blank" rel="noopener" title="Informativa privacy" aria-label="Informativa privacy"><i class="fa-solid fa-shield-halved"></i></a>
-                <!-- INFO BUTTON -->
-                <button class="btn-icon" onclick="window.openInstructions()" title="Manuale Utente" style="z-index:100; position:relative; border-color:var(--accent-color); color:var(--accent-color);">
-                    <i class="fa-solid fa-info"></i>
-                </button>
-
                 <!-- PATIENT SELECTOR -->
                 <div class="patient-selector-wrapper">
                     <div class="custom-dropdown" id="patient-dropdown">
@@ -57,27 +51,28 @@
                     <input type="file" id="patient-photo-upload" class="hidden" accept="image/*" onchange="onPatientPhotoSelected(this)">
                 </div>
 
-                <!-- ACTION BUTTONS -->
-                <button class="btn-icon btn-icon-labeled" onclick="openPatients()" title="Gestione Pazienti" style="color:var(--success-color); border-color:rgba(16, 185, 129, 0.3);">
-                    <i class="fa-solid fa-user-doctor"></i>
-                    <span class="btn-icon-hint">Pazienti</span>
-                </button>
-                <button class="btn-icon btn-icon-labeled" onclick="openLibrary()" title="Gestione Archivi">
+                <!-- ARCHIVIO SET (azione primaria sempre visibile) -->
+                <button class="btn-icon btn-icon-labeled" onclick="openLibrary()" title="Archivio Set">
                     <i class="fa-solid fa-folder-open"></i>
                     <span id="lib-count" class="badge-count">0</span>
                     <span class="btn-icon-hint">Archivio</span>
                 </button>
-                <button class="btn-icon btn-icon-labeled" onclick="openFirebaseSettings()" title="Firebase Sync" style="color:var(--warning-color); border-color:rgba(245,158,11,0.3);">
-                    <i class="fa-solid fa-cloud"></i>
-                    <span class="btn-icon-hint">Sync</span>
-                </button>
-                <button class="btn-icon btn-icon-labeled" onclick="openSettings()" title="Impostazioni">
-                    <i class="fa-solid fa-gear"></i>
-                    <span class="btn-icon-hint">Opzioni</span>
-                </button>
-                <button class="btn-icon" onclick="toggleFullScreen()" title="Schermo Intero">
-                    <i class="fa-solid fa-expand" id="fs-icon"></i>
-                </button>
+
+                <!-- MENU ALTRO (raccoglie le funzioni secondarie: Opzioni, Cartella avanzata, Manuale, Sync, Privacy, Schermo intero) -->
+                <div class="app-popover-wrap" data-popover-wrap>
+                    <button class="btn-icon" onclick="toggleAppPopover('header-more-menu', event)" title="Altre opzioni" aria-label="Altre opzioni">
+                        <i class="fa-solid fa-ellipsis-vertical"></i>
+                    </button>
+                    <div id="header-more-menu" class="app-popover hidden">
+                        <button type="button" onclick="closeAppPopovers(); openSettings()"><i class="fa-solid fa-gear"></i> Impostazioni</button>
+                        <button type="button" onclick="closeAppPopovers(); openPatients()"><i class="fa-solid fa-user-doctor"></i> Cartella avanzata</button>
+                        <button type="button" onclick="closeAppPopovers(); window.openInstructions()"><i class="fa-solid fa-book-open"></i> Manuale utente</button>
+                        <button type="button" onclick="closeAppPopovers(); toggleFullScreen()"><i class="fa-solid fa-expand" id="fs-icon"></i> Schermo intero</button>
+                        <div class="app-popover-sep"></div>
+                        <button type="button" onclick="closeAppPopovers(); openFirebaseSettings()"><i class="fa-solid fa-cloud"></i> Sync diretto (personale)</button>
+                        <a href="privacy.html" target="_blank" rel="noopener" onclick="closeAppPopovers()"><i class="fa-solid fa-shield-halved"></i> Informativa privacy</a>
+                    </div>
+                </div>
             </div>
         </header>
 
@@ -86,7 +81,7 @@
             <div class="select-wrapper">
                 <label>
                     <i class="fa-solid fa-gamepad"></i> Attivit&agrave;
-                    <button onclick="openActivityLayout()" style="background:none; border:none; color:var(--text-secondary); cursor:pointer; font-size:0.75rem; padding:2px 5px; margin-left:4px; opacity:0.7;" title="Gestisci attivit&agrave;">
+                    <button onclick="openActivityLayout()" class="ctrl-inline-gear" title="Gestisci attivit&agrave;">
                         <i class="fa-solid fa-gear"></i>
                     </button>
                 </label>
@@ -116,7 +111,7 @@
             <!-- Tag selector (shown for pool modes) -->
             <div class="select-wrapper hidden" style="flex: 2;" id="tag-selector-wrapper">
                 <label><i class="fa-solid fa-tags"></i> Seleziona Tag</label>
-                <div id="pool-tag-selector" style="display:flex; gap:6px; flex-wrap:wrap; padding:6px; background:rgba(var(--shade-rgb),0.2); border-radius:8px; min-height:40px; align-items:center;">
+                <div id="pool-tag-selector" class="pool-tag-selector">
                     <span style="color:var(--text-secondary); font-size:0.8rem;">Scegli un'attivit&agrave; Pool...</span>
                 </div>
             </div>
@@ -166,24 +161,22 @@
                     <label><i class="fa-solid fa-clipboard-check"></i> Tipo</label>
                     <input type="hidden" id="session-type-select" value="independent">
                     <button type="button" id="session-type-toggle" onclick="toggleSessionType()" title="Tocca per cambiare tipo di seduta"
-                            style="width:100%; padding:8px 10px; border-radius:var(--radius-sm); border:1px solid var(--glass-border); background:rgba(16,185,129,0.15); color:var(--success-color); font-size:0.9rem; font-weight:600; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px; white-space:nowrap;">
+                            class="session-type-btn">
                         <i class="fa-solid fa-user-check"></i> Indipendente
                     </button>
                 </div>
 
                 <div class="select-wrapper" id="td-seconds-wrapper" style="max-width: 118px; display:none;">
                     <label><i class="fa-solid fa-stopwatch"></i> Secondi</label>
-                    <div style="display:flex; align-items:center; gap:2px;">
-                        <button type="button" onclick="stepTDSeconds(-1)" title="Meno secondi"
-                                style="width:28px; height:34px; border-radius:var(--radius-sm) 0 0 var(--radius-sm); border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.06); color:var(--warning-color); font-size:1rem; cursor:pointer;">&minus;</button>
-                        <input type="number" id="td-seconds-ctrl" value="5" min="1" max="30" style="padding:8px 2px; border-radius:0; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); border-left:none; border-right:none; color:var(--text-primary); font-size:0.95rem; font-weight:700; width:40px; text-align:center;">
-                        <button type="button" onclick="stepTDSeconds(1)" title="Pi&ugrave; secondi"
-                                style="width:28px; height:34px; border-radius:0 var(--radius-sm) var(--radius-sm) 0; border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.06); color:var(--warning-color); font-size:1rem; cursor:pointer;">+</button>
+                    <div class="td-stepper">
+                        <button type="button" onclick="stepTDSeconds(-1)" title="Meno secondi">&minus;</button>
+                        <input type="number" id="td-seconds-ctrl" value="5" min="1" max="30">
+                        <button type="button" onclick="stepTDSeconds(1)" title="Pi&ugrave; secondi">+</button>
                     </div>
                 </div>
             </div>
 
-            <button class="btn-icon" onclick="startGame()" title="Riavvia Sessione" style="margin-top: 18px; background: var(--accent-color); border:none; color:white;">
+            <button class="btn-icon ctrl-restart-btn" onclick="startGame()" title="Riavvia Sessione">
                 <i class="fa-solid fa-rotate-right"></i>
             </button>
         </div>
@@ -191,22 +184,10 @@
         <!-- GAME STAGE -->
         <div id="game-stage">
             <canvas id="pointer-canvas"></canvas>
-            <div class="empty-state">
-                <i class="fa-solid fa-shapes empty-state-icon"></i>
-                <p class="empty-state-text">Seleziona un'<b>Attivit&agrave;</b> e un <b>Set</b><br>per iniziare la sessione clinica.</p>
-                <div class="empty-state-steps">
-                    <div class="empty-state-step">
-                        <span class="empty-state-step-num">1</span>
-                        <span>Attivit&agrave;</span>
-                    </div>
-                    <div class="empty-state-step">
-                        <span class="empty-state-step-num">2</span>
-                        <span>Set / Tag</span>
-                    </div>
-                    <div class="empty-state-step">
-                        <span class="empty-state-step-num">3</span>
-                        <span>Inizia</span>
-                    </div>
+            <div id="games-launchpad" class="games-launchpad">
+                <div class="empty-state">
+                    <i class="fa-solid fa-shapes empty-state-icon"></i>
+                    <p class="empty-state-text">Seleziona un'<b>Attivit&agrave;</b> e un <b>Set</b><br>per iniziare la sessione clinica.</p>
                 </div>
             </div>
         </div>
@@ -227,7 +208,7 @@
         <div class="notebook-side-panel-body" id="notebook-panel-body"></div>
     </div>
 
-    <!-- FLOATING CONTROLS -->
+    <!-- FLOATING CONTROLS (flottanti e nascondibili, in stile Taccuino) -->
     <div class="global-floating-controls">
         <!-- Scoring -->
         <div id="scoring-controls" class="control-row hidden">
@@ -244,9 +225,9 @@
                     P
                 </button>
             </div>
-            <div style="background:rgba(var(--shade-rgb),0.5); padding:5px 10px; border-radius:10px; color:var(--text-primary); font-size:0.8rem; display:flex; flex-direction:column; align-items:center; justify-content:center; min-width: 60px;">
-                <span id="score-display" style="font-weight:bold; font-size:1.1rem;">0/0</span>
-                <span style="font-size:0.6rem; opacity:0.8; letter-spacing:1px;">SCORE</span>
+            <div class="score-pill-box">
+                <span id="score-display">0/0</span>
+                <span class="score-pill-label">SCORE</span>
             </div>
             <button class="btn-score success" onclick="recordResponse(true)" title="Risposta Corretta (Tasto V)">
                 <i class="fa-solid fa-check"></i>
@@ -255,45 +236,45 @@
 
         <div id="session-name-wrapper" class="hidden" style="pointer-events:auto; display:flex; align-items:center; gap:6px;">
             <div class="custom-autocomplete-wrap">
-                <input type="text" id="session-name-input" placeholder="Nome sessione (opzionale)" autocomplete="off" style="padding:8px 12px; border-radius:12px; background:var(--glass-bg); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.8rem; width:200px; backdrop-filter:blur(8px);">
+                <input type="text" id="session-name-input" placeholder="Nome sessione (opzionale)" autocomplete="off" class="session-name-field">
                 <div class="custom-ac-panel" id="session-name-input-ac-panel"></div>
             </div>
         </div>
 
-        <button class="btn-float hidden" id="btn-save-session" onclick="confirmSaveSession()" style="background:#2563eb;" title="Salva Dati">
+        <button class="btn-float hidden" id="btn-save-session" onclick="confirmSaveSession()" title="Salva Dati">
             <i class="fa-solid fa-floppy-disk"></i>
         </button>
 
-        <!-- Collapsible FAB menu (tools) -->
+        <!-- Collapsible FAB menu (tools con etichette leggibili) -->
         <div id="fab-menu-container" style="pointer-events:auto; position:relative;">
-            <div id="fab-menu-items" class="fab-menu-items fab-collapsed" style="display:flex; flex-direction:column-reverse; gap:10px; margin-bottom:10px;">
-                <button class="btn-float hidden" id="btn-undo-marker" onclick="removeLastMarker()" title="Annulla Ultimo (Ctrl+Z)">
-                    <i class="fa-solid fa-rotate-left"></i>
+            <div id="fab-menu-items" class="fab-menu-items fab-collapsed">
+                <button class="btn-float fab-tool-item hidden" id="btn-undo-marker" onclick="removeLastMarker()" title="Annulla Ultimo (Ctrl+Z)">
+                    <i class="fa-solid fa-rotate-left"></i><span class="fab-tool-lbl">Annulla</span>
                 </button>
-                <button class="btn-float hidden" id="btn-toggle-labels" onclick="toggleLabelsVisibility()" title="Mostra/Nascondi Etichette (E)">
-                    <i class="fa-solid fa-font"></i>
+                <button class="btn-float fab-tool-item hidden" id="btn-toggle-labels" onclick="toggleLabelsVisibility()" title="Mostra/Nascondi Etichette (E)">
+                    <i class="fa-solid fa-font"></i><span class="fab-tool-lbl">Etichette</span>
                 </button>
-                <button class="btn-float" id="btn-toggle-score-buttons" onclick="toggleScoreButtonsVisibility()" title="Nascondi V/X/P (mantieni contatore)">
-                    <i class="fa-solid fa-eye-slash"></i>
+                <button class="btn-float fab-tool-item" id="btn-toggle-score-buttons" onclick="toggleScoreButtonsVisibility()" title="Nascondi V/X/P (mantieni contatore)">
+                    <i class="fa-solid fa-eye-slash"></i><span class="fab-tool-lbl">Tasti V/P/X</span>
                 </button>
-                <button class="btn-float" id="btn-pointer-pen" onclick="togglePointerPen()" title="Puntatore/Penna (Tasto D)">
-                    <i class="fa-solid fa-pen-fancy"></i>
+                <button class="btn-float fab-tool-item" id="btn-pointer-pen" onclick="togglePointerPen()" title="Puntatore/Penna (Tasto D)">
+                    <i class="fa-solid fa-pen-fancy"></i><span class="fab-tool-lbl">Penna</span>
                 </button>
-                <button class="btn-float" id="btn-global-lock" onclick="toggleGlobalScrollLock()" title="Blocca Schermo (Tasto L)">
-                    <i class="fa-solid fa-lock-open"></i>
+                <button class="btn-float fab-tool-item" id="btn-global-lock" onclick="toggleGlobalScrollLock()" title="Blocca Schermo (Tasto L)">
+                    <i class="fa-solid fa-lock-open"></i><span class="fab-tool-lbl">Blocco</span>
                 </button>
-                <button class="btn-float" id="btn-notebook-panel" onclick="toggleNotebookHandle()" title="Quaderno Appunti Laterale">
-                    <i class="fa-solid fa-book-open"></i>
+                <button class="btn-float fab-tool-item" id="btn-notebook-panel" onclick="toggleNotebookHandle()" title="Quaderno Appunti Laterale">
+                    <i class="fa-solid fa-book-open"></i><span class="fab-tool-lbl">Appunti</span>
                 </button>
-                <button class="btn-float" id="btn-visual-prompts" onclick="toggleVisualPromptBar()" title="Prompt Visivi Bambino" style="background:rgba(59,130,246,0.8);">
-                    <i class="fa-solid fa-hand-pointer"></i>
+                <button class="btn-float fab-tool-item" id="btn-visual-prompts" onclick="toggleVisualPromptBar()" title="Prompt Visivi Bambino">
+                    <i class="fa-solid fa-hand-pointer"></i><span class="fab-tool-lbl">Prompt visivi</span>
                 </button>
-                <button class="btn-float" id="btn-game-fullscreen" onclick="toggleGameFullscreen()" title="Area di Gioco a Schermo Intero (Tasto F)">
-                    <i class="fa-solid fa-up-right-and-down-left-from-center" id="game-fs-icon"></i>
+                <button class="btn-float fab-tool-item" id="btn-game-fullscreen" onclick="toggleGameFullscreen()" title="Area di Gioco a Schermo Intero (Tasto F)">
+                    <i class="fa-solid fa-up-right-and-down-left-from-center" id="game-fs-icon"></i><span class="fab-tool-lbl">Schermo intero</span>
                 </button>
             </div>
-            <button class="btn-float" id="fab-toggle-btn" onclick="toggleFabMenu()" title="Strumenti" style="background:var(--accent-color); border:none; z-index:10;">
-                <i class="fa-solid fa-wrench" id="fab-toggle-icon"></i>
+            <button class="btn-float" id="fab-toggle-btn" onclick="toggleFabMenu()" title="Strumenti">
+                <i class="fa-solid fa-sliders" id="fab-toggle-icon"></i>
             </button>
         </div>
     </div>
@@ -326,21 +307,40 @@
     <!-- MODAL: LIBRARY -->
     <div id="modal-library" class="modal-fs">
         <div class="modal-header">
-            <h2><i class="fa-solid fa-folder-tree"></i> Archivio Set</h2>
+            <h2><i class="fa-solid fa-folder-tree"></i> Archivio dei set</h2>
             <button class="btn btn-danger" onclick="closeLibrary()">Chiudi</button>
         </div>
         <div class="modal-body">
-            <div style="display:flex; gap:10px; margin-bottom: 20px; flex-wrap:wrap;">
-                <button class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo Set</button>
-                <button class="btn btn-primary" onclick="openGeminiGenerator()" style="background:linear-gradient(135deg, #4f46e5, #7c3aed);"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera con AI</button>
-                <button class="btn btn-ghost" onclick="exportAllSets()"><i class="fa-solid fa-file-arrow-down"></i> Backup</button>
-                <button class="btn btn-ghost" onclick="document.getElementById('file-upload').click()"><i class="fa-solid fa-file-arrow-up"></i> Importa</button>
+            <div class="lib-actions-bar">
+                <button class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo set</button>
+                <button class="btn btn-ghost" onclick="openGeminiGenerator()"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera con AI</button>
+                <div class="app-popover-wrap" data-popover-wrap>
+                    <button type="button" class="btn btn-ghost" onclick="toggleAppPopover('lib-transfer-menu', event)">
+                        <i class="fa-solid fa-arrow-right-arrow-left"></i> Importa / Condividi <i class="fa-solid fa-chevron-down" style="font-size:0.7em; opacity:0.65;"></i>
+                    </button>
+                    <div id="lib-transfer-menu" class="app-popover hidden">
+                        <button type="button" onclick="closeAppPopovers(); exportAllSets()"><i class="fa-solid fa-file-arrow-down"></i> Backup completo (ZIP)</button>
+                        <button type="button" onclick="closeAppPopovers(); document.getElementById('file-upload').click()"><i class="fa-solid fa-file-arrow-up"></i> Importa set da file</button>
+                        <div class="app-popover-sep"></div>
+                        <button type="button" onclick="closeAppPopovers(); openQuickShare()"><i class="fa-solid fa-share-from-square"></i> Quick Share</button>
+                        <button type="button" onclick="closeAppPopovers(); openP2PSync()"><i class="fa-solid fa-wifi"></i> Sync Diretto (P2P)</button>
+                        <button type="button" onclick="closeAppPopovers(); openOfflineShare()"><i class="fa-solid fa-tower-broadcast"></i> Condivisione Offline</button>
+                    </div>
+                </div>
                 <input type="file" id="file-upload" class="hidden" accept=".json,.zip" onchange="importSets(this)">
-                <button class="btn btn-ghost" onclick="openQuickShare()" style="border-color:rgba(251,191,36,0.3); color:var(--warning-color);"><i class="fa-solid fa-share-from-square"></i> Quick Share</button>
-                <button class="btn btn-ghost" onclick="openP2PSync()" style="border-color:rgba(99,102,241,0.3); color:var(--accent-color);"><i class="fa-solid fa-wifi"></i> Sync Diretto</button>
-                <button class="btn btn-ghost" onclick="openOfflineShare()" style="border-color:rgba(16,185,129,0.3); color:var(--success-color);"><i class="fa-solid fa-tower-broadcast"></i> Offline</button>
             </div>
-            <div id="lib-sort-bar" class="lib-sort-bar"></div>
+
+            <div class="lib-filter-row">
+                <div class="lib-search-wrap">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" id="lib-search-input" placeholder="Cerca per nome, categoria o tag..." oninput="onLibSearchInput(this.value)" autocomplete="off">
+                </div>
+                <div class="lib-filter-controls">
+                    <div id="lib-sort-bar" class="lib-sort-bar"></div>
+                    <button type="button" id="lib-filter-missing" class="lib-pill-toggle" onclick="toggleLibFilterMissing()">Foto mancanti</button>
+                </div>
+            </div>
+
             <div id="lib-list"></div>
         </div>
     </div>
@@ -349,72 +349,120 @@
     <div id="modal-editor" class="modal-fs">
         <div class="modal-header">
             <h2>Modifica Set</h2>
-            <div style="display:flex; gap:10px;">
-                <button class="btn btn-success" onclick="saveEditorChanges()">Salva & Torna a Lista</button>
+            <div class="ed-header-actions">
                 <button class="btn btn-ghost" onclick="closeEditor()">Annulla</button>
+                <button class="btn btn-success" onclick="saveEditorChanges()"><i class="fa-solid fa-check"></i> Salva</button>
             </div>
         </div>
 
         <div class="modal-body">
-            <div style="background: rgba(var(--shade-rgb),0.2); padding:15px; border-radius:12px; margin-bottom:20px;">
-                <label style="font-size:0.8rem; color:var(--text-muted);">Nome del Set</label>
-                <div style="display:flex; gap:10px; align-items:flex-start; margin-bottom:10px;">
-                    <div id="edit-cover-slot" style="flex-shrink:0;"></div>
-                    <div style="flex:1; min-width:0;">
-                        <input type="text" id="edit-set-name" style="margin-bottom:4px; font-size:1.2rem; font-weight:bold;">
-                        <div id="edit-cover-hint" style="font-size:0.68rem; color:var(--text-muted); min-height:14px;"></div>
+            <!-- Segmento 2 schede: Carte (aperta subito) | Impostazioni set -->
+            <div class="ed-top-bar">
+                <div class="ed-seg" role="tablist" aria-label="Sezioni dell'editor">
+                    <button type="button" id="ed-tab-carte" class="active" role="tab" aria-selected="true" onclick="switchEditorTab('carte')">
+                        Carte <span id="ed-tab-carte-count"></span>
+                    </button>
+                    <button type="button" id="ed-tab-impostazioni" role="tab" aria-selected="false" onclick="switchEditorTab('impostazioni')">
+                        Impostazioni set
+                    </button>
+                </div>
+            </div>
+
+            <!-- SCHEDA 1: CARTE -->
+            <div id="editor-panel-carte" class="ed-tab-panel">
+                <div class="ed-variant-strip">
+                    <div id="edit-variant-container"></div>
+                </div>
+
+                <div class="ed-bulk-toolbar">
+                    <button class="btn btn-primary" onclick="addNewItem()"><i class="fa-solid fa-plus"></i> Aggiungi carta</button>
+                    <button class="btn btn-ghost" onclick="document.getElementById('bulk-upload').click()"><i class="fa-solid fa-images"></i> Carica foto (Bulk)</button>
+                    <input type="file" id="bulk-upload" class="hidden" multiple accept="image/*" onchange="bulkUploadImages(this)">
+
+                    <div class="app-popover-wrap" data-popover-wrap>
+                        <button type="button" class="btn btn-ghost" onclick="toggleAppPopover('ed-ai-menu', event)">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> Strumenti AI &amp; Bulk <i class="fa-solid fa-chevron-down" style="font-size:0.7em; opacity:0.65;"></i>
+                        </button>
+                        <div id="ed-ai-menu" class="app-popover app-popover-left hidden">
+                            <button type="button" onclick="closeAppPopovers(); openBulkPollinations()"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera immagini AI (mancanti)</button>
+                            <button type="button" onclick="closeAppPopovers(); aiBatchScontornoEditor()"><i class="fa-solid fa-robot"></i> Scontorno AI (Bulk)</button>
+                            <button type="button" onclick="closeAppPopovers(); aiBatchHighlightEditor()"><i class="fa-solid fa-highlighter"></i> Evidenzia soggetto AI (Bulk)</button>
+                            <button type="button" id="btn-batch-scontorno" onclick="closeAppPopovers(); batchScontornoEditor()"><i class="fa-solid fa-eraser"></i> Scontorno rapido (tutti)</button>
+                            <button type="button" onclick="closeAppPopovers(); openScontornoSettings()"><i class="fa-solid fa-sliders"></i> Tolleranza scontorno</button>
+                            <div class="app-popover-sep"></div>
+                            <button type="button" onclick="closeAppPopovers(); toggleBulkAddPanel()"><i class="fa-solid fa-list"></i> Aggiungi da elenco testo</button>
+                            <button type="button" id="btn-toggle-masked" onclick="closeAppPopovers(); toggleEditorShowMasked()"><i class="fa-solid fa-eye"></i> Mostra scontornate</button>
+                            <div class="app-popover-sep"></div>
+                            <button type="button" class="pericolo" onclick="closeAppPopovers(); clearAllScontorni()"><i class="fa-solid fa-broom"></i> Azzera scontorni</button>
+                        </div>
+                    </div>
+
+                    <button type="button" id="ed-filter-missing-btn" class="lib-pill-toggle" onclick="toggleEditorFilterMissing()">Solo senza foto</button>
+                </div>
+
+                <div id="bulk-add-panel" class="hidden ed-bulk-add-box">
+                    <textarea id="bulk-add-textarea" rows="5" placeholder="Scrivi un nome per riga&#10;es:&#10;Mela&#10;Pera&#10;Banana"></textarea>
+                    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:8px;">
+                        <button class="btn btn-ghost" onclick="toggleBulkAddPanel()">Chiudi</button>
+                        <button class="btn btn-primary" onclick="bulkAddItems()"><i class="fa-solid fa-plus"></i> Aggiungi tutti</button>
                     </div>
                 </div>
 
-                <label style="font-size:0.8rem; color:var(--text-muted);"><i class="fa-solid fa-folder"></i> Categoria</label>
-                <div style="display:flex; gap:8px; margin-bottom:10px;">
-                    <select id="edit-set-category" onchange="onEditCategoryChange(this)" style="flex:1; margin-bottom:0;"></select>
-                    <input type="text" id="edit-set-category-custom" placeholder="Nome categoria..." style="flex:1; margin-bottom:0; display:none;">
+                <div id="editor-list"></div>
+
+                <div class="ed-bottom-add">
+                    <button class="btn btn-primary" style="flex:1;" onclick="addNewItem()"><i class="fa-solid fa-plus"></i> Aggiungi carta</button>
+                    <button class="btn btn-ghost" onclick="toggleBulkAddPanel()"><i class="fa-solid fa-list"></i> Aggiungi da elenco</button>
                 </div>
-
-                <label style="font-size:0.8rem; color:var(--text-muted);">Modalit&agrave; Compatibili</label>
-                <div class="mode-tags" id="edit-modes-container"></div>
-
-                <!-- TAG EDITOR (Phase 1.c) -->
-                <label style="font-size:0.8rem; color:var(--text-muted); margin-top:12px; display:block;">
-                    <i class="fa-solid fa-tags"></i> Tag Semantici
-                    <span style="font-size:0.7rem; opacity:0.6;">(es. animali, verbi, colori)</span>
-                </label>
-                <div id="edit-tags-container"></div>
-
-                <!-- IMAGE QUALITY -->
-                <label style="font-size:0.8rem; color:var(--text-muted); margin-top:12px; display:block;">
-                    <i class="fa-solid fa-image"></i> Qualit&agrave; Immagini
-                    <span style="font-size:0.7rem; opacity:0.6;">(compressione WebP all'upload)</span>
-                </label>
-                <div id="edit-image-quality-container" style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"></div>
-
-                <!-- VARIANT MANAGEMENT -->
-                <label style="font-size:0.8rem; color:var(--text-muted); margin-top:12px; display:block;">
-                    <i class="fa-solid fa-layer-group"></i> Varianti Immagine
-                    <span style="font-size:0.7rem; opacity:0.6;">(stesse etichette, immagini diverse)</span>
-                </label>
-                <div id="edit-variant-container" style="margin-top:6px;"></div>
             </div>
-            <div style="margin-bottom:20px; border-bottom:1px solid rgba(var(--ink-rgb),0.1); padding-bottom:15px; display:flex; gap:8px; flex-wrap:wrap;">
-                 <button class="btn btn-ghost" onclick="document.getElementById('bulk-upload').click()"><i class="fa-solid fa-images"></i> Carica Immagini (Bulk)</button>
-                 <input type="file" id="bulk-upload" class="hidden" multiple accept="image/*" onchange="bulkUploadImages(this)">
-                 <button class="btn btn-ghost" onclick="openBulkPollinations()" style="color:var(--accent-color); border-color:rgba(99,102,241,0.3);"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera Immagini AI</button>
-                 <button class="btn btn-ghost" onclick="aiBatchScontornoEditor()" style="color:#a78bfa; border-color:rgba(167,139,250,0.3);" title="Rimuovi lo sfondo a tutte le immagini con l'AI (modello caricato una volta)"><i class="fa-solid fa-robot"></i> Scontorno AI (Bulk)</button>
-                 <button class="btn btn-ghost" onclick="aiBatchHighlightEditor()" style="color:#a78bfa; border-color:rgba(167,139,250,0.3);" title="Evidenzia il soggetto in tutte le immagini (resto in bianco e nero)"><i class="fa-solid fa-highlighter"></i> Evidenzia AI (Bulk)</button>
-                 <button class="btn btn-ghost" onclick="clearAllScontorni()" style="color:#f87171; border-color:rgba(248,113,113,0.3);" title="Rimuovi tutti gli scontorni gi&agrave; fatti (per rifarli)"><i class="fa-solid fa-broom"></i> Azzera scontorni</button>
-                 <button id="btn-toggle-masked" class="btn btn-ghost" onclick="toggleEditorShowMasked()" title="Mostra le immagini scontornate (anteprima maschere AI)"><i class="fa-solid fa-eye"></i> Mostra scontornate</button>
-            </div>
-            <div id="editor-list"></div>
-            <div style="display:flex; gap:8px; margin-top:20px;">
-                <button class="btn btn-primary" style="flex:1; padding:15px;" onclick="addNewItem()"><i class="fa-solid fa-plus"></i> Aggiungi Carta</button>
-                <button class="btn btn-ghost" style="padding:15px;" onclick="toggleBulkAddPanel()" title="Aggiungi multipli"><i class="fa-solid fa-list"></i> Bulk</button>
-                <button id="btn-batch-scontorno" class="btn btn-ghost" style="padding:15px;" onclick="batchScontornoEditor()" title="Rimuovi sfondo a tutte le immagini"><i class="fa-solid fa-eraser"></i> Scontorna tutti</button>
-                <button class="btn btn-ghost" style="padding:15px;" onclick="openScontornoSettings()" title="Impostazioni tolleranza scontorno"><i class="fa-solid fa-sliders"></i></button>
-            </div>
-            <div id="bulk-add-panel" class="hidden" style="margin-top:10px;">
-                <textarea id="bulk-add-textarea" rows="6" placeholder="Scrivi un nome per riga&#10;es:&#10;Mela&#10;Pera&#10;Banana" style="width:100%; padding:10px; border-radius:10px; background:rgba(var(--ink-rgb),0.05); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.85rem; resize:vertical;"></textarea>
-                <button class="btn btn-primary" style="width:100%; margin-top:6px; padding:10px;" onclick="bulkAddItems()"><i class="fa-solid fa-plus"></i> Aggiungi Tutti</button>
+
+            <!-- SCHEDA 2: IMPOSTAZIONI SET -->
+            <div id="editor-panel-impostazioni" class="ed-tab-panel hidden">
+                <div class="ed-settings-grid">
+                    <div class="ed-settings-col">
+                        <div class="ed-field-block">
+                            <label class="ed-field-label">Copertina e nome del set</label>
+                            <div style="display:flex; gap:14px; align-items:flex-start;">
+                                <div id="edit-cover-slot" style="flex-shrink:0;"></div>
+                                <div style="flex:1; min-width:0;">
+                                    <input type="text" id="edit-set-name" class="ed-name-input" placeholder="Nome del set">
+                                    <div id="edit-cover-hint" style="font-size:0.74rem; color:var(--text-muted); min-height:16px; margin-top:4px;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="ed-field-block">
+                            <label class="ed-field-label"><i class="fa-solid fa-folder"></i> Categoria</label>
+                            <div style="display:flex; gap:8px;">
+                                <select id="edit-set-category" onchange="onEditCategoryChange(this)" style="flex:1; margin-bottom:0;"></select>
+                                <input type="text" id="edit-set-category-custom" placeholder="Nome categoria..." style="flex:1; margin-bottom:0; display:none;">
+                            </div>
+                        </div>
+
+                        <div class="ed-field-block">
+                            <label class="ed-field-label">
+                                <i class="fa-solid fa-tags"></i> Tag semantici
+                                <span class="ed-field-hint">(es. animali, verbi, colori)</span>
+                            </label>
+                            <div id="edit-tags-container"></div>
+                        </div>
+
+                        <div class="ed-field-block">
+                            <label class="ed-field-label">
+                                <i class="fa-solid fa-image"></i> Qualit&agrave; immagini
+                                <span class="ed-field-hint">(compressione WebP all'upload)</span>
+                            </label>
+                            <div id="edit-image-quality-container" style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"></div>
+                        </div>
+                    </div>
+
+                    <div class="ed-settings-col">
+                        <div class="ed-field-block">
+                            <label class="ed-field-label"><i class="fa-solid fa-gamepad"></i> Modalit&agrave; compatibili</label>
+                            <div class="mode-tags" id="edit-modes-container"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

@@ -2004,7 +2004,7 @@ function unisciSeduteDelGiorno(sessions) {
 }
 function renderActivitySVGChart(container, sessions, typeGroup, modeCode, threshold) {
     if (threshold === undefined) threshold = DEFAULT_CRITERION;
-    sessions = unisciSeduteDelGiorno(sessions);
+    sessions = unisciSeduteDelGiorno(sessions).sort((a, b) => new Date(a.date) - new Date(b.date));
     const svgNS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(svgNS, "svg");
     svg.setAttribute("class", "chart-svg");

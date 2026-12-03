@@ -70,7 +70,9 @@
             const P = window.TiceProgramma, col = P && P.coloreDi ? P.coloreDi(patient, a) : '#888';
             const target = (a.target || []).filter((t) => t.stato !== 'pianificato').map((t) => {
                 const s = (window.unisciSeduteDelGiorno || ((x) => x))(sed.filter((h) => h.targetId === t.id)).sort((x, y) => String(x.date).localeCompare(String(y.date)));
-                const inizio = giorno(t.inizio) || (s[0] && giorno(s[0].date)) || '';
+                const primoS = s[0] && giorno(s[0].date);
+                const tIn = giorno(t.inizio);
+                const inizio = (tIn && primoS) ? (tIn < primoS ? tIn : primoS) : (tIn || primoS || '');
                 const chiuso = ['criterio', 'repertorio', 'chiuso'].includes(t.stato);
                 const fine = chiuso ? (giorno(t.fine) || (s.length && giorno(s[s.length - 1].date)) || inizio) : '';
                 return { t, s, inizio, fine, stato: t.stato };

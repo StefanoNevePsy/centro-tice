@@ -241,3 +241,77 @@
 /* Turni: il nome del bambino sta in una colonna stretta; il pennarello segue le righe del testo, non tutta la cella */
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice .tt-apri { display: block; text-align: center; }
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice .tt-apri .tt-stato { display: block; margin-top: 2px; }
+
+/* ==========================================================================
+   Giochi, Archivio Set ed Editor Set nel linguaggio visivo Taccuino
+   ========================================================================== */
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .controls-row {
+    background: transparent !important; border-bottom: 1px solid var(--q-matita); border-radius: 0; padding: 6px 2px 10px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] #game-stage {
+    background: transparent !important; border: 1px solid var(--q-matita) !important; border-radius: 16px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-title {
+    font-family: var(--f-display); font-weight: 400; letter-spacing: -0.015em;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-mano { color: var(--q-spot); }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-mode-name {
+    font-family: var(--f-display); font-weight: 400; font-size: 1.15rem;
+    background: linear-gradient(transparent 66%, color-mix(in srgb, var(--col, var(--q-spot)) var(--q-evid), transparent) 66%, color-mix(in srgb, var(--col, var(--q-spot)) var(--q-evid), transparent) 97%, transparent 97%);
+    padding: 0 3px; margin: 0 -3px; border-radius: 2px; width: fit-content;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-mode-card { border-color: var(--q-matita); }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-mode-card.active {
+    border-color: var(--text-primary); background: var(--tq-carta-2);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-set-name {
+    font-family: var(--f-display); font-weight: 400; font-size: 1.18rem;
+}
+
+/* Popover e segmenti in stile Taccuino */
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .app-popover {
+    background: var(--tq-carta-2); border-color: var(--q-matita-forte); box-shadow: var(--tq-ombra);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ed-seg,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-sort-bar {
+    border: 1px solid var(--q-matita-forte); border-radius: 999px; padding: 3px; background: var(--q-carta);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-sort-bar button {
+    border: 0; border-radius: 999px; min-height: 34px; padding: 0 12px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-sort-bar button.active,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ed-seg button.active,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-pill-toggle.active,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-cat-pill.active {
+    background: var(--text-primary) !important; color: var(--q-carta) !important; border-color: var(--text-primary) !important;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .mode-check {
+    border-radius: 999px; border: 1px solid var(--q-matita-forte); background: transparent; padding: 6px 13px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .mode-check.selected {
+    background: var(--text-primary); border-color: var(--text-primary); color: var(--q-carta);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ed-name-input {
+    font-family: var(--f-display); font-weight: 400; font-size: 1.6rem;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ed-counter-bar {
+    background: var(--q-carta); border-bottom-color: var(--q-matita);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .editor-item { border-bottom-color: var(--q-matita); }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .editor-item.selected { background: var(--tq-carta-2); }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ed-status-chip.spot { color: var(--q-spot); }
+
+/* Tasti di valutazione flottanti: finitura da timbro Taccuino */
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .btn-score {
+    box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.16), inset 0 -3px 0 rgba(0, 0, 0, 0.16), var(--tq-ombra);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .score-pill-box {
+    background: var(--q-carta); border-color: var(--q-matita-forte); box-shadow: var(--tq-ombra);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] #score-display {
+    font-family: var(--f-display); font-weight: 400; font-size: 1.35rem;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ctrl-restart-btn {
+    background: var(--text-primary) !important; color: var(--q-carta) !important; border-color: var(--text-primary) !important;
+}
+
