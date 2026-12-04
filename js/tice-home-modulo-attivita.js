@@ -95,9 +95,10 @@
         box.addEventListener('change', aggiorna); box.addEventListener('input', aggiorna);
         disegnaCampi();
     }
-    // Il gioco senza set scelto nel modulo dell'attività va sull'attività (i target lo ereditano, salvo il loro)
+    // Il gioco scelto nel modulo dell'attività va sull'attività (vuoto = dal vivo / su carta: toglie il gioco)
     function applicaGiocoAtt(att, r) {
-        if (!r.g_modo) return;
+        if (r.g_modo == null) return;
+        if (!r.g_modo) { delete att.mode; delete att.opzioniGioco; return; }
         att.mode = r.g_modo;
         if (P.eSenzaSet(r.g_modo)) {
             let o = {};
@@ -450,13 +451,46 @@
         for (let i = da; i <= a; i++) out.push((nome ? nome + ' ' : '') + i);
         return out;
     }
-    // I target da aggiungere dal modulo di un'attività già esistente
+    // I target da aggiungere dal modulo di un'attività già esistente (numerati, a mano o Task Analysis)
     function targetDaAggiungere(r) {
         if (r.tmodo === 'num') {
             const q = parseInt(r.num_quanti, 10) || 0;
             return q > 0 ? nomiNumerati(r.num_nome, r.num_da, (parseInt(r.num_da, 10) || 1) + q - 1) : [];
         }
+        if (r.tmodo === 'ta') {
+            const passi = String(r.taPassi || '').split('\n').map((x) => x.trim()).filter(Boolean);
+            if (!passi.length) return [];
+            return [{ testo: String(r.taCompito || '').trim() || String(r.nome || '').trim() || 'Task analysis', passi }];
+        }
         return String(r.nuoviTarget || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    }
+
+    // Applica al programma le modifiche fatte sul posto ai target esistenti (rinomina, stato, ordine, passi TA)
+    function applicaModificheTarget(att, r) {
+        if (!att || !Array.isArray(att.target) || !att.target.length) return;
+        const ordine = String(r.tg_ordine || '').split(',').filter(Boolean);
+        if (ordine.length) {
+            const perId = {};
+            att.target.forEach((t) => { perId[t.id] = t; });
+            const ordinati = ordine.map((id) => perId[id]).filter(Boolean);
+            att.target.forEach((t) => { if (!ordinati.includes(t)) ordinati.push(t); });
+            att.target = ordinati;
+        }
+        att.target.forEach((t) => {
+            const nuovoTesto = r['tg_testo_' + t.id];
+            if (nuovoTesto != null && String(nuovoTesto).trim()) t.testo = String(nuovoTesto).trim();
+            const nuovoStato = r['tg_stato_' + t.id];
+            if (nuovoStato && P.STATI_TARGET[nuovoStato] && nuovoStato !== t.stato) {
+                t.stato = nuovoStato;
+                if (['criterio', 'repertorio', 'chiuso'].includes(nuovoStato) && !t.fine) t.fine = P.oggi();
+                if (nuovoStato === 'attivo' || nuovoStato === 'pianificato') delete t.fine;
+            }
+            const nuoviPassi = r['tg_passi_' + t.id];
+            if (nuoviPassi != null) {
+                const righe = String(nuoviPassi).split('\n').map((x) => x.trim()).filter(Boolean);
+                if (righe.length) t.passi = P.nuoviPassi(righe, t.passi || []);
+            }
+        });
     }
 
     // Una nuova attività dal modulo (dal programma o da una seduta): modalità, target, sottoattività
@@ -498,6 +532,7 @@
         const conTesti = !!(a.descrizione || a.suggerimenti);
         const conDato = !!(+a.prove > 0);
         const conField = !!(a.field || a.promptVisivo), conCond = !!(a.condizioni && Object.keys(a.condizioni).length);
+        const conAvanzate = conTesti || conField || conCond || nMis > 0 || !!a.cronometro || !!a.mantenimento;
         const num = att ? numerazione(att) : null;
         const testa = (ic, titolo, sotto) => h`<div class="ma-testa"><span class="ma-ic">${icona(ic)}</span><h3>${titolo}</h3>${sotto ? h`<span class="ma-sotto">${sotto}</span>` : ''}</div>`;
         const tile = (val, mini, nome, sp) => h`<label class="ma-tile"><input type="radio" name="sessionType" value="${val}" ${tipoA === val ? grezzo('checked') : ''}><span class="ma-mini">${mini.map(([c, t]) => h`<i class="${c}">${t}</i>`)}</span><b>${nome}</b><small>${sp}</small></label>`;
@@ -506,43 +541,77 @@
         const archivio = setArchivio(), modiG = modiDi(archivio);
         if (a.mode && !modiG.includes(a.mode) && !P.eSenzaSet(a.mode)) modiG.unshift(a.mode);
         const coll = att ? statoCollegamenti(att) : null;
+        const rigaTargetEsistente = (t) => {
+            const passi = P.passiDi(t);
+            return h`<div class="ma-tg-row" data-tg-id="${t.id}">
+                <div class="ma-tg-main">
+                    <span class="punto ${t.stato}"></span>
+                    <input type="text" class="campo-in ma-tg-input" name="${'tg_testo_' + t.id}" value="${t.testo}" maxlength="200" aria-label="Nome del target">
+                    <select class="campo-in ma-tg-stato" name="${'tg_stato_' + t.id}" aria-label="Stato del target">
+                        ${Object.entries(P.STATI_TARGET).map(([k, lbl]) => h`<option value="${k}" ${t.stato === k ? grezzo('selected') : ''}>${lbl}</option>`)}
+                    </select>
+                    <div class="ma-tg-ord">
+                        <button type="button" class="ib" data-tg-su aria-label="Sposta su" title="Sposta prima">${icona('arrow-up')}</button>
+                        <button type="button" class="ib" data-tg-giu aria-label="Sposta giù" title="Sposta dopo">${icona('arrow-down')}</button>
+                    </div>
+                </div>
+                ${passi.length ? h`<details class="ma-tg-passi"><summary class="sotto piccolo">${icona('list-ol')} Modifica i ${passi.length} passi della task analysis</summary>
+                    <textarea name="${'tg_passi_' + t.id}" rows="4" placeholder="Un passo per riga">${passi.map((ps) => ps.testo).join('\n')}</textarea></details>` : ''}
+            </div>`;
+        };
         return foglio(h`<form class="modulo-att ma"><h2>${att ? 'Modifica attività' : 'Nuova attività'}</h2>
             <div class="ma-anteprima" data-ma-anteprima aria-live="polite"></div>
 
-            <section class="ma-card">${testa('tag', 'Cosa')}
-                <label class="campo"><span>Nome</span><input name="nome" required maxlength="120" value="${a.nome}" ${att ? '' : grezzo('autofocus')} placeholder="es. TACT, Cosa faresti se…?"></label>
+            <nav class="ma-nav-salto" aria-label="Sezioni del modulo">
+                <button type="button" class="ma-jump" data-ma-jump="identita">1 · Attività</button>
+                <button type="button" class="ma-jump" data-ma-jump="target">2 · Target e Gioco</button>
+                <button type="button" class="ma-jump" data-ma-jump="dati">3 · Presa dati</button>
+                <button type="button" class="ma-jump" data-ma-jump="opzioni">Opzioni</button>
+            </nav>
+
+            <section class="ma-card" data-ma-sec="identita">${testa('tag', '1 · Che attività è', 'abilità, area e titolo')}
                 <div class="riga-campi">
-                    <label class="campo"><span>${icona('layer-group')} Modalità</span><select name="modalita" class="campo-in" data-mod-scelta><option value="">Dal nome, in automatico</option>${opzioniModalita(a.modalita)}<option value="+">+ Nuova modalità…</option></select></label>
+                    <label class="campo"><span>${icona('layer-group')} Abilità e Area <small class="sotto">· ex modalità / categoria</small></span><select name="modalita" class="campo-in" data-mod-scelta><option value="">Dal titolo, in automatico</option>${opzioniModalita(a.modalita)}<option value="+">+ Nuova abilità…</option></select></label>
                     <label class="campo"><span>Procedura <small class="sotto">· facoltativa</small></span><input name="variante" maxlength="80" value="${a.variante || ''}" placeholder="es. intensiva"></label>
                 </div>
-                <div class="campo nuova-modalita" data-mod-nuova hidden><span>Nuova modalità</span>
+                <div class="campo nuova-modalita" data-mod-nuova hidden><span>Nuova abilità nel dizionario del centro</span>
                     <div class="riga-campi"><input class="campo-in" name="mod_nome" maxlength="60" placeholder="Nome, es. Echo to tact" data-doppione="modalita" autocomplete="off">
                         ${sceltaCategoria('mod_cat', 'altro')}</div>
                     ${campoNuovaCategoria('mod_cat')}
                     <span class="sotto piccolo avviso-doppione" data-doppione-nota></span></div>
-                <div class="campo"><span>${icona('palette')} Colore</span><div class="colori-att">
+                <label class="campo"><span>Titolo nel programma <small class="sotto">· come appare per ${p.name}</small></span><input name="nome" required maxlength="120" value="${a.nome}" ${att ? '' : grezzo('autofocus')} placeholder="es. Tact oggetti casa, Cosa faresti se…?"></label>
+                <div class="campo"><span>${icona('palette')} Colore evidenziatore</span><div class="colori-att">
                     <label title="Automatico"><input type="radio" name="colore" value="" ${!a.colore ? grezzo('checked') : ''}><span class="auto" style="--col:${att ? P.coloreDi(p, att, true) : P.PALETTE[P.programma(p).attivita.length % P.PALETTE.length]}">A</span></label>
                     ${P.PALETTE.map((c) => h`<label><input type="radio" name="colore" value="${c}" ${a.colore === c ? grezzo('checked') : ''}><span style="--col:${c}"></span></label>`)}
                 </div></div>
             </section>
 
-            <section class="ma-card">${testa('bullseye', 'Target', att ? `${(att.target || []).length} nel programma` : 'dal primo al successivo')}
-                ${att ? h`${(att.target || []).length ? h`<p class="ma-target-elenco">${att.target.map((t) => h`<span class="ma-t ${t.stato}">${t.testo}</span>`)}</p>` : ''}
-                    <div class="ma-modi" role="radiogroup" aria-label="Come aggiungere target">
-                        <label class="ma-chip ${num ? 'on' : ''}"><input type="radio" name="tmodo" value="num" ${num ? grezzo('checked') : ''}>${icona('arrow-down-1-9')} Numerati</label>
-                        <label class="ma-chip ${num ? '' : 'on'}"><input type="radio" name="tmodo" value="elenco" ${num ? '' : grezzo('checked')}>${icona('list-ul')} A mano</label></div>
-                    <div data-tmodo="num" ${num ? '' : grezzo('hidden')} class="ma-num">
-                        <span>Aggiungi</span><input name="num_quanti" type="number" min="0" max="50" inputmode="numeric" value="${num ? 0 : 3}" class="ma-n">
-                        <span>set dopo</span><input name="num_nome" maxlength="60" value="${num ? num.nome : 'Set'}" class="ma-nome"><b data-num-da>${num ? num.prossimo - 1 : 0}</b>
-                        <input type="hidden" name="num_da" value="${num ? num.prossimo : 1}">
-                        <span class="sotto piccolo ma-num-anteprima" data-num-anteprima></span></div>
-                    <label class="campo" data-tmodo="elenco" ${num ? grezzo('hidden') : ''}><span>Uno per riga <small class="sotto">· vanno in coda, dopo quelli che ci sono</small></span><textarea name="nuoviTarget" rows="2" placeholder="es. Vestiti 4"></textarea></label>
-                    <span class="sotto piccolo">Per rinominarli, riordinarli o chiuderli: dal programma, con ⋯ accanto a ogni target. Per legarli ai set: la sezione «Gioco» qui sotto.</span>`
+            <section class="ma-card" data-ma-sec="target">${testa('bullseye', '2 · Target e materiale', att ? `${(att.target || []).length} nel programma` : 'dal primo al successivo')}
+                ${att && (att.target || []).length ? h`<div class="ma-tg-lista" data-tg-lista>
+                        ${att.target.map(rigaTargetEsistente)}
+                    </div>
+                    <input type="hidden" name="tg_ordine" value="${att.target.map((t) => t.id).join(',')}">` : ''}
+                ${att ? h`<details class="ma-add-tg" ${(att.target || []).length ? '' : grezzo('open')}>
+                        <summary class="ma-add-tg-sum">${icona('plus')} Aggiungi altri target o task analysis</summary>
+                        <div class="ma-modi" role="radiogroup" aria-label="Come aggiungere target" style="margin-top:8px">
+                            <label class="ma-chip ${num ? 'on' : ''}"><input type="radio" name="tmodo" value="num" ${num ? grezzo('checked') : ''}>${icona('arrow-down-1-9')} Numerati</label>
+                            <label class="ma-chip ${num ? '' : 'on'}"><input type="radio" name="tmodo" value="elenco" ${num ? '' : grezzo('checked')}>${icona('list-ul')} A mano</label>
+                            <label class="ma-chip"><input type="radio" name="tmodo" value="ta">${icona('shoe-prints')} Task analysis</label></div>
+                        <div data-tmodo="num" ${num ? '' : grezzo('hidden')} class="ma-num">
+                            <span>Aggiungi</span><input name="num_quanti" type="number" min="0" max="50" inputmode="numeric" value="${num ? 0 : 3}" class="ma-n">
+                            <span>set dopo</span><input name="num_nome" maxlength="60" value="${num ? num.nome : 'Set'}" class="ma-nome"><b data-num-da>${num ? num.prossimo - 1 : 0}</b>
+                            <input type="hidden" name="num_da" value="${num ? num.prossimo : 1}">
+                            <span class="sotto piccolo ma-num-anteprima" data-num-anteprima></span></div>
+                        <label class="campo" data-tmodo="elenco" ${num ? grezzo('hidden') : ''}><span>Uno per riga <small class="sotto">· vanno in coda, dopo quelli che ci sono</small></span><textarea name="nuoviTarget" rows="2" placeholder="es. Vestiti 4"></textarea></label>
+                        <div data-tmodo="ta" hidden>
+                            <label class="campo"><span>Compito <small class="sotto">· vuoto: il nome dell'attività</small></span><input name="taCompito" maxlength="200" placeholder="es. Lavarsi le mani"></label>
+                            <label class="campo"><span>Passi, uno per riga, nell'ordine</span><textarea name="taPassi" rows="4" placeholder="Apre il rubinetto&#10;Mette le mani sotto l'acqua"></textarea></label></div>
+                    </details>`
                 : h`<div class="ma-modi" role="radiogroup" aria-label="Come sono i target">
                         <label class="ma-chip on"><input type="radio" name="tmodo" value="num" checked>${icona('arrow-down-1-9')} Numerati</label>
                         <label class="ma-chip"><input type="radio" name="tmodo" value="elenco">${icona('list-ul')} A mano</label>
                         <label class="ma-chip"><input type="radio" name="tmodo" value="ta">${icona('shoe-prints')} Task analysis</label>
-                        <label class="ma-chip"><input type="radio" name="tmodo" value="dopo">${icona('box-archive')} Dopo, dai set</label></div>
+                        <label class="ma-chip"><input type="radio" name="tmodo" value="dopo">${icona('box-archive')} Dai set giochi</label></div>
                     <div data-tmodo="num" class="ma-num">
                         <input name="num_nome" maxlength="60" value="Set" class="ma-nome" aria-label="Nome dei set">
                         <span>da</span><input name="num_da" type="number" min="0" max="999" inputmode="numeric" value="1" class="ma-n" aria-label="Dal numero">
@@ -552,21 +621,24 @@
                     <div data-tmodo="ta" hidden>
                         <label class="campo"><span>Compito <small class="sotto">· vuoto: il nome dell'attività</small></span><input name="taCompito" maxlength="200" placeholder="es. Lavarsi le mani"></label>
                         <label class="campo"><span>Passi, uno per riga, nell'ordine in cui si fanno</span><textarea name="taPassi" rows="6" placeholder="Apre il rubinetto&#10;Mette le mani sotto l'acqua&#10;Prende il sapone"></textarea></label></div>
-                    <p class="sotto piccolo" data-tmodo="dopo" hidden>Salvando si apre la scelta dei target: dall'archivio dei set, da una lista o a mano. Si può anche lavorare senza target.</p>`}
+                    <p class="sotto piccolo" data-tmodo="dopo" hidden>Salvando si apre subito la scelta dei target direttamente dai set dell'archivio giochi.</p>`}
+
+                <div class="ma-gioco-box" data-ma-gioco>
+                    <div class="ma-gioco-head">
+                        <span>${icona('gamepad')} <b>Supporto digitale (gioco dell'app)</b></span>
+                        <span class="ma-sotto">${coll && coll.tot ? `${coll.collegati} di ${coll.tot} target collegati` : 'facoltativo'}</span>
+                    </div>
+                    <p class="sotto piccolo">Lascia «Dal vivo / su carta» se non usi i giochi dell'app; altrimenti scegli il gioco da aprire in seduta su tablet e computer.</p>
+                    <label class="campo"><span>Gioco dell'attività</span>${sceltaGiocoAtt('g_modo', modiG, a.mode || '', 'Dal vivo / su carta (nessun gioco)')}</label>
+                    <div data-g-campi hidden></div><input type="hidden" name="g_opz">
+                    ${!archivio.length ? h`<p class="sotto piccolo">${icona('circle-info')} L'archivio dei set è vuoto: crea o scarica un set dai giochi per poterlo legare ai target.</p>` : ''}
+                    ${archivio.length && att ? h`<div class="ma-gioco-act"><button type="button" class="bt piccolo" data-g-collega ${coll.tot ? '' : grezzo('disabled')}>${icona('link')} Collega i target ai set…</button>
+                        <span class="sotto piccolo">${coll.tot ? 'Abbina ogni target a uno o più set dell\'archivio.' : 'Aggiungi prima dei target.'}</span></div>` : ''}
+                    ${archivio.length && !att ? h`<label class="spunta-riga" style="margin-top:6px"><input type="checkbox" name="g_collega"> <span>Subito dopo il salvataggio, collega ogni target a un set dell'archivio <small class="sotto">· propone il set più simile</small></span></label>` : ''}
+                </div>
             </section>
 
-            <section class="ma-card" data-ma-gioco>${testa('gamepad', 'Gioco', coll && coll.tot ? `${coll.collegati} di ${coll.tot} target con un set` : 'facoltativo')}
-                <p class="sotto piccolo">I target li chiami come vuoi. Qui scegli il gioco dell'attività e poi leghi ogni target a un set dell'archivio: in seduta (tablet e computer) parte il gioco con il set già pronto, e il risultato entra nei dati del target. Il nome del target non cambia.</p>
-                <label class="campo"><span>Gioco dell'attività</span>${sceltaGiocoAtt('g_modo', modiG, a.mode || '', 'Nessuno (scelgo dopo)')}</label>
-                <div data-g-campi hidden></div><input type="hidden" name="g_opz">
-                <p class="sotto piccolo">«Cerca-trova» si può usare con qualsiasi set. I giochi «senza set» (topologia, pool, memoria di lavoro…) non hanno bisogno di un set: scegli qui i loro parametri, oppure uno diverso per ogni target dal menu ⋯ del target.</p>
-                ${!archivio.length ? h`<p class="sotto piccolo">${icona('circle-info')} L'archivio dei set è vuoto: crea o scarica un set dai giochi per poterlo legare ai target.</p>` : ''}
-                ${archivio.length && att ? h`<button type="button" class="bt piccolo" data-g-collega ${coll.tot ? '' : grezzo('disabled')}>${icona('link')} Collega i target ai set…</button>
-                    <span class="sotto piccolo">${coll.tot ? 'Lega «Set 1», «Set 2»… ai set dell\'archivio, in un solo passaggio.' : 'Aggiungi prima dei target.'}</span>` : ''}
-                ${archivio.length && !att ? h`<label class="spunta-riga" style="margin-top:6px"><input type="checkbox" name="g_collega"> <span>Subito dopo il salvataggio, collega ogni target scritto sopra a un set dell'archivio <small class="sotto">· ti propone il set con il nome più simile, da confermare</small></span></label>` : ''}
-            </section>
-
-            <section class="ma-card">${testa('hand-pointer', 'In seduta', 'i tasti che vedrai')}
+            <section class="ma-card" data-ma-sec="dati">${testa('hand-pointer', '3 · Presa dati e criterio', 'tasti, prove e soglia')}
                 <div class="ma-tiles">
                     ${tile('independent', [['mv', '✓'], ['mx', '✗']], 'Indipendente', 'giusta o sbagliata')}
                     ${tile('timedelay', [['mv', '✓'], ['mp', 'P']], 'Time delay', 'aiuto dopo N″')}
@@ -574,10 +646,8 @@
                 </div>
                 <label class="campo ma-td" data-se-tipo="timedelay" ${tipoA === 'timedelay' ? '' : grezzo('hidden')}><span>${icona('stopwatch')} Secondi di attesa prima dell'aiuto</span><input name="tdSeconds" type="number" min="0" max="60" inputmode="numeric" value="${tdA != null ? tdA : ''}" placeholder="es. 0, 1, 2…">
                     ${(a.tdCambi || []).length ? h`<span class="sotto piccolo">Cambi finora: ${a.tdCambi.map((c) => `${formatoData(c.il)} ${c.da != null ? sec(c.da) + '→' : ''}${sec(c.a)}`).join(', ')}</span>` : ''}</label>
-            </section>
 
-            <section class="ma-card">${testa('chart-simple', 'Il dato')}
-                <div class="ma-tiles ma-due">
+                <div class="ma-tiles ma-due" style="margin-top:12px">
                     <label class="ma-tile"><input type="radio" name="dato" value="pct" ${conDato ? '' : grezzo('checked')}><span class="ma-grande">${icona('percent')}</span><b>Percentuale</b><small>a ogni seduta, con quante prove vuoi</small></label>
                     <label class="ma-tile"><input type="radio" name="dato" value="lu" ${conDato ? grezzo('checked') : ''}><span class="ma-grande">${icona('layer-group')}</span><b>LU contate</b><small>un dato ogni N prove, anche in più sedute</small></label>
                 </div>
@@ -587,59 +657,90 @@
                 <p class="ma-frase">${icona('flag-checkered')} Target raggiunto al <input name="soglia" type="number" min="10" max="100" inputmode="numeric" value="${a.criterio.soglia}" class="ma-n">% per <input name="sedute" type="number" min="1" max="10" inputmode="numeric" value="${a.criterio.sedute}" class="ma-n"> giorni di fila</p>
             </section>
 
-            <section class="ma-card">${testa('sliders', 'Opzioni', 'tocca per attivare')}
-                <div class="ma-chips">
-                    ${chipOpz('field', 'table-cells-large', 'Field e caselle', conField)}
-                    ${chipOpz('cond', 'circle-question', 'Cosa vale come…', conCond)}
-                    ${eGruppo(p) ? '' : chipOpz('sotto', 'diagram-project', 'Sottoattività' + (nMis ? ' · ' + nMis : ''), !!nMis)}
-                    ${chipOpz('testi', 'lightbulb', 'Descrizione e suggerimenti', conTesti)}
-                    ${chipSpunta('cronometro', 'stopwatch', 'Cronometro', !!a.cronometro, 'Fluency: risposte al minuto, grafico SCC')}
-                    ${chipSpunta('mantenimento', 'rotate', 'Mantenimento', !!a.mantenimento, 'Si segna, ma fuori da statistiche e criterio')}
-                </div>
-                <div class="ma-opz" data-ma-sez="field" ${conField ? '' : grezzo('hidden')}>
-                    <div class="riga-campi">
-                        <label class="campo campo-field"><span>Field <small class="sotto">· stimoli fra cui scegliere</small></span><input name="field" type="number" min="1" max="20" inputmode="numeric" value="${a.field || ''}" placeholder="es. 3"></label>
-                        <label class="campo"><span>Caselle <small class="sotto">· prompt visivo</small></span><input name="promptVisivo" maxlength="200" value="${a.promptVisivo || ''}" placeholder="es. prima | poi | dopo"></label>
+            <details class="ma-card ma-coll" data-ma-sec="opzioni" ${conAvanzate ? grezzo('open') : ''}>
+                <summary class="ma-coll-sum">${testa('sliders', 'Opzioni avanzate', 'field, sottoattività, condizioni ✓/P/✗, suggerimenti')}</summary>
+                <div class="ma-coll-body">
+                    <div class="ma-chips">
+                        ${chipOpz('field', 'table-cells-large', 'Field e caselle', conField)}
+                        ${chipOpz('cond', 'circle-question', 'Cosa vale come ✓ / P / ✗', conCond)}
+                        ${eGruppo(p) ? '' : chipOpz('sotto', 'diagram-project', 'Sottoattività' + (nMis ? ' · ' + nMis : ''), !!nMis)}
+                        ${chipOpz('testi', 'lightbulb', 'Descrizione e suggerimenti', conTesti)}
+                        ${chipSpunta('cronometro', 'stopwatch', 'Cronometro', !!a.cronometro, 'Fluency: risposte al minuto, grafico SCC')}
+                        ${chipSpunta('mantenimento', 'rotate', 'Mantenimento', !!a.mantenimento, 'Si segna, ma fuori da statistiche e criterio')}
                     </div>
-                    <p class="sotto piccolo">F3 = tre stimoli presentati, uno da scegliere. Caselle: separa con | (prima | poi | dopo); fra parentesi quadre il testo va dentro il quadrato: [X] | [X].</p></div>
-                <div class="ma-opz" data-ma-sez="cond" ${conCond ? '' : grezzo('hidden')}><span class="sotto piccolo">Compare in seduta sotto i tasti.</span>${campiCondizioni('', a.condizioni)}</div>
-                <div class="ma-opz" data-ma-sez="sotto" ${nMis && !eGruppo(p) ? '' : grezzo('hidden')}>
-                    <div class="sottoattivita" data-sotto>${(a.misure || []).map((m, i) => rigaSotto(i, m))}</div>
-                    <button type="button" class="bt piccolo fantasma" data-sotto-aggiungi>${icona('plus')} Aggiungi sottoattività</button>
-                    <p class="sotto piccolo">Ognuna ha i suoi tasti e il suo dato sullo stesso target, e arriva a criterio per conto suo; l'attività quando ci arrivano tutte.</p></div>
-                <div class="ma-opz" data-ma-sez="testi" ${conTesti ? '' : grezzo('hidden')}>
-                    <label class="campo"><span>Descrizione</span><input name="descrizione" maxlength="300" value="${a.descrizione || ''}"></label>
-                    <label class="campo"><span>Suggerimenti per chi somministra</span><textarea name="suggerimenti" maxlength="3000" rows="3" placeholder="Come presentare lo stimolo, che aiuto dare, quando rinforzare, errori da evitare…">${a.suggerimenti || ''}</textarea>
-                        <span class="sotto piccolo">In seduta, con il tasto dei suggerimenti.</span></label></div>
-            </section>
-            ${att ? h`<section class="ma-card">${testa('toggle-on', 'Stato')}
-                <div class="scelta">
-                    <label><input type="radio" name="stato" value="attivo" ${att.stato === 'attivo' ? grezzo('checked') : ''}><span>Attiva</span></label>
-                    <label><input type="radio" name="stato" value="sospeso" ${att.stato === 'sospeso' ? grezzo('checked') : ''}><span>Sospesa</span></label>
-                    <label><input type="radio" name="stato" value="terminato" ${att.stato === 'terminato' ? grezzo('checked') : ''}><span>Terminata</span></label></div>
-                <span class="sotto piccolo">Sospesa o terminata: non compare nella presa dati; i dati restano.</span>
-                <div class="bottoni-piccoli">
-                ${P.sedute(p, att).length ? h`<button type="button" class="bt piccolo fantasma" data-foglio="sposta">${icona('right-left')} Sposta i dati in un'altra attività…</button>` : ''}
-                <button type="button" class="bt piccolo fantasma pericolo-testo" data-foglio="elimina">${icona('trash')} Elimina dal programma…</button></div></section>` : ''}
+                    <div class="ma-opz" data-ma-sez="field" ${conField ? '' : grezzo('hidden')}>
+                        <div class="riga-campi">
+                            <label class="campo campo-field"><span>Field <small class="sotto">· stimoli fra cui scegliere</small></span><input name="field" type="number" min="1" max="20" inputmode="numeric" value="${a.field || ''}" placeholder="es. 3"></label>
+                            <label class="campo"><span>Caselle <small class="sotto">· prompt visivo</small></span><input name="promptVisivo" maxlength="200" value="${a.promptVisivo || ''}" placeholder="es. prima | poi | dopo"></label>
+                        </div>
+                        <p class="sotto piccolo">F3 = tre stimoli presentati, uno da scegliere. Caselle: separa con | (prima | poi | dopo); fra parentesi quadre il testo va dentro il quadrato: [X] | [X].</p></div>
+                    <div class="ma-opz" data-ma-sez="cond" ${conCond ? '' : grezzo('hidden')}><span class="sotto piccolo">Compare in seduta sotto i tasti.</span>${campiCondizioni('', a.condizioni)}</div>
+                    <div class="ma-opz" data-ma-sez="sotto" ${nMis && !eGruppo(p) ? '' : grezzo('hidden')}>
+                        <div class="sottoattivita" data-sotto>${(a.misure || []).map((m, i) => rigaSotto(i, m))}</div>
+                        <button type="button" class="bt piccolo fantasma" data-sotto-aggiungi>${icona('plus')} Aggiungi sottoattività</button>
+                        <p class="sotto piccolo">Ognuna ha i suoi tasti e il suo dato sullo stesso target, e arriva a criterio per conto suo; l'attività quando ci arrivano tutte.</p></div>
+                    <div class="ma-opz" data-ma-sez="testi" ${conTesti ? '' : grezzo('hidden')}>
+                        <label class="campo"><span>Descrizione</span><input name="descrizione" maxlength="300" value="${a.descrizione || ''}"></label>
+                        <label class="campo"><span>Suggerimenti per chi somministra</span><textarea name="suggerimenti" maxlength="3000" rows="3" placeholder="Come presentare lo stimolo, che aiuto dare, quando rinforzare, errori da evitare…">${a.suggerimenti || ''}</textarea>
+                            <span class="sotto piccolo">In seduta, con il tasto dei suggerimenti.</span></label></div>
+                </div>
+            </details>
+
+            ${att ? h`<details class="ma-card ma-coll" ${att.stato !== 'attivo' ? grezzo('open') : ''}>
+                <summary class="ma-coll-sum">${testa('toggle-on', 'Stato e gestione dati', ETICHETTE_STATO[att.stato] || att.stato)}</summary>
+                <div class="ma-coll-body">
+                    <div class="scelta">
+                        <label><input type="radio" name="stato" value="attivo" ${att.stato === 'attivo' ? grezzo('checked') : ''}><span>Attiva</span></label>
+                        <label><input type="radio" name="stato" value="sospeso" ${att.stato === 'sospeso' ? grezzo('checked') : ''}><span>Sospesa</span></label>
+                        <label><input type="radio" name="stato" value="terminato" ${att.stato === 'terminato' ? grezzo('checked') : ''}><span>Terminata</span></label></div>
+                    <span class="sotto piccolo">Sospesa o terminata: non compare nella presa dati; i dati restano.</span>
+                    <div class="bottoni-piccoli">
+                    ${P.sedute(p, att).length ? h`<button type="button" class="bt piccolo fantasma" data-foglio="sposta">${icona('right-left')} Sposta i dati in un'altra attività…</button>` : ''}
+                    <button type="button" class="bt piccolo fantasma pericolo-testo" data-foglio="elimina">${icona('trash')} Elimina dal programma…</button></div>
+                </div>
+            </details>` : ''}
             <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button class="bt primario">Salva</button></div></form>`, {
             dopo: (el) => {
                 agganciaNuove(el);
                 agganciaOpzioniGioco(el, el.querySelector('[name=g_modo]'), el.querySelector('[data-g-campi]'), el.querySelector('[name=g_opz]'), att && att.opzioniGioco);
+                // Salto rapido alle sezioni (seamless, apre anche eventuali <details>)
+                el.querySelectorAll('[data-ma-jump]').forEach((b) => b.addEventListener('click', () => {
+                    const sec = el.querySelector(`[data-ma-sec="${b.dataset.maJump}"]`);
+                    if (!sec) return;
+                    if (sec.tagName === 'DETAILS') sec.open = true;
+                    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }));
+                // Riordino inline dei target esistenti (↑ / ↓)
+                const tgLista = el.querySelector('[data-tg-lista]');
+                const tgOrd = el.querySelector('[name=tg_ordine]');
+                if (tgLista && tgOrd) {
+                    const aggOrd = () => { tgOrd.value = [...tgLista.querySelectorAll('.ma-tg-row')].map((r) => r.dataset.tgId).join(','); };
+                    tgLista.addEventListener('click', (e) => {
+                        const su = e.target.closest('[data-tg-su]'), giu = e.target.closest('[data-tg-giu]');
+                        if (!su && !giu) return;
+                        const row = (su || giu).closest('.ma-tg-row');
+                        if (!row) return;
+                        if (su && row.previousElementSibling) tgLista.insertBefore(row, row.previousElementSibling);
+                        if (giu && row.nextElementSibling) tgLista.insertBefore(row.nextElementSibling, row);
+                        aggOrd();
+                    });
+                }
                 const bc = el.querySelector('[data-g-collega]');
                 if (bc) bc.addEventListener('click', async () => {
                     if (!await abbinaSet(p, att)) return;
                     await salvaPaziente(p);
                     const c = statoCollegamenti(att), g = el.querySelector('[name=g_modo]');
-                    el.querySelector('[data-ma-gioco] .ma-sotto').textContent = `${c.collegati} di ${c.tot} target con un set`;
+                    el.querySelector('[data-ma-gioco] .ma-sotto').textContent = `${c.collegati} di ${c.tot} target collegati`;
                     if (g && att.mode) { if (![...g.options].some((o) => o.value === att.mode)) g.add(new Option(etichettaModo(att.mode), att.mode)); g.value = att.mode; }
                 });
                 agganciaModuloAttivita(el, p, att);
                 const sm = el.querySelector('[data-mod-scelta]'), nm = el.querySelector('[data-mod-nuova]');
+                const campoNome = el.querySelector('[name=nome]');
                 // la tendina resta (è lei che va nel modulo) ma si sceglie dal foglio con la ricerca
                 sm.hidden = true;
                 const bm = document.createElement('button');
                 bm.type = 'button'; bm.className = 'campo-in scegli-mod';
-                const etichetta = () => { const o = sm.selectedOptions[0]; const g = o && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : ''; bm.innerHTML = `<span>${o && o.value ? esc(o.textContent) : 'Dal nome, in automatico'}${g ? ` <small>${esc(g)}</small>` : ''}</span><i class="fa-solid fa-magnifying-glass"></i>`; };
+                const etichetta = () => { const o = sm.selectedOptions[0]; const g = o && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label : ''; bm.innerHTML = `<span>${o && o.value ? esc(o.textContent) : 'Dal titolo, in automatico'}${g ? ` <small>${esc(g)}</small>` : ''}</span><i class="fa-solid fa-magnifying-glass"></i>`; };
                 etichetta();
                 sm.after(bm);
                 bm.addEventListener('click', async () => {
@@ -647,6 +748,11 @@
                     if (v == null) return;
                     const [scelta, cat, nome] = v.split('|');
                     sm.value = scelta; etichetta(); sm.dispatchEvent(new Event('change', { bubbles: true }));
+                    // in creazione, se il titolo è vuoto, lo precompila subito col nome dell'abilità scelta
+                    if (!att && campoNome && !campoNome.value.trim() && scelta && scelta !== '+') {
+                        const o = sm.selectedOptions[0];
+                        if (o && o.textContent) { campoNome.value = o.textContent.trim(); campoNome.dispatchEvent(new Event('input', { bubbles: true })); }
+                    }
                     if (scelta === '+') {
                         const n = nm.querySelector('[name=mod_nome]'), c = nm.querySelector('[name=mod_cat]');
                         if (nome) { n.value = nome; n.dispatchEvent(new Event('input', { bubbles: true })); }
@@ -759,7 +865,7 @@
     }
 
     // Quello che serve al nucleo e agli altri moduli (correzioni, programma…)
-    const funzioni = { abbinaSet, cambiaSetTarget, cambiaGiocoTarget, applicaGiocoAtt, campiGioco, leggiCampiGioco, agganciaOpzioniGioco, statoCollegamenti, scegliSet, moduloAttivita, creaAttivitaDaModulo, moduloTarget, aggiungiTargetDaModulo, numerazione, nomiNumerati, targetDaAggiungere,
+    const funzioni = { abbinaSet, cambiaSetTarget, cambiaGiocoTarget, applicaGiocoAtt, applicaModificheTarget, campiGioco, leggiCampiGioco, agganciaOpzioniGioco, statoCollegamenti, scegliSet, moduloAttivita, creaAttivitaDaModulo, moduloTarget, aggiungiTargetDaModulo, numerazione, nomiNumerati, targetDaAggiungere,
         impostaField, impostaMisure, risolviNuovaModalita, modalitaDaModulo, campiCondizioni, rigaSotto, agganciaModuloAttivita };
     Object.assign(X, funzioni);
     TiceHome.estendi({ aggancio: funzioni });

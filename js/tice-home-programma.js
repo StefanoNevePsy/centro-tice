@@ -37,6 +37,7 @@
         const riga = (tg) => h`<li class="${CHIUSI.includes(tg.stato) ? 'chiuso' : ''}">
                     <span class="punto ${tg.stato}"></span>
                     <span class="tt">${P.passiDi(tg).length ? h`${icona('list-ol')} ` : ''}${tg.testo}${P.passiDi(tg).length ? h` <span class="sotto piccolo">· ${P.passiDi(tg).length} passi</span>` : ''}${tg.suggerimento ? h` <span class="sotto" title="Ha dei suggerimenti">${icona('lightbulb')}</span>` : ''}${celerazioneTarget(p, att, tg)}${statoMisure(tg)}${tg.setId ? h` <span class="sotto piccolo" title="Il set del gioco collegato a questo target">· gioca con: ${nomiSet(tg)}</span>` : P.giocoSenzaSet(att, tg) ? h` <span class="sotto piccolo" title="Il gioco (senza set) collegato a questo target">· gioca con: ${X.etichettaGioco(att, tg)}</span>` : ''}<small>${P.STATI_TARGET[tg.stato] || tg.stato}${tg.fine ? ' il ' + formatoData(tg.fine) : ''}${ultimo(tg)}</small></span>
+                    ${modifica && tg.stato === 'attivo' ? h`<button class="bt piccolo fantasma prog-rapido" data-a="prog-criterio-rapido" data-id="${att.id}" data-t="${tg.id}" title="Chiudi a criterio e passa al successivo">${icona('flag-checkered')} Criterio</button>` : ''}
                     ${modifica || tg.setId || P.giocoSenzaSet(att, tg) ? h`<button class="ib" data-a="menu-target" data-id="${att.id}" data-t="${tg.id}" aria-label="Opzioni del target">${icona('ellipsis')}</button>` : ''}
                 </li>`;
         const ultimaS = !t.length ? P.sedute(p, att).slice(-1)[0] : null;
@@ -75,19 +76,41 @@
         const modifica = puoProgrammi(p);
         const attive = tutte.filter((a) => a.stato === 'attivo');
         const altre = tutte.filter((a) => a.stato !== 'attivo');
-        const gruppi = perCategoria(attive);
+        const tuttiGruppi = perCategoria(attive);
+        const aree = tuttiGruppi.map((g) => g.area);
+        const areaSel = T.progArea && aree.includes(T.progArea) ? T.progArea : '';
+        const q = String(T.progCerca || '').trim().toLowerCase();
+        const filtraAtt = (a) => !q || String(a.nome || '').toLowerCase().includes(q)
+            || String(M.etichetta(a, dizionario()) || '').toLowerCase().includes(q)
+            || (a.target || []).some((t) => String(t.testo || '').toLowerCase().includes(q));
+        const gruppi = tuttiGruppi
+            .filter((g) => !areaSel || g.area === areaSel)
+            .map((g) => ({ area: g.area, att: g.att.filter(filtraAtt) }))
+            .filter((g) => g.att.length);
         const senza = tutte.filter((a) => !a.modalita || !M.trovaModalita(a.modalita, dizionario()));
         return h`${barra({ indietro: 'vai-seduta', titolo: 'Programma', sotto: { testo: p.name },
                 destra: h`<button class="ib" data-a="apri-cartella" aria-label="Cartella clinica" title="Cartella clinica">${icona('chart-line')}</button>` })}
             <main class="tice-main">
                 ${testata('Programma · ' + attive.length + (attive.length === 1 ? ' attività in corso' : ' attività in corso'), p.name)}
                 <p class="sotto">Le attività in corso compaiono nella presa dati con il loro target. Quando un target raggiunge il criterio l'app propone di passare al successivo.</p>
-                ${modifica ? h`<button class="bt primario largo" data-a="nuova-att">${icona('plus')} Nuova attività</button>`
-                    : h`<div class="banda">${icona('lock')}<div>Il programma lo modificano le professioniste: tu registri le sedute.</div></div>`}
-                <button class="bt largo fantasma" data-a="stampa-griglie" style="margin-top:8px">${icona('print')} Stampa le griglie per la presa dati su carta</button>
+                <div class="prog-azioni-top">
+                    ${modifica ? h`<button class="bt primario" data-a="nuova-att">${icona('plus')} Nuova attività</button>`
+                        : h`<div class="banda">${icona('lock')}<div>Il programma lo modificano le professioniste: tu registri le sedute.</div></div>`}
+                    <button class="bt fantasma" data-a="stampa-griglie">${icona('print')} Stampa griglie</button>
+                </div>
+                ${attive.length > 2 ? h`<div class="prog-filtri">
+                    <div class="prog-cerca-wrap">
+                        ${icona('magnifying-glass')}
+                        <input type="search" class="campo-in prog-cerca" data-cambio="prog-cerca" value="${T.progCerca || ''}" placeholder="Cerca attività o target…" aria-label="Cerca nel programma" autocomplete="off">
+                    </div>
+                    ${aree.length > 1 ? h`<div class="prog-aree" role="group" aria-label="Filtra per area">
+                        <button type="button" class="cr-chip ${!areaSel ? 'on' : ''}" data-a="prog-area" data-v="">Tutte (${attive.length})</button>
+                        ${tuttiGruppi.map((g) => h`<button type="button" class="cr-chip ${areaSel === g.area ? 'on' : ''}" data-a="prog-area" data-v="${g.area}">${g.area} (${g.att.length})</button>`)}
+                    </div>` : ''}
+                </div>` : ''}
                 ${modifica && senza.length ? h`<p class="sotto piccolo riga-riordina">${icona('layer-group')} ${senza.length} ${senza.length === 1 ? 'attività non ha' : 'attività non hanno'} ancora una modalità del centro · <button class="link" data-a="classifica">riordina</button></p>` : ''}
                 ${gruppi.map((g) => h`<h3>${g.area}</h3>${g.att.map((a) => schedaProgramma(p, a))}`)}
-                ${!attive.length ? h`<div class="vuoto">Nessuna attività in corso.</div>` : ''}
+                ${!attive.length ? h`<div class="vuoto">Nessuna attività in corso.</div>` : (!gruppi.length ? h`<div class="vuoto">Nessuna attività trovata con questo filtro.</div>` : '')}
                 ${altre.length ? h`<details style="margin-top:18px"><summary>Sospese e terminate (${altre.length})</summary>${altre.map((a) => schedaProgramma(p, a))}</details>` : ''}
                 ${eGruppo(p) || !EST.sezioneComportamenti ? '' : EST.sezioneComportamenti(p, modifica)}
                 ${(() => { const fuori = modifica && EST.datiFuori ? EST.datiFuori(p) : []; return fuori.length ? h`<h3>Dati fuori dal programma</h3>
@@ -99,7 +122,20 @@
 
     TiceHome.estendi({
         viste: { programma: vistaProgramma },
+        cambi: {
+            'prog-cerca': (el) => { T.progCerca = el.value; T.mantieniScroll = true; disegna(); }
+        },
         azioni: {
+            'prog-area': (b) => { T.progArea = b.dataset.v || ''; T.mantieniScroll = true; disegna(); },
+            'prog-criterio-rapido': async (b) => {
+                const p = paz(T.pid);
+                if (!puoProgrammi(p)) return;
+                const att = P.attivita(p, b.dataset.id);
+                const t = att && (att.target || []).find((x) => x.id === b.dataset.t);
+                if (!t) return;
+                await proponiProssimo(p, att, t, P.criterioDi(p, att, t) || null);
+                T.mantieniScroll = true; disegna();
+            },
             'stampa-griglie': async () => {
                 const p = paz(T.pid);
                 if (!p) return;
@@ -188,6 +224,7 @@
                     att.prove = +r.prove || null;
                     impostaField(att, r.field, r.promptVisivo);
                     impostaCondizioni(att, r.cV, r.cP, r.cX, r.cE);
+                    if (X.applicaModificheTarget) X.applicaModificheTarget(att, r);
                     targetDaAggiungere(r).forEach((x) => P.aggiungiTarget(att, x, true));
                     X.applicaGiocoAtt(att, r);   // la sezione «Gioco»
                     rinominaSedute(p, att);   // nome e categoria delle sedute

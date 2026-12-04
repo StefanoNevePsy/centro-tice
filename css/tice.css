@@ -1411,3 +1411,45 @@ iframe[src*="accounts.google.com/gsi"] {
 @media (max-width: 600px) {
     .tice-foglio .abbina-set .bt.piccolo { min-height: 40px; }
 }
+
+/* ---------- Programma: azioni, filtri Area, ricerca, azione rapida ---------- */
+.tice .prog-azioni-top { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.tice .prog-azioni-top .bt { flex: 1 1 180px; }
+.tice .prog-filtri { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 8px; }
+.tice .prog-cerca-wrap { position: relative; display: flex; align-items: center; }
+.tice .prog-cerca-wrap > i { position: absolute; left: 10px; color: var(--text-muted); font-size: 0.85rem; pointer-events: none; }
+.tice .prog-cerca { width: 100%; padding-left: 34px !important; min-height: 42px; }
+.tice .prog-aree { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+.tice .prog-aree .cr-chip { white-space: nowrap; flex-shrink: 0; }
+.tice .prog-rapido { flex-shrink: 0; margin-right: 4px; }
+
+/* ---------- Modulo attività: salto rapido, sezioni collassabili, target inline ---------- */
+.tice-foglio .ma-nav-salto { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 8px; margin-bottom: 8px; }
+.tice-foglio .ma-jump {
+    min-height: 34px; padding: 0 12px; border-radius: 999px;
+    border: 1px solid var(--t-bordo-forte, var(--glass-border)); background: transparent;
+    color: var(--text-primary); font: inherit; font-size: 0.8rem; font-weight: 600;
+    cursor: pointer; white-space: nowrap; flex-shrink: 0;
+}
+.tice-foglio .ma-jump:hover { background: var(--t-sup-2, rgba(var(--ink-rgb), 0.06)); }
+.tice-foglio .ma-coll { padding: 0; }
+.tice-foglio .ma-coll > summary.ma-coll-sum { list-style: none; cursor: pointer; padding: 12px 14px; }
+.tice-foglio .ma-coll > summary.ma-coll-sum::-webkit-details-marker { display: none; }
+.tice-foglio .ma-coll > summary.ma-coll-sum .ma-testa { margin-bottom: 0; }
+.tice-foglio .ma-coll-body { padding: 0 14px 14px; }
+.tice-foglio .ma-tg-lista { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.tice-foglio .ma-tg-row { border: 1px solid var(--t-bordo, var(--glass-border)); border-radius: 10px; padding: 6px 8px; }
+.tice-foglio .ma-tg-main { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tice-foglio .ma-tg-input { flex: 1 1 150px; min-width: 0; padding: 6px 4px; font-size: 0.9rem; font-weight: 600; }
+.tice-foglio .ma-tg-stato { flex: 0 0 auto; width: auto; max-width: 135px; padding: 6px 4px; font-size: 0.8rem; }
+.tice-foglio .ma-tg-ord { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.tice-foglio .ma-tg-ord .ib { width: 32px; height: 32px; font-size: 0.75rem; }
+.tice-foglio .ma-tg-passi { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--t-bordo, var(--glass-border)); }
+.tice-foglio .ma-tg-passi summary { cursor: pointer; }
+.tice-foglio .ma-tg-passi textarea { width: 100%; margin-top: 6px; font-size: 0.85rem; }
+.tice-foglio .ma-add-tg { margin-top: 8px; border-top: 1px dashed var(--t-bordo, var(--glass-border)); padding-top: 8px; }
+.tice-foglio .ma-add-tg-sum { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--text-primary); }
+.tice-foglio .ma-gioco-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--t-bordo, var(--glass-border)); }
+.tice-foglio .ma-gioco-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.tice-foglio .ma-gioco-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
