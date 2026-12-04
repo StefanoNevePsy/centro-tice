@@ -9,7 +9,7 @@
     const P = window.TiceProgramma, M = window.TiceModalita;
     if (!P || !M || !window.TiceHome) return;
     const X = TiceHome.strumenti;
-    const { h, grezzo, icona, esc, foglio, avviso, salvaPaziente, formatoData, dizionario, eGruppo, allineaMembri, ecoico, sec, setArchivio, etichettaModo,
+    const { h, grezzo, icona, esc, foglio, avviso, salvaPaziente, formatoData, dizionario, ETICHETTE_STATO, eGruppo, allineaMembri, ecoico, sec, setArchivio, etichettaModo,
         impostaCondizioni, opzioniModalita, scegliModalita, sceltaCategoria, campoNuovaCategoria, agganciaNuove, categoriaDalModulo, creaModalita } = X;
 
     const MODI_ESCLUSI = ['quaderno', 'quaderno_task', 'pool_random', 'pool_intraverbal'];
@@ -628,7 +628,10 @@
                         <span>${icona('gamepad')} <b>Supporto digitale (gioco dell'app)</b></span>
                         <span class="ma-sotto">${coll && coll.tot ? `${coll.collegati} di ${coll.tot} target collegati` : 'facoltativo'}</span>
                     </div>
-                    <p class="sotto piccolo">Lascia «Dal vivo / su carta» se non usi i giochi dell'app; altrimenti scegli il gioco da aprire in seduta su tablet e computer.</p>
+                    <div class="ma-modi" role="group" aria-label="Tipo di supporto">
+                        <button type="button" class="ma-chip ${!a.mode ? 'on' : ''}" data-g-switch="vivo">${icona('hand-holding-heart')} Dal vivo / su carta</button>
+                        <button type="button" class="ma-chip ${a.mode ? 'on' : ''}" data-g-switch="app">${icona('tablet-screen-button')} Con gioco dell'app</button>
+                    </div>
                     <label class="campo"><span>Gioco dell'attività</span>${sceltaGiocoAtt('g_modo', modiG, a.mode || '', 'Dal vivo / su carta (nessun gioco)')}</label>
                     <div data-g-campi hidden></div><input type="hidden" name="g_opz">
                     ${!archivio.length ? h`<p class="sotto piccolo">${icona('circle-info')} L'archivio dei set è vuoto: crea o scarica un set dai giochi per poterlo legare ai target.</p>` : ''}
@@ -702,7 +705,26 @@
             <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button class="bt primario">Salva</button></div></form>`, {
             dopo: (el) => {
                 agganciaNuove(el);
-                agganciaOpzioniGioco(el, el.querySelector('[name=g_modo]'), el.querySelector('[data-g-campi]'), el.querySelector('[name=g_opz]'), att && att.opzioniGioco);
+                const gSel = el.querySelector('[name=g_modo]');
+                agganciaOpzioniGioco(el, gSel, el.querySelector('[data-g-campi]'), el.querySelector('[name=g_opz]'), att && att.opzioniGioco);
+                const aggSwitchGioco = () => {
+                    const conGioco = !!(gSel && gSel.value);
+                    el.querySelectorAll('[data-g-switch]').forEach((b) => b.classList.toggle('on', b.dataset.gSwitch === (conGioco ? 'app' : 'vivo')));
+                };
+                if (gSel) {
+                    gSel.addEventListener('change', aggSwitchGioco);
+                    el.querySelectorAll('[data-g-switch]').forEach((b) => b.addEventListener('click', () => {
+                        if (b.dataset.gSwitch === 'vivo') {
+                            gSel.value = ''; gSel.dispatchEvent(new Event('change', { bubbles: true }));
+                        } else {
+                            if (!gSel.value) {
+                                const prima = [...gSel.options].find((o) => o.value);
+                                if (prima) { gSel.value = prima.value; gSel.dispatchEvent(new Event('change', { bubbles: true })); }
+                            }
+                            gSel.focus();
+                        }
+                    }));
+                }
                 // Salto rapido alle sezioni (seamless, apre anche eventuali <details>)
                 el.querySelectorAll('[data-ma-jump]').forEach((b) => b.addEventListener('click', () => {
                     const sec = el.querySelector(`[data-ma-sec="${b.dataset.maJump}"]`);
@@ -731,7 +753,7 @@
                     await salvaPaziente(p);
                     const c = statoCollegamenti(att), g = el.querySelector('[name=g_modo]');
                     el.querySelector('[data-ma-gioco] .ma-sotto').textContent = `${c.collegati} di ${c.tot} target collegati`;
-                    if (g && att.mode) { if (![...g.options].some((o) => o.value === att.mode)) g.add(new Option(etichettaModo(att.mode), att.mode)); g.value = att.mode; }
+                    if (g && att.mode) { if (![...g.options].some((o) => o.value === att.mode)) g.add(new Option(etichettaModo(att.mode), att.mode)); g.value = att.mode; aggSwitchGioco(); }
                 });
                 agganciaModuloAttivita(el, p, att);
                 const sm = el.querySelector('[data-mod-scelta]'), nm = el.querySelector('[data-mod-nuova]');

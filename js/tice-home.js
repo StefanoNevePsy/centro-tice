@@ -827,30 +827,33 @@
             return ms.length ? h`<optgroup label="${c.nome}">${ms.map((m) => h`<option value="${m.id}" ${scelta === m.id ? grezzo('selected') : ''}>${m.nome}</option>`)}</optgroup>` : '';
         });
     }
-    // Scelta della modalità: un foglio con ricerca e filtro per categoria al posto della tendina
+    // Scelta dell'abilità e dell'area: foglio Taccuino con ricerca, filtri Area e griglia di schede
     async function scegliModalita(attuale) {
         const E = M.elenco(dizionario());
-        const voce = (m, c) => h`<button type="button" class="opzione mod-voce ${m.id === attuale ? 'scelta' : ''}" data-foglio="${'m:' + m.id}" data-cat="${c.id}" data-testo="${(m.nome + ' ' + c.nome).toLowerCase()}">
-            <span class="corpo">${m.nome}<small>${c.nome}</small></span>${m.id === attuale ? icona('check') : ''}</button>`;
         const cats = E.categorie.filter((c) => E.modalita.some((m) => m.categoria === c.id));
-        const r = await foglio(h`<div class="sceglie-mod"><h2>Modalità</h2>
-            <input class="cerca" type="search" placeholder="Cerca una modalità" aria-label="Cerca una modalità" data-mod-cerca autocomplete="off">
-            <div class="mod-filtri" role="group" aria-label="Categoria"><button type="button" class="bt piccolo on" data-mod-cat="">Tutte</button>${cats.map((c) => h`<button type="button" class="bt piccolo" data-mod-cat="${c.id}">${c.nome}</button>`)}</div>
+        const catCol = (idx) => `var(--cat-${(idx % 6) + 1})`;
+        const voce = (m, c, ci) => h`<button type="button" class="mod-voce ${m.id === attuale ? 'scelta' : ''}" data-foglio="${'m:' + m.id}" data-cat="${c.id}" data-testo="${(m.nome + ' ' + c.nome).toLowerCase()}" style="--col:${catCol(ci)}">
+            <span class="mod-voce-top"><span class="mod-voce-nome">${m.nome}</span>${m.id === attuale ? icona('check') : ''}</span>
+            <span class="mod-voce-area">${c.nome}</span></button>`;
+        const r = await foglio(h`<div class="sceglie-mod"><h2>Abilità e Area</h2>
+            <p class="sotto piccolo" style="margin:-4px 0 10px">Scegli cosa alleni: l'Area del programma si assegna in automatico.</p>
+            <input class="cerca" type="search" placeholder="Cerca un'abilità (es. Tact, Mand, Indicare…)" aria-label="Cerca un'abilità" data-mod-cerca autocomplete="off">
+            <div class="mod-filtri" role="group" aria-label="Area"><button type="button" class="bt piccolo on" data-mod-cat="">Tutte le aree</button>${cats.map((c) => h`<button type="button" class="bt piccolo" data-mod-cat="${c.id}">${c.nome}</button>`)}</div>
             <div class="opzioni mod-speciali">
-                <button type="button" class="opzione ${!attuale ? 'scelta' : ''}" data-foglio="m:"><span class="corpo">Dal nome, in automatico<small>L'app la riconosce dal nome dell'attività</small></span></button>
+                <button type="button" class="opzione ${!attuale ? 'scelta' : ''}" data-foglio="m:"><span class="corpo">Dal titolo, in automatico<small>L'app riconosce abilità e area dal titolo dell'attività</small></span></button>
             </div>
-            <div class="mod-elenco">${cats.map((c) => h`<p class="eti mod-gruppo" data-gruppo="${c.id}">${c.nome}</p><div class="opzioni" data-gruppo-voci="${c.id}">${E.modalita.filter((m) => m.categoria === c.id).map((m) => voce(m, c))}</div>`)}</div>
-            <p class="sotto mod-nessuna" hidden>Nessuna modalità con questo nome.</p>
-            <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button type="button" class="bt" data-foglio="m:+" data-mod-nuova-bt>${icona('plus')} Nuova modalità</button></div></div>`, {
+            <div class="mod-elenco">${cats.map((c, ci) => h`<p class="eti mod-gruppo" data-gruppo="${c.id}">${c.nome}</p><div class="mod-griglia" data-gruppo-voci="${c.id}">${E.modalita.filter((m) => m.categoria === c.id).map((m) => voce(m, c, ci))}</div>`)}</div>
+            <p class="sotto mod-nessuna" hidden>Nessuna abilità con questo nome.</p>
+            <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button type="button" class="bt" data-foglio="m:+" data-mod-nuova-bt>${icona('plus')} Nuova abilità</button></div></div>`, {
             dopo: (f) => {
                 let cat = '';
                 const q = f.querySelector('[data-mod-cerca]');
-                // con una categoria scelta (e magari un nome scritto) «nuova» la crea già lì
+                // con un'area scelta (e magari un nome scritto) «nuova» la crea già lì
                 const nb = f.querySelector('[data-mod-nuova-bt]');
                 const aggiornaNuova = () => {
                     const nome = q.value.trim(), c = cats.find((x) => x.id === cat);
                     nb.dataset.foglio = 'm:+' + (c ? '|' + c.id + '|' + nome : nome ? '||' + nome : '');
-                    nb.innerHTML = String(icona('plus')) + ' ' + (c || nome ? `Aggiungi ${nome ? '«' + esc(nome) + '»' : 'una modalità'}${c ? ' a ' + esc(c.nome) : ''}` : 'Nuova modalità');
+                    nb.innerHTML = String(icona('plus')) + ' ' + (c || nome ? `Aggiungi ${nome ? '«' + esc(nome) + '»' : 'un\'abilità'}${c ? ' a ' + esc(c.nome) : ''}` : 'Nuova abilità');
                 };
                 const filtra = () => {
                     aggiornaNuova();

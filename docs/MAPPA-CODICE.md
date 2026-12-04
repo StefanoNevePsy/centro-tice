@@ -46,12 +46,12 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 
 ## 4. Quaderno TICE, Programma, Grafici e Date delle Sedute
 
-- **Nucleo Quaderno**: `js/tice-home.js` (`TiceHome`, bozza seduta, cambio data `data-a="data"`, `salvaPaziente`, `disegna`, `TiceMorph`).
+- **Nucleo Quaderno**: `js/tice-home.js` (`TiceHome`, bozza seduta, cambio data `data-a="data"`, `scegliModalita` foglio *Abilità e Area* a griglia 2 colonne con filtri Area e ricerca, `salvaPaziente`, `disegna`, `TiceMorph`).
 - **Vista Programma**: `js/tice-home-programma.js`
   - `vistaProgramma`: filtri rapidi per Area (`T.progArea`, `data-a="prog-area"`), ricerca live su attività/target (`T.progCerca`, `data-cambio="prog-cerca"`), pulsante rapido *Criterio* sul target attivo (`data-a="prog-criterio-rapido"`).
   - Azioni `'nuova-att'`, `'mod-att'` (salva modifiche attività + modifiche inline target via `X.applicaModificheTarget` + aggiunta target/TA + gioco via `X.applicaGiocoAtt`), `'collega-set'`, `'menu-target'`, `'stampa-griglie'`.
 - **Modulo Attività e Target**: `js/tice-home-modulo-attivita.js`
-  - `moduloAttivita`: barra di salto rapido (`.ma-nav-salto`), sezioni seamless (*1 · Che attività è*, *2 · Target e materiale* con modifica inline dei target esistenti + riordino ↑/↓ + modifica passi TA + box *Supporto digitale* `[data-ma-gioco]`, *3 · Presa dati e criterio*), sezioni collassabili `<details class="ma-coll">` per *Opzioni avanzate* (Field, sottoattività, condizioni ✓/P/✗, descrizione/suggerimenti, cronometro, mantenimento) e *Stato*.
+  - `moduloAttivita`: barra di salto rapido (`.ma-nav-salto`), sezioni seamless (*1 · Che attività è*, *2 · Target e materiale* con modifica inline dei target esistenti + riordino ↑/↓ + modifica passi TA + box *Supporto digitale* `[data-ma-gioco]` con switch rapido `[data-g-switch]` *Dal vivo / su carta* | *Con gioco dell'app*, *3 · Presa dati e criterio*), sezioni collassabili `<details class="ma-coll">` per *Opzioni avanzate* (Field, sottoattività, condizioni ✓/P/✗, descrizione/suggerimenti, cronometro, mantenimento) e *Stato*.
   - `applicaModificheTarget(att, r)`, `applicaGiocoAtt(att, r)` (permette anche di scollegare il gioco tornando a «Dal vivo / su carta»), `targetDaAggiungere(r)` (numerati, a mano, TA), `creaAttivitaDaModulo`, `abbinaSet`, `moduloTarget`.
 - **Salvataggio seduta**: `js/tice-home-salvataggio.js` (`salvaSeduta` aggiorna `t.inizio` anche se si salva una seduta di un giorno precedente a `t.inizio`).
 - **Date e spostamenti**: `js/tice-data.js` (`quando`, `spostaVoce`, `spostaGiornata`).
@@ -68,6 +68,6 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 
 - `docs/DESIGN.md`: specifica del design system **Taccuino**.
 - `css/taccuino.css`: variabili e base dei temi `taccuino` (Carta chiaro) e `taccuino-scuro` (Inchiostro scuro).
-- `css/tice-quaderno.css`: estensione dell'aspetto «quaderno» (`.tq-`, cartella, giochi launchpad, archivio set, editor a 2 schede, tasti flottanti a timbro).
+- `css/tice-quaderno.css`: estensione dell'aspetto «quaderno» (`.tq-`, cartella, giochi launchpad, archivio set, editor a 2 schede, tasti flottanti a timbro, modulo attività `.tice-foglio .ma` e selettore *Abilità e Area* `.sceglie-mod`).
 - `css/styles.css`: layout base dell'app personale, giochi, archivio, editor e popover.
 - `css/tice.css`: stili delle viste del Centro TICE (turni, seduta, programma, cartella, grafici).

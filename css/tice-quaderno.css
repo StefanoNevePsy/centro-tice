@@ -315,3 +315,72 @@
     background: var(--text-primary) !important; color: var(--q-carta) !important; border-color: var(--text-primary) !important;
 }
 
+/* ==========================================================================
+   Modulo attività & selettore Abilità/Area in stile Taccuino (come mockup)
+   ========================================================================== */
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-card {
+    background: var(--q-carta); border: 1px solid var(--q-matita); border-radius: 14px; box-shadow: none;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-testa h3 {
+    font-family: var(--f-display); font-weight: 400; font-size: 1.2rem; letter-spacing: -0.01em; text-transform: none; color: var(--text-primary);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-testa .ma-ic {
+    background: transparent; border: 1px solid var(--q-matita); color: var(--text-secondary);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-prev {
+    border: 1px solid var(--q-matita); border-left-width: 1px; background: var(--tq-carta-2); box-shadow: none;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-prev-nome {
+    background: linear-gradient(transparent 64%, color-mix(in srgb, var(--col, var(--q-spot)) var(--q-evid), transparent) 64%, color-mix(in srgb, var(--col, var(--q-spot)) var(--q-evid), transparent) 96%, transparent 96%);
+    padding: 0 3px; margin: 0 -3px; border-radius: 2px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-tile {
+    background: var(--q-carta); border: 1px solid var(--q-matita); border-radius: 12px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-tile.on,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-tile:has(input:checked) {
+    border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); background: var(--tq-carta-2);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-chip {
+    border-color: var(--q-matita-forte); background: transparent; color: var(--text-primary);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma .ma-chip.on {
+    background: var(--text-primary); border-color: var(--text-primary); color: var(--q-carta);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma-nav-salto .ma-jump {
+    border-color: var(--q-matita-forte);
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .ma-nav-salto .ma-jump:hover {
+    background: var(--text-primary); color: var(--q-carta); border-color: var(--text-primary);
+}
+
+/* Selettore Abilità e Area: griglia 2 colonne con evidenziatore per Area */
+.tice-foglio .sceglie-mod .mod-griglia {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px;
+}
+.tice-foglio .sceglie-mod .mod-voce {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    padding: 11px 12px; border-radius: 12px; border: 1px solid var(--t-bordo, var(--glass-border));
+    background: transparent; color: var(--text-primary); text-align: left; cursor: pointer;
+    min-height: 54px; width: 100%; font: inherit; transition: border-color 140ms, background-color 140ms;
+}
+.tice-foglio .sceglie-mod .mod-voce:hover { background: rgba(var(--ink-rgb), 0.05); }
+.tice-foglio .sceglie-mod .mod-voce.scelta {
+    border-color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--text-primary); background: rgba(var(--ink-rgb), 0.06);
+}
+.tice-foglio .sceglie-mod .mod-voce-top { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px; }
+.tice-foglio .sceglie-mod .mod-voce-nome { font-weight: 600; font-size: 0.96rem; line-height: 1.25; }
+.tice-foglio .sceglie-mod .mod-voce-area { font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-secondary); font-weight: 600; }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .sceglie-mod .mod-voce-nome {
+    font-family: var(--f-display); font-weight: 400; font-size: 1.12rem;
+    background: linear-gradient(transparent 64%, color-mix(in srgb, var(--col, var(--q-spot)) var(--q-evid), transparent) 64%, color-mix(in srgb, var(--col, var(--q-spot)) var(--q-evid), transparent) 96%, transparent 96%);
+    padding: 0 3px; margin: 0 -3px; border-radius: 2px;
+}
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .tice-foglio .sceglie-mod .mod-filtri .bt.on {
+    background: var(--text-primary) !important; color: var(--q-carta) !important; border-color: var(--text-primary) !important;
+}
+@media (max-width: 440px) {
+    .tice-foglio .sceglie-mod .mod-griglia { grid-template-columns: 1fr; }
+}
+
+
