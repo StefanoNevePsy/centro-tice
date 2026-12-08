@@ -1,6 +1,12 @@
 name = "centro-tice-custode"
 main = "worker.js"
-compatibility_date = "2026-12-01"
+compatibility_date = "2026-12-08"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
 
 [vars]
 FIREBASE_PROJECT_ID = "black-nucleus-510308-f9"
