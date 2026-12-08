@@ -2403,59 +2403,70 @@ function renderSearchFind(items, stage) {
     const idx = state._sfVariantIndex;
     const s = items[idx];
     const total = items.length;
-    const isFs = document.querySelector('.app-shell')?.classList.contains('game-fullscreen');
+    const label = s.label || ('Carta ' + (idx + 1));
 
-    // Navigation arrows (only if multiple items and NOT in fullscreen)
-    const navHtml = (total > 1 && !isFs) ? `
-        <div style="display:flex; align-items:center; gap:6px;">
-            <button class="btn btn-sm" onclick="sfPrevVariant()" style="padding:4px 8px; border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.08); color:${idx === 0 ? '#555' : 'white'}; border-radius:6px; cursor:${idx === 0 ? 'default' : 'pointer'};" ${idx === 0 ? 'disabled' : ''}>
+    // Navigazione sempre disponibile (anche a schermo intero) se il set ha piu' carte
+    const navHtml = total > 1 ? `
+        <div class="sf-nav">
+            <button type="button" class="sf-nav-btn" onclick="sfPrevVariant()" ${idx === 0 ? 'disabled' : ''} title="Carta precedente (←)" aria-label="Carta precedente">
                 <i class="fa-solid fa-chevron-left"></i>
             </button>
-            <span style="font-size:0.75rem; color:var(--text-secondary); white-space:nowrap;">Img ${idx + 1} / ${total}</span>
-            <button class="btn btn-sm" onclick="sfNextVariant()" style="padding:4px 8px; border:1px solid var(--glass-border); background:rgba(var(--ink-rgb),0.08); color:${idx >= total - 1 ? '#555' : 'white'}; border-radius:6px; cursor:${idx >= total - 1 ? 'default' : 'pointer'};" ${idx >= total - 1 ? 'disabled' : ''}>
+            <select class="sf-card-select" onchange="sfGoToVariant(parseInt(this.value, 10))" aria-label="Scegli carta">
+                ${items.map((it, i) => `<option value="${i}" ${i === idx ? 'selected' : ''}>${i + 1}/${total} &middot; ${escapeHtml(it.label || ('Carta ' + (i + 1)))}</option>`).join('')}
+            </select>
+            <button type="button" class="sf-nav-btn" onclick="sfNextVariant()" ${idx >= total - 1 ? 'disabled' : ''} title="Carta successiva (→)" aria-label="Carta successiva">
                 <i class="fa-solid fa-chevron-right"></i>
             </button>
-        </div>` : (total > 1 && isFs ? `<span style="font-size:0.65rem; color:var(--text-secondary);">${idx + 1}/${total}</span>` : '');
+            ${total > 2 ? `<button type="button" class="sf-nav-btn" onclick="sfRandomVariant()" title="Carta casuale" aria-label="Carta casuale"><i class="fa-solid fa-shuffle"></i></button>` : ''}
+        </div>` : '';
 
     stage.innerHTML = `
         <div class="search-find-container">
             <div class="sf-toolbar">
-                <span style="color:#fff;font-weight:bold;">${s.label}</span>
-                <div style="display:flex; align-items:center; gap:8px;">
-                    ${navHtml}
-                    <button class="btn btn-sm btn-danger" onclick="clearMarkers()"><i class="fa-solid fa-eraser"></i> Pulisci</button>
-                </div>
+                ${total <= 1 ? `<span style="color:#fff;font-weight:bold;">${escapeHtml(label)}</span>` : ''}
+                ${navHtml}
+                <button type="button" class="btn btn-sm btn-danger" onclick="clearMarkers()"><i class="fa-solid fa-eraser"></i> Pulisci</button>
             </div>
             <div class="sf-viewport" id="sf-viewport">
-                <img src="${imgUrl(s)}" class="sf-image" onerror="handleImgError(this,'${s.label}')">
+                <img src="${imgUrl(s)}" class="sf-image" onerror="handleImgError(this,'${jsAttr(label)}')">
             </div>
         </div>`;
     setupSearchFindTouch();
 }
 
-// Variant navigation for search_find / intraverbal_scenari
-window.sfNextVariant = () => {
+function _sfChangeCard(newIdx) {
     const items = state.session.playItems || state.items.filter(i => !i.hidden);
     if (!items || items.length <= 1) return;
-    if (state._sfVariantIndex < items.length - 1) {
-        // Clear markers on variant change
-        clearMarkers();
-        state._sfVariantIndex++;
-        const mode = document.getElementById('mode-select').value;
-        renderGameMode(mode, items);
-    }
+    if (isNaN(newIdx) || newIdx < 0 || newIdx >= items.length || newIdx === state._sfVariantIndex) return;
+    // Rimuove solo i marker visivi sullo schermo senza azzerare i punteggi delle carte precedenti
+    document.querySelectorAll('.marker-pin').forEach(m => m.remove());
+    state._sfVariantIndex = newIdx;
+    const mode = document.getElementById('mode-select').value;
+    renderGameMode(mode, items);
+}
+
+// Variant navigation for search_find / intraverbal_scenari
+window.sfNextVariant = () => {
+    _sfChangeCard((state._sfVariantIndex || 0) + 1);
 };
 
 window.sfPrevVariant = () => {
+    _sfChangeCard((state._sfVariantIndex || 0) - 1);
+};
+
+window.sfGoToVariant = (idx) => {
+    _sfChangeCard(idx);
+};
+
+window.sfRandomVariant = () => {
     const items = state.session.playItems || state.items.filter(i => !i.hidden);
     if (!items || items.length <= 1) return;
-    if (state._sfVariantIndex > 0) {
-        // Clear markers on variant change
-        clearMarkers();
-        state._sfVariantIndex--;
-        const mode = document.getElementById('mode-select').value;
-        renderGameMode(mode, items);
+    const cur = state._sfVariantIndex || 0;
+    let pick = cur;
+    for (let i = 0; i < 8 && pick === cur; i++) {
+        pick = Math.floor(Math.random() * items.length);
     }
+    _sfChangeCard(pick);
 };
 
 // Touch-permissive marker placement (tolerates slight finger movement)

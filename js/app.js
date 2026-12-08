@@ -1907,12 +1907,8 @@ function handleShortcuts(e) {
     if (engine === 'search_find' || engine === 'intraverbal_scenari') {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { if (typeof window.undoLastAction === 'function') window.undoLastAction(); }
         if (e.key === 'Delete' || e.key === 'Backspace') clearMarkers();
-        // Variant navigation (only when not in fullscreen)
-        const isFs = document.querySelector('.app-shell')?.classList.contains('game-fullscreen');
-        if (!isFs) {
-            if (e.key === 'ArrowRight' && typeof window.sfNextVariant === 'function') sfNextVariant();
-            if (e.key === 'ArrowLeft' && typeof window.sfPrevVariant === 'function') sfPrevVariant();
-        }
+        if (e.key === 'ArrowRight' && typeof window.sfNextVariant === 'function') { e.preventDefault(); sfNextVariant(); }
+        if (e.key === 'ArrowLeft' && typeof window.sfPrevVariant === 'function') { e.preventDefault(); sfPrevVariant(); }
     }
     // Global undo fallback
     if (!(engine === 'search_find' || engine === 'intraverbal_scenari') && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
