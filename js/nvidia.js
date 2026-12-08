@@ -6,8 +6,9 @@
 //
 // The NVIDIA endpoints do NOT send CORS headers, so a plain fetch from the
 // WebView is blocked. On Android we route every call through the native
-// CapacitorHttp channel (no CORS applies to native HTTP); plain fetch stays
-// as the fallback for environments where it works.
+// CapacitorHttp channel (no CORS applies to native HTTP); in browser/desktop
+// we route through the user's Cloudflare Worker proxy if configured, and keep
+// plain fetch as the last-resort fallback.
 //
 // Model selectors are self-updating:
 // - LLMs: the /v1/models catalog endpoint is public → refresh + cache.
@@ -42,8 +43,16 @@ window.nvidiaTextActive = nvidiaTextActive;
 window.canCallTextModel = canCallTextModel;
 
 // ------------------------------------------------------------
-// Native-first HTTP (CapacitorHttp bypasses CORS on the device)
+// Native-first HTTP (CapacitorHttp on Android, Cloudflare Worker proxy in browser)
 // ------------------------------------------------------------
+function _nvWorkerError(msg) {
+    const err = new Error(msg);
+    err._nvWorkerMsg = true;
+    return err;
+}
+
+const _NV_BROWSER_MSG = 'Impossibile contattare l\'API NVIDIA dal browser (blocco CORS). Configura o aggiorna il Cloudflare Worker in Impostazioni > API, oppure usa l\'app Android.';
+
 async function _nvFetch(url, opts) {
     opts = opts || {};
     const cap = window.Capacitor;
@@ -64,6 +73,35 @@ async function _nvFetch(url, opts) {
             text: async () => (typeof res.data === 'string' ? res.data : JSON.stringify(res.data))
         };
     }
+
+    const workerUrl = typeof getCloudflareWorkerUrl === 'function' ? getCloudflareWorkerUrl().trim() : '';
+    if (workerUrl) {
+        const workerHeaders = { 'Content-Type': 'application/json' };
+        const workerToken = typeof getCloudflareAuthToken === 'function' ? getCloudflareAuthToken().trim() : '';
+        if (workerToken) workerHeaders['Authorization'] = 'Bearer ' + workerToken;
+
+        const res = await fetch(workerUrl, {
+            method: 'POST',
+            headers: workerHeaders,
+            body: JSON.stringify({
+                model: '__nvidia_proxy__',
+                _nvidiaProxy: {
+                    url,
+                    method: opts.method || 'GET',
+                    headers: opts.headers || {},
+                    body: opts.body != null ? opts.body : null
+                }
+            })
+        });
+        if (res.headers.get('X-Nvidia-Proxy') !== '1') {
+            if (res.status === 401) {
+                throw _nvWorkerError('Token di autenticazione Cloudflare Worker non valido. Controlla in Impostazioni > API.');
+            }
+            throw _nvWorkerError('Per usare NVIDIA dal browser aggiorna il codice del tuo Cloudflare Worker (Impostazioni > API > Setup Worker).');
+        }
+        return res;
+    }
+
     return fetch(url, opts);
 }
 
@@ -138,7 +176,7 @@ window.refreshNvidiaImageModels = async function (manual) {
     try {
         const slugs = [...new Set([...NVIDIA_IMAGE_CANDIDATES.map(c => c.id), ..._nvCustomModels()])];
         const results = await Promise.all(slugs.map(async id => ({ id, ok: await _nvProbeModel(id) })));
-        if (results.every(r => r.ok === null)) throw new Error('verifica non riuscita (di solito serve l\'app Android: il browser blocca la richiesta)');
+        if (results.every(r => r.ok === null)) throw new Error('verifica non riuscita (configura o aggiorna il Cloudflare Worker in Impostazioni > API, oppure usa l\'app Android)');
         const ids = results.filter(r => r.ok === true).map(r => r.id);
         localStorage.setItem('nvidia_img_available_v3', JSON.stringify({ ts: Date.now(), ids }));
         populateNvidiaImageSelect();
@@ -216,7 +254,7 @@ async function generateNvidiaImage(prompt, style, opts) {
                 body: JSON.stringify({ model, messages: [{ role: 'user', content: fullPrompt }], max_tokens: 4096, stream: false })
             });
         } catch (e) {
-            throw ImmaginiAI.errore('rete', 'Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
+            throw ImmaginiAI.errore('rete', (e && e._nvWorkerMsg) ? e.message : _NV_BROWSER_MSG);
         }
         if (!res.ok) {
             let msg = ''; try { const d = await res.json(); msg = d.detail || (d.error && d.error.message) || JSON.stringify(d); } catch (e) {}
@@ -237,7 +275,7 @@ async function generateNvidiaImage(prompt, style, opts) {
     try {
         res = await _nvFetch(rq.url, { method: rq.metodo, headers: rq.intestazioni, body: JSON.stringify(rq.corpo) });
     } catch (e) {
-        throw ImmaginiAI.errore('rete', 'Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
+        throw ImmaginiAI.errore('rete', (e && e._nvWorkerMsg) ? e.message : _NV_BROWSER_MSG);
     }
 
     if (!res.ok) {
@@ -285,7 +323,7 @@ window.refreshNvidiaLlmModels = async function (manual) {
         localStorage.setItem('nvidia_llm_models_cache', JSON.stringify({ ts: Date.now(), ids }));
         populateNvidiaLlmSelect();
     } catch (e) {
-        if (manual) alert('Aggiornamento LLM NVIDIA fallito: ' + e.message + '\n(dal browser la richiesta è bloccata: usa l\'app Android)');
+        if (manual) alert('Aggiornamento LLM NVIDIA fallito: ' + e.message + '\n(dal browser serve il Cloudflare Worker configurato/aggiornato, oppure l\'app Android)');
     } finally {
         if (icon) icon.classList.remove('fa-spin');
     }
@@ -322,7 +360,7 @@ async function nvidiaChat(messages, opts) {
             })
         });
     } catch (e) {
-        throw new Error('Impossibile contattare l\'API NVIDIA (dal browser è bloccata: usa l\'app Android).');
+        throw new Error((e && e._nvWorkerMsg) ? e.message : _NV_BROWSER_MSG);
     }
     if (!res.ok) {
         let msg = ''; try { const d = await res.json(); msg = d.detail || (d.error && d.error.message) || JSON.stringify(d); } catch (e) { }

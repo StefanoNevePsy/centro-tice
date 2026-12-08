@@ -1290,6 +1290,7 @@ const CLOUDFLARE_WORKER_CODE = `export default {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Expose-Headers': 'X-Nvidia-Proxy',
     };
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: cors });
@@ -1300,7 +1301,36 @@ const CLOUDFLARE_WORKER_CODE = `export default {
     }
 
     try {
-      const { prompt, width = 1024, height = 1024, steps, seed, model, images } = await request.json();
+      const body = await request.json();
+
+      // Ponte CORS per NVIDIA NIM (0 neuroni AI Cloudflare consumati)
+      if (body && body._nvidiaProxy) {
+        const { url, method = 'POST', headers = {}, body: nvBody } = body._nvidiaProxy;
+        const okHost = typeof url === 'string' && (url.startsWith('https://ai.api.nvidia.com/') || url.startsWith('https://integrate.api.nvidia.com/'));
+        if (!okHost) {
+          return new Response(JSON.stringify({ error: 'URL non consentito' }), { status: 403, headers: { 'Content-Type': 'application/json', 'X-Nvidia-Proxy': '1', ...cors } });
+        }
+        if (method !== 'GET' && method !== 'POST') {
+          return new Response(JSON.stringify({ error: 'Metodo non consentito' }), { status: 405, headers: { 'Content-Type': 'application/json', 'X-Nvidia-Proxy': '1', ...cors } });
+        }
+        const nvHeaders = {};
+        for (const [k, v] of Object.entries(headers || {})) {
+          if (/^(authorization|content-type|accept)$/i.test(k) && typeof v === 'string') nvHeaders[k] = v;
+        }
+        const fetchOpts = { method, headers: nvHeaders };
+        if (method !== 'GET' && nvBody != null) fetchOpts.body = nvBody;
+        const nvRes = await fetch(url, fetchOpts);
+        return new Response(nvRes.body, {
+          status: nvRes.status,
+          headers: {
+            'Content-Type': nvRes.headers.get('Content-Type') || 'application/json',
+            'X-Nvidia-Proxy': '1',
+            ...cors
+          }
+        });
+      }
+
+      const { prompt, width = 1024, height = 1024, steps, seed, model, images } = body;
       const chosen = model || '@cf/black-forest-labs/flux-2-klein-4b';
       let rif = 0;
 
@@ -1378,8 +1408,8 @@ window.showCloudflareInstructions = () => {
 
             <div style="background:rgba(243,128,32,0.08); border:1px solid rgba(243,128,32,0.25); border-radius:10px; padding:12px; margin-bottom:16px; font-size:0.85rem; color:#ddd;">
                 <b style="color:#f9a160;">Perché serve un Worker?</b><br>
-                I browser bloccano le chiamate dirette all'API Cloudflare (CORS). Un piccolo Worker (gratis) fa da ponte tra l'app e l'API.
-                Cloudflare regala 10.000 "neuroni"/giorno (circa 100 immagini 1024&times;1024 con FLUX.2 Klein 4B; FLUX.1 Schnell ne consuma meno), senza carta di credito: finiti i neuroni le richieste falliscono fino al giorno dopo. Scegli il modello in Impostazioni.
+                I browser bloccano le chiamate dirette alle API Cloudflare e NVIDIA (CORS). Un piccolo Worker (gratis) fa da ponte tra l'app e queste API: sblocca anche <b>NVIDIA (FLUX.3 Klein)</b> dal browser senza consumare neuroni Cloudflare.
+                Per i modelli Cloudflare AI hai comunque 10.000 "neuroni"/giorno (circa 100 immagini 1024&times;1024 con FLUX.2 Klein 4B; FLUX.1 Schnell ne consuma meno), senza carta di credito: finiti i neuroni le richieste Cloudflare falliscono fino al giorno dopo. Scegli il modello in Impostazioni.
             </div>
 
             <h4 style="margin:0 0 8px; color:var(--accent-color);">Step 1 — Crea account Cloudflare</h4>
@@ -1416,7 +1446,7 @@ window.showCloudflareInstructions = () => {
             </ul>
 
             <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:10px; margin-top:14px; font-size:0.8rem; color:#fcd34d;">
-                <i class="fa-solid fa-rotate"></i> <b>Aggiorna il Worker</b> se l'hai creato prima: il codice qui sopra aggiunge le <b>immagini di riferimento</b> (varianti coerenti con FLUX.2) e il messaggio di quota finita. Basta sovrascrivere e cliccare Save and Deploy.
+                <i class="fa-solid fa-rotate"></i> <b>Aggiorna il Worker</b> se l'hai creato prima: il codice qui sopra aggiunge le <b>immagini di riferimento</b> (varianti coerenti con FLUX.2), il messaggio di quota finita e il <b>ponte CORS per NVIDIA (FLUX.3 Klein)</b> dal browser. Basta sovrascrivere e cliccare Save and Deploy.
             </div>
 
             <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:10px; padding:10px; margin-top:8px; font-size:0.8rem; color:#6ee7b7;">
