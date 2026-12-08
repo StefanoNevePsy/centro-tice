@@ -49,6 +49,10 @@ itemsToCopy.forEach(item => {
     copySafeRecursiveSync(srcPath, destPath);
 });
 
+let _appCommit = '';
+try { _appCommit = require('child_process').execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { /* senza git */ }
+const APP_VERSIONE = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12) + (_appCommit ? '-' + _appCommit : '');
+
 // Service worker: versione di questa pubblicazione ed elenco dei file da
 // scaricare al primo avvio, così l'app si apre anche senza rete.
 (function scriviServiceWorker() {
@@ -63,13 +67,15 @@ itemsToCopy.forEach(item => {
         });
     })(dest, '');
     file.push('./');
-    let commit = '';
-    try { commit = require('child_process').execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { /* senza git */ }
-    const versione = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12) + (commit ? '-' + commit : '');
+    const versione = APP_VERSIONE;
     const testo = fs.readFileSync(sw, 'utf8')
         .replace("'__VERSIONE__'", JSON.stringify(versione))
         .replace('/*__FILE__*/[]', JSON.stringify(file));
     fs.writeFileSync(sw, testo);
+    const idx = path.join(dest, 'index.html');
+    if (fs.existsSync(idx)) {
+        fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8').replace(/__APP_VERSIONE__/g, versione));
+    }
     console.log(`Service worker: versione ${versione}, ${file.length} file per l'uso offline.`);
 })();
 
@@ -104,7 +110,7 @@ itemsToCopy.forEach(item => {
             " https://pixabay.com https://api.openverse.org https://api.arasaac.org https://static.arasaac.org" +
             " https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net" +
             " https://*.workers.dev https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app" +
-            " https://*.peerjs.com wss://*.peerjs.com http://localhost:* http://127.0.0.1:*",
+            " https://*.peerjs.com wss://*.peerjs.com http://localhost:* http://127.0.0.1:* https://localhost:* https://127.0.0.1:*",
         'frame-src https://accounts.google.com https://*.firebaseio.com',
         "worker-src 'self' blob: https://cdn.jsdelivr.net",
         "manifest-src 'self'",

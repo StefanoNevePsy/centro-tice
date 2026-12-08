@@ -301,6 +301,10 @@ window.openSettings = () => {
     const tdTimerCb = document.getElementById('setting-td-timer');
     if (tdTimerCb) tdTimerCb.checked = localStorage.getItem('td_timer_visible') !== 'false';
 
+    // Version badge (build.js sostituisce __APP_VERSIONE__ alla pubblicazione)
+    const verEl = document.getElementById('app-version-badge');
+    if (verEl && verEl.textContent.indexOf('__') === 0) verEl.textContent = 'sviluppo';
+
     // Reset to first tab
     switchSettingsTab('api');
 

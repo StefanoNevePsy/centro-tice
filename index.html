@@ -682,9 +682,15 @@
                 </label>
             </div>
 
-            <div style="margin-top:20px; display:flex; gap:8px; justify-content:flex-end;">
-                <button class="btn btn-ghost" onclick="closeSettings()">Annulla</button>
-                <button class="btn btn-primary" onclick="saveAllSettings()"><i class="fa-solid fa-check"></i> Salva</button>
+            <div style="margin-top:20px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; border-top:1px solid var(--glass-border); padding-top:12px;">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:0.75rem; color:var(--text-secondary);">
+                    <span>Versione: <code id="app-version-badge" style="color:var(--text-primary); background:rgba(var(--shade-rgb),0.25); padding:2px 6px; border-radius:4px;">__APP_VERSIONE__</code></span>
+                    <button type="button" class="btn btn-ghost" style="padding:3px 8px; font-size:0.72rem;" onclick="if(navigator.serviceWorker){navigator.serviceWorker.getRegistration().then(function(r){if(!r){alert('Nessun service worker attivo (modalità sviluppo).');return;}r.update().then(function(){alert('Controllo aggiornamenti eseguito. Se è disponibile una nuova versione, ricarica la pagina.');});}).catch(function(e){alert('Errore controllo aggiornamenti: '+e.message);});}else{alert('Service worker non supportato in questo browser.');}">Controlla aggiornamenti</button>
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <button class="btn btn-ghost" onclick="closeSettings()">Annulla</button>
+                    <button class="btn btn-primary" onclick="saveAllSettings()"><i class="fa-solid fa-check"></i> Salva</button>
+                </div>
             </div>
         </div>
     </div>

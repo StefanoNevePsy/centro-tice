@@ -40,7 +40,8 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 - **Logica JS**: `js/editor.js`
   - `switchEditorTab`, `toggleEditorFilterMissing`, `editSet`, `toggleEditMode`, `saveEditorChanges`.
   - `renderEditorList`: barra stato variante, barra *Chi fa cosa* (`soggettiEditorHtml`, `raggruppatoHtml`), righe carta (`.editor-item`) con miniatura, campi etichetta/soggetto/azione, stato compatto e 3 azioni (*Immagine*, *Scontorna*, menu `⋮` con `.btn-varianti-ai`, Prompt AI Studio, Audio, Evidenzia, Zoom, N. sequenza, Nascondi, Elimina).
-  - Generazione e scontorno immagini: `js/immagini-ai.js`, `js/varianti-ai.js`, `js/pollinations.js`, `js/nvidia.js`, `js/gemini.js`, `js/scontorno.js`, `js/mask-editor.js`, `js/ai-engine.js`.
+  - Generazione e scontorno immagini: `js/immagini-ai.js` (catalogo modelli NVIDIA/Cloudflare, incluso `black-forest-labs/flux-3-image-klein`), `js/varianti-ai.js` (ciclo varianti con stile `Casuale`), `js/pollinations.js` (Cloudflare Worker con ponte CORS `_nvidiaProxy` + Apple Image Playground `generateAppleImage`), `js/nvidia.js` (`_nvFetch` tramite CapacitorHttp o Worker proxy), `js/gemini.js`, `js/scontorno.js`, `js/mask-editor.js`, `js/ai-engine.js` (WebGPU/WASM + aggancio automatico HTTPS locale `127.0.0.1:7865`).
+  - Helper locali su Mac (installati in `~/Documents/RMBG`): `tools/rmbg_onnx_server.mjs` (ONNX Runtime CoreML porta `7865`), `tools/apple_image_server.swift` (Image Playground HTTPS porta `8766`), `tools/Installa RMBG-2.0 Mac.command` (installatore unico e LaunchAgent), `tools/Avvia Apple Immagini Mac.command`.
 
 ---
 
@@ -71,3 +72,11 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 - `css/tice-quaderno.css`: estensione dell'aspetto «quaderno» (`.tq-`, cartella, giochi launchpad, archivio set, editor a 2 schede, tasti flottanti a timbro, modulo attività `.tice-foglio .ma` e selettore *Abilità e Area* `.sceglie-mod`).
 - `css/styles.css`: layout base dell'app personale, giochi, archivio, editor e popover.
 - `css/tice.css`: stili delle viste del Centro TICE (turni, seduta, programma, cartella, grafici).
+
+---
+
+## 6. Impostazioni, Versione e Build
+
+- `#modal-settings` (`index.html`, `js/gemini.js`): modale impostazioni a 4 schede (`api`, `images`, `theme`, `session`); nel piè di pagina mostra il codice build (`#app-version-badge`) e il pulsante *Controlla aggiornamenti* per il Service Worker (`sw.js`).
+- `build.js`: genera `www/`, inietta la versione corrente in `www/sw.js` e in `#app-version-badge` di `www/index.html`, e applica la CSP (`TICE_CSP=1`, incluse `http/https://127.0.0.1:*` per i servizi locali).
+- `.github/workflows/pages.yml`: esegue `sh tools/test-tutti.sh`, compila `www/` con `node build.js` (`TICE_CSP=1`) e pubblica su GitHub Pages (`push` su `main` / `claude/quaderno-tice`, oppure `workflow_dispatch` scegliendo un branch come `redesign/giochi-set-ui`).
