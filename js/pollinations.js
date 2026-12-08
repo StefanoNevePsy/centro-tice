@@ -298,6 +298,67 @@ async function generateCloudflareImage(prompt, style, opts) {
     return r.dataUrl;
 }
 
+// --- APPLE MAC LOCALE (ImageCreator / Image Playground tramite tools/Avvia Apple Immagini Mac.command) ---
+const APPLE_IMAGE_DEFAULT_URL = 'http://127.0.0.1:8766';
+function getAppleImageServerUrl() {
+    try { return (localStorage.getItem('apple_image_server_url') || '').trim(); } catch (e) { return ''; }
+}
+function saveAppleImageServerUrl(url) {
+    try {
+        const clean = String(url || '').trim().replace(/\/+$/, '');
+        if (clean) localStorage.setItem('apple_image_server_url', clean);
+        else localStorage.removeItem('apple_image_server_url');
+    } catch (e) { /* ok */ }
+}
+window.getAppleImageServerUrl = getAppleImageServerUrl;
+window.saveAppleImageServerUrl = saveAppleImageServerUrl;
+
+const APPLE_STYLES = [
+    { id: 'random', label: 'Casuale', icon: 'fa-shuffle', color: '#0ea5e9' },
+    { id: 'illustration', label: 'Illustrazione', icon: 'fa-paintbrush', color: '#f59e0b' },
+    { id: 'animation', label: 'Animazione 3D', icon: 'fa-cube', color: '#6366f1' },
+    { id: 'sketch', label: 'Schizzo', icon: 'fa-pencil', color: '#10b981' }
+];
+function mapToAppleStyle(style) {
+    const s = String(style || '').toLowerCase();
+    if (s === 'illustration' || s === 'animation' || s === 'sketch' || s === 'random') return s;
+    if (s === '3d') return 'animation';
+    if (s === 'drawing' || s === 'watercolor' || s === 'flat' || s === 'cartoon') return 'illustration';
+    return 'random';
+}
+async function testAppleImageServer(url) {
+    const base = String(url || getAppleImageServerUrl() || APPLE_IMAGE_DEFAULT_URL).trim().replace(/\/+$/, '');
+    const res = await fetch(base + '/health');
+    const dati = await res.json().catch(() => ({}));
+    if (!res.ok || !dati.ok) throw new Error(dati.error || ('HTTP ' + res.status));
+    return dati;
+}
+window.testAppleImageServer = testAppleImageServer;
+
+async function generateAppleImage(prompt, style, opts) {
+    opts = opts || {};
+    const base = String(opts.url || getAppleImageServerUrl() || APPLE_IMAGE_DEFAULT_URL).trim().replace(/\/+$/, '');
+    const chosen = mapToAppleStyle(style);
+    let response;
+    try {
+        response = await fetch(base + '/generate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: String(prompt || ''), style: chosen })
+        });
+    } catch (e) {
+        throw ImmaginiAI.errore('rete', 'Server Apple Mac non raggiungibile su ' + base + '. Avvia "tools/Avvia Apple Immagini Mac.command" sul tuo Mac.');
+    }
+    const dati = await response.json().catch(() => ({}));
+    if (!response.ok || !dati.ok || !dati.image) {
+        const msg = dati.error || ('Errore server Apple Mac (' + response.status + ')');
+        if (/refus|safety|filter|rifiut|unsupported/i.test(msg)) throw ImmaginiAI.errore('filtro', msg);
+        throw ImmaginiAI.errore('altro', msg);
+    }
+    return dati.image;
+}
+window.generateAppleImage = generateAppleImage;
+
 // Google "Nano Banana 2 Lite" (gemini-3.1-flash-lite-image) via the Gemini API.
 // PAID model (no free tier for image generation) — needs a key with billing on.
 const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
@@ -406,6 +467,7 @@ window.openPollinationsGenerator = (itemIndex) => {
     const hasCloudflare = !!getCloudflareWorkerUrl();
     const hasGeminiKey = typeof getGeminiApiKey === 'function' && !!getGeminiApiKey();
     const hasNvidiaKey = typeof getNvidiaApiKey === 'function' && !!getNvidiaApiKey();
+    const hasAppleUrl = !!getAppleImageServerUrl();
 
     modal.innerHTML = `
         <div style="width:100%; max-width:540px; background:var(--modal-bg); border-radius:16px; border:1px solid var(--glass-border); padding:24px; max-height:90vh; overflow-y:auto;">
@@ -433,6 +495,9 @@ window.openPollinationsGenerator = (itemIndex) => {
                 </button>
                 <button class="img-src-tab ${_imgGenTab === 'nvidia' ? 'active' : ''}" onclick="switchImgGenTab('nvidia', ${itemIndex})" style="padding:6px 12px; border:none; border-radius:8px 8px 0 0; background:${_imgGenTab === 'nvidia' ? 'rgba(99,102,241,0.2)' : 'transparent'}; color:${_imgGenTab === 'nvidia' ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-size:0.8rem; font-weight:600;">
                     <i class="fa-solid fa-microchip"></i> NVIDIA ${!hasNvidiaKey ? '<span style="font-size:0.6rem; opacity:0.5;">(no key)</span>' : ''}
+                </button>
+                <button class="img-src-tab ${_imgGenTab === 'apple' ? 'active' : ''}" onclick="switchImgGenTab('apple', ${itemIndex})" style="padding:6px 12px; border:none; border-radius:8px 8px 0 0; background:${_imgGenTab === 'apple' ? 'rgba(99,102,241,0.2)' : 'transparent'}; color:${_imgGenTab === 'apple' ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-size:0.8rem; font-weight:600;">
+                    <i class="fa-brands fa-apple"></i> Apple Mac ${!hasAppleUrl ? '<span style="font-size:0.6rem; opacity:0.5;">(locale)</span>' : ''}
                 </button>
             </div>
 
@@ -558,6 +623,36 @@ window.openPollinationsGenerator = (itemIndex) => {
                 </div>
             </div>
 
+            <!-- Apple Mac locale tab -->
+            <div id="img-tab-apple" style="${_imgGenTab !== 'apple' ? 'display:none;' : ''}">
+                <div style="background:rgba(14,165,233,0.1); border:1px solid rgba(14,165,233,0.35); border-radius:10px; padding:8px 10px; margin-bottom:10px; font-size:0.74rem; color:#7dd3fc;">
+                    <i class="fa-brands fa-apple"></i> <b>Apple ImageCreator (locale su Mac)</b> &mdash; gratis e offline tramite <code>tools/Avvia Apple Immagini Mac.command</code>. Stili disponibili: Casuale, Illustrazione, Animazione 3D, Schizzo (per il fotorealistico usa <b>NVIDIA FLUX.3 Image Klein</b>).
+                </div>
+                <label style="font-size:0.8rem; color:#aaa;">Indirizzo server locale</label>
+                <div style="display:flex; gap:6px; margin:4px 0 10px;">
+                    <input type="url" id="apple-server-url" value="${escapeHtml(getAppleImageServerUrl() || APPLE_IMAGE_DEFAULT_URL)}"
+                        onchange="saveAppleImageServerUrl(this.value)"
+                        style="flex:1; padding:8px 10px; border-radius:10px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.85rem;">
+                    <button type="button" class="btn btn-ghost" style="padding:8px 12px; font-size:0.8rem;" onclick="checkAppleServerBtn()">Testa</button>
+                </div>
+                <div id="apple-server-status" style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:8px;"></div>
+                <label style="font-size:0.8rem; color:#aaa;">Prompt</label>
+                <textarea id="apple-prompt" rows="2" style="width:100%; padding:10px; border-radius:10px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.95rem; resize:vertical; font-family:inherit; margin-bottom:6px;">${escapeHtml(item.label)}</textarea>
+                <label style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:#aaa; margin-bottom:10px; cursor:pointer;">
+                    <input type="checkbox" id="apple-autotranslate" checked style="width:15px; height:15px; accent-color:var(--accent-color);">
+                    Traduci automaticamente in inglese prima di generare
+                </label>
+                <label style="font-size:0.8rem; color:#aaa;">Stile</label>
+                <div id="apple-styles" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+                    ${APPLE_STYLES.map(s => `
+                        <div class="poll-style-btn ${s.id === 'random' ? 'selected' : ''}" data-style-id="${s.id}" onclick="selectPollStyle(this)"
+                             style="border-color:${s.color}40;">
+                            <i class="fa-solid ${s.icon}" style="color:${s.color};"></i> ${s.label}
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+
             <!-- Shared preview/status -->
             <div id="poll-preview" style="display:none; text-align:center; margin-bottom:12px;">
                 <img id="poll-preview-img" src="" style="max-width:100%; max-height:250px; border-radius:10px; border:2px solid var(--glass-border);">
@@ -598,10 +693,14 @@ window.openPollinationsGenerator = (itemIndex) => {
 
 window.switchImgGenTab = (tab, itemIndex) => {
     _imgGenTab = tab;
-    ['pixabay', 'arasaac', 'openverse', 'cloudflare', 'gemini', 'nvidia'].forEach(t => {
+    ['pixabay', 'arasaac', 'openverse', 'cloudflare', 'gemini', 'nvidia', 'apple'].forEach(t => {
         const el = document.getElementById('img-tab-' + t);
         if (el) el.style.display = t === tab ? '' : 'none';
     });
+    if (tab === 'apple') {
+        const inp = document.getElementById('apple-server-url');
+        if (inp && inp.value.trim()) saveAppleImageServerUrl(inp.value);
+    }
     document.querySelectorAll('.img-src-tab').forEach(btn => {
         const isActive = btn.textContent.toLowerCase().includes(tab);
         btn.style.background = isActive ? 'rgba(99,102,241,0.2)' : 'transparent';
@@ -827,16 +926,35 @@ window.cfPreviewTranslation = async () => {
     }
 };
 
+window.checkAppleServerBtn = async () => {
+    const inp = document.getElementById('apple-server-url');
+    const st = document.getElementById('apple-server-status');
+    const url = (inp && inp.value.trim()) || APPLE_IMAGE_DEFAULT_URL;
+    saveAppleImageServerUrl(url);
+    if (st) { st.style.color = 'var(--text-secondary)'; st.textContent = 'Verifica connessione...'; }
+    try {
+        const r = await testAppleImageServer(url);
+        if (st) { st.style.color = 'var(--success-color)'; st.textContent = 'Connesso (' + ((r.styles || []).join(', ') || 'pronto') + ').'; }
+    } catch (e) {
+        if (st) { st.style.color = 'var(--warning-color)'; st.textContent = 'Non raggiungibile: avvia tools/Avvia Apple Immagini Mac.command sul Mac.'; }
+    }
+};
+
 window.runImageGeneration = async (itemIndex) => {
     const tab = _imgGenTab;
     if (tab === 'pixabay') return;
 
     const isGemini = tab === 'gemini';
     const isNvidia = tab === 'nvidia';
-    const promptEl = document.getElementById(isGemini ? 'gemini-prompt' : isNvidia ? 'nvidia-prompt' : 'cloudflare-prompt');
+    const isApple = tab === 'apple';
+    const promptEl = document.getElementById(isGemini ? 'gemini-prompt' : isNvidia ? 'nvidia-prompt' : isApple ? 'apple-prompt' : 'cloudflare-prompt');
     const prompt = promptEl?.value?.trim();
     if (!prompt) { alert('Inserisci un prompt.'); return; }
-    const autoTranslate = document.getElementById(isGemini ? 'gemini-autotranslate' : isNvidia ? 'nvidia-autotranslate' : 'cf-autotranslate')?.checked !== false;
+    const autoTranslate = document.getElementById(isGemini ? 'gemini-autotranslate' : isNvidia ? 'nvidia-autotranslate' : isApple ? 'apple-autotranslate' : 'cf-autotranslate')?.checked !== false;
+    if (isApple) {
+        const inp = document.getElementById('apple-server-url');
+        if (inp) saveAppleImageServerUrl(inp.value);
+    }
 
     const genBtn = document.getElementById('poll-generate-btn');
     const status = document.getElementById('poll-status');
@@ -853,13 +971,15 @@ window.runImageGeneration = async (itemIndex) => {
 
     try {
         const finalPrompt = autoTranslate ? await translateSingleLabel(prompt) : prompt;
-        document.getElementById('poll-status-text').textContent = `Generazione in corso (${isGemini ? 'Nano Banana 2 Lite' : isNvidia ? 'NVIDIA' : 'Cloudflare Flux'})...`;
+        document.getElementById('poll-status-text').textContent = `Generazione in corso (${isGemini ? 'Nano Banana 2 Lite' : isNvidia ? 'NVIDIA' : isApple ? 'Apple Mac' : 'Cloudflare Flux'})...`;
 
         const imageUrl = isGemini
             ? await generateGeminiImage(finalPrompt, _pollSelectedStyle)
             : isNvidia
                 ? await generateNvidiaImage(finalPrompt, _pollSelectedStyle)
-                : await generateCloudflareImage(finalPrompt, _pollSelectedStyle);
+                : isApple
+                    ? await generateAppleImage(finalPrompt, _pollSelectedStyle)
+                    : await generateCloudflareImage(finalPrompt, _pollSelectedStyle);
         _pollLastImageUrl = imageUrl;
 
         document.getElementById('poll-preview-img').src = imageUrl;
@@ -932,6 +1052,7 @@ window.openBulkPollinations = () => {
     const hasCloudflare = !!getCloudflareWorkerUrl();
     const hasGeminiKey = typeof getGeminiApiKey === 'function' && !!getGeminiApiKey();
     const hasNvidiaKey = typeof getNvidiaApiKey === 'function' && !!getNvidiaApiKey();
+    const hasAppleUrl = !!getAppleImageServerUrl();
 
     modal.innerHTML = `
         <div style="width:100%; max-width:500px; background:var(--modal-bg); border-radius:16px; border:1px solid var(--glass-border); padding:24px; max-height:90vh; overflow-y:auto;">
@@ -945,6 +1066,7 @@ window.openBulkPollinations = () => {
                 ${hasCloudflare ? `<button class="btn btn-ghost bulk-engine-btn selected" data-engine="cloudflare" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-cloud"></i> Cloudflare Flux</button>` : ''}
                 ${hasGeminiKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare ? 'selected' : ''}" data-engine="gemini" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Gratis con i crediti di prova Google (~8.800 immagini). Vedi guida in Impostazioni > API."><i class="fa-solid fa-wand-magic-sparkles"></i> Nano Banana</button>` : ''}
                 ${hasNvidiaKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="nvidia" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="NVIDIA build.nvidia.com — gratis, ~40 immagini/min. Modello scelto in Impostazioni > API (consigliati: FLUX.2 Klein 4B veloce, FLUX.3 Image Klein qualità)."><i class="fa-solid fa-microchip"></i> NVIDIA</button>` : ''}
+                ${hasAppleUrl ? `<button class="btn btn-ghost bulk-engine-btn" data-engine="apple" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Apple ImageCreator locale su Mac"><i class="fa-brands fa-apple"></i> Apple Mac</button>` : ''}
                 ${hasPixabay ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="pixabay" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-search"></i> Pixabay</button>` : ''}
                 <button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasPixabay ? 'selected' : ''}" data-engine="arasaac" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-icons"></i> ARASAAC</button>
                 <button class="btn btn-ghost bulk-engine-btn" data-engine="openverse" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-images"></i> Openverse</button>
@@ -1014,7 +1136,7 @@ window.selectBulkEngine = (el) => {
     el.classList.add('selected');
     const engine = el.dataset.engine;
     const isCf = engine === 'cloudflare';
-    const usesStyles = isCf || engine === 'gemini' || engine === 'nvidia'; // AI generators use style prompts
+    const usesStyles = isCf || engine === 'gemini' || engine === 'nvidia' || engine === 'apple'; // AI generators use style prompts
     const cfSection = document.getElementById('bulk-cf-model-section');
     if (cfSection) cfSection.style.display = isCf ? '' : 'none';
     const stylesSection = document.getElementById('bulk-styles-section');
@@ -1037,7 +1159,7 @@ window.runBulkPollGeneration = async () => {
     const engine = document.querySelector('.bulk-engine-btn.selected')?.dataset?.engine || (getCloudflareWorkerUrl() ? 'cloudflare' : 'pixabay');
 
     const selectedStyles = [];
-    if (engine === 'cloudflare' || engine === 'gemini' || engine === 'nvidia') {
+    if (engine === 'cloudflare' || engine === 'gemini' || engine === 'nvidia' || engine === 'apple') {
         document.querySelectorAll('#bulk-poll-styles .poll-style-btn.selected').forEach(btn => {
             selectedStyles.push(btn.dataset.styleId);
         });
@@ -1122,6 +1244,8 @@ window.runBulkPollGeneration = async () => {
                 imageUrl = await generateGeminiImage(translatedLabel, randomStyle);
             } else if (engine === 'nvidia') {
                 imageUrl = await generateNvidiaImage(translatedLabel, randomStyle);
+            } else if (engine === 'apple') {
+                imageUrl = await generateAppleImage(translatedLabel, randomStyle);
             } else {
                 imageUrl = await generateCloudflareImage(translatedLabel, randomStyle);
             }

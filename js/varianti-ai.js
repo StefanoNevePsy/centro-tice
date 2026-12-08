@@ -26,6 +26,7 @@
         if (typeof getCloudflareWorkerUrl === 'function' && getCloudflareWorkerUrl()) m.push({ id: 'cloudflare', nome: 'Cloudflare' });
         if (typeof getNvidiaApiKey === 'function' && getNvidiaApiKey()) m.push({ id: 'nvidia', nome: 'NVIDIA' });
         if (typeof getGeminiApiKey === 'function' && getGeminiApiKey()) m.push({ id: 'gemini', nome: 'Gemini (Nano Banana)' });
+        if (typeof getAppleImageServerUrl === 'function' && getAppleImageServerUrl()) m.push({ id: 'apple', nome: 'Apple Mac (locale)' });
         return m;
     }
     function modelliDi(motore) {
@@ -35,9 +36,12 @@
         if (motore === 'nvidia') {
             return getNvidiaAvailableImageModels().map((m) => ({ id: m.id, etichetta: m.label, ruolo: m.ruolo || null, riferimento: !!m.riferimento, neuroni: 0 }));
         }
+        if (motore === 'apple') {
+            return [{ id: 'image-creator', etichetta: 'Apple ImageCreator (locale su Mac — Illustrazione / 3D / Schizzo)', ruolo: 'veloce', riferimento: false, neuroni: 0 }];
+        }
         return [{ id: 'gemini', etichetta: 'Nano Banana 2 Lite (a pagamento)', ruolo: null, riferimento: false, neuroni: 0 }];
     }
-    const modelloCorrente = (motore) => (motore === 'cloudflare' ? getCloudflareModel() : motore === 'nvidia' ? getNvidiaImageModel() : 'gemini');
+    const modelloCorrente = (motore) => (motore === 'cloudflare' ? getCloudflareModel() : motore === 'nvidia' ? getNvidiaImageModel() : motore === 'apple' ? 'image-creator' : 'gemini');
 
     // ---- gruppi (una carta ciascuno) -------------------------------------------------------------
     function gruppiDa(indiciPerGruppo) {
@@ -108,7 +112,7 @@
                 <input type="text" id="vai-testo" value="${esc(pref.testo || '')}" placeholder="Da aggiungere a tutte (facoltativo), es. in cucina" style="${inp}">
                 <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center;">
                     <label style="flex:1 1 160px; font-size:0.78rem; color:var(--text-secondary);">Stile
-                        <select id="vai-stile" style="${inp} margin-top:3px;"><option value="">Come descritto</option>${(typeof POLL_STYLES !== 'undefined' ? POLL_STYLES : []).map((s) => `<option value="${s.id}">${esc(s.label)}</option>`).join('')}</select></label>
+                        <select id="vai-stile" style="${inp} margin-top:3px;"><option value="">Come descritto</option><option value="__random__"${pref.stile === '__random__' ? ' selected' : ''}>Casuale (uno stile a caso per variante)</option>${(typeof POLL_STYLES !== 'undefined' ? POLL_STYLES : []).map((s) => `<option value="${s.id}"${pref.stile === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
                     ${typeof removeBackground === 'function' ? `<label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--text-primary); cursor:pointer;"><input type="checkbox" id="vai-scontorno" style="width:16px; height:16px; accent-color:var(--accent-color);"> Scontorna dopo</label>` : ''}
                 </div>
                 <p id="vai-stima" style="font-size:0.74rem; color:var(--text-secondary); margin:10px 0 0; min-height:1em;"></p>
@@ -265,7 +269,7 @@
         const pausa = motore === 'nvidia' ? 1800 : 800;
         const modelli = modelliDi(motore);
         const prefs = prefLeggi();
-        prefs.motore = motore; prefs.n = n; prefs.testo = testoLibero;
+        prefs.motore = motore; prefs.n = n; prefs.testo = testoLibero; prefs.stile = stile || '';
         prefs.modelli = Object.assign({}, prefs.modelli, { [motore]: modello });
         prefScrivi(prefs);
 
@@ -317,13 +321,24 @@
                     let rif = null;
                     if (usaRif) rif = await riferimento(c.rif);
                     if (rif) testo = 'the same subject, same character design and same visual style as the reference image: ' + testo;
-                    const idStile = stile;
+                    let idStile = stile;
+                    if (idStile === '__random__') {
+                        if (motore === 'apple') {
+                            const appSt = ['illustration', 'animation', 'sketch'];
+                            idStile = appSt[Math.floor(Math.random() * appSt.length)];
+                        } else if (typeof POLL_STYLES !== 'undefined' && POLL_STYLES.length) {
+                            idStile = POLL_STYLES[Math.floor(Math.random() * POLL_STYLES.length)].id;
+                        } else {
+                            idStile = null;
+                        }
+                    }
                     if (motore === 'cloudflare') {
                         const r = await generateCloudflareImageEx(testo, idStile, { model: modello, seed: c.seme, riferimenti: rif ? [rif] : [] });
                         if (r.avviso && !avvisoRif) { avvisoRif = r.avviso; riga('var(--warning-color)', 'fa-triangle-exclamation', r.avviso); }
                         return r.dataUrl;
                     }
                     if (motore === 'nvidia') return generateNvidiaImage(testo, idStile, { model: modello, seed: c.seme });
+                    if (motore === 'apple') return generateAppleImage(testo, idStile);
                     return generateGeminiImage(testo, idStile);
                 },
                 salva: async (dataUrl, c) => {
