@@ -7,15 +7,17 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BASE_DIR="$HOME/Documents/RMBG"
 CERTS_DIR="$BASE_DIR/certs"
-LOG_FILE="$BASE_DIR/server.log"
-PLIST_PATH="$HOME/Library/LaunchAgents/it.centrotice.rmbg.plist"
+LOG_RMBG="$BASE_DIR/server.log"
+LOG_APPLE="$BASE_DIR/apple_img.log"
+PLIST_RMBG="$HOME/Library/LaunchAgents/it.centrotice.rmbg.plist"
+PLIST_APPLE="$HOME/Library/LaunchAgents/it.centrotice.apple-img.plist"
 
 echo ""
-echo "================================================================"
-echo "  Centro TICE - Scontorno RMBG-2.0 leggero su Mac (C++ / CoreML)"
-echo "================================================================"
-echo "  Niente Python né PyTorch (~60 MB di motore + 1 file .onnx)"
-echo "  Cartella di installazione: $BASE_DIR"
+echo "=================================================================="
+echo "  Centro TICE - Installazione locale su Mac (Scontorno + Apple AI)"
+echo "=================================================================="
+echo "  Tutto viene installato dentro: $BASE_DIR"
+echo "  Dopo l'installazione non ti servirà più aprire questa cartella."
 echo ""
 
 mkdir -p "$BASE_DIR" "$CERTS_DIR" "$HOME/Library/LaunchAgents"
@@ -42,10 +44,10 @@ fi
 
 export PATH="$(dirname "$NODE_BIN"):$PATH"
 NPM_BIN="$(dirname "$NODE_BIN")/npm"
-echo "[1/5] Uso Node.js: $NODE_BIN ($("$NODE_BIN" -v))"
+echo "[1/6] Uso Node.js: $NODE_BIN ($("$NODE_BIN" -v))"
 
 # 2. Installa solo onnxruntime-node e sharp (~50-70 MB) in ~/Documents/RMBG
-echo "[2/5] Installo il motore ONNX Runtime (CoreML) + Sharp in $BASE_DIR ..."
+echo "[2/6] Installo il motore ONNX Runtime (CoreML) + Sharp in $BASE_DIR ..."
 if [ ! -f "$BASE_DIR/package.json" ]; then
   cat > "$BASE_DIR/package.json" <<'JSON'
 {
@@ -61,12 +63,21 @@ fi
   "$NPM_BIN" install --omit=dev --no-audit --no-fund onnxruntime-node sharp
 )
 
-if [ ! -f "$SCRIPT_DIR/rmbg_onnx_server.mjs" ]; then
-  echo "ERRORE: non trovo $SCRIPT_DIR/rmbg_onnx_server.mjs"
+# Copia rmbg_onnx_server.mjs dentro ~/Documents/RMBG (cerca prima qui poi in BASE_DIR)
+SRC_RMBG=""
+if [ -f "$SCRIPT_DIR/rmbg_onnx_server.mjs" ]; then
+  SRC_RMBG="$SCRIPT_DIR/rmbg_onnx_server.mjs"
+elif [ -f "$BASE_DIR/rmbg_onnx_server.mjs" ]; then
+  SRC_RMBG="$BASE_DIR/rmbg_onnx_server.mjs"
+fi
+if [ -z "$SRC_RMBG" ]; then
+  echo "ERRORE: non trovo rmbg_onnx_server.mjs né in $SCRIPT_DIR né in $BASE_DIR"
   read -r -p "Premi Invio per chiudere..." _
   exit 1
 fi
-cp "$SCRIPT_DIR/rmbg_onnx_server.mjs" "$BASE_DIR/rmbg_onnx_server.mjs"
+if [ "$SRC_RMBG" != "$BASE_DIR/rmbg_onnx_server.mjs" ]; then
+  cp "$SRC_RMBG" "$BASE_DIR/rmbg_onnx_server.mjs"
+fi
 
 # 3. Controlla o scarica il file .onnx di briaai/RMBG-2.0
 EXISTING_ONNX=""
@@ -78,10 +89,10 @@ for f in "$BASE_DIR"/*.onnx "$BASE_DIR"/onnx/*.onnx; do
 done
 
 if [ -n "$EXISTING_ONNX" ]; then
-  echo "[3/5] Modello ONNX già presente: $EXISTING_ONNX (salto il download)."
+  echo "[3/6] Modello ONNX già presente: $EXISTING_ONNX (salto il download)."
 else
   echo ""
-  echo "[3/5] Download del file ONNX di briaai/RMBG-2.0 in $BASE_DIR"
+  echo "[3/6] Download del file ONNX di briaai/RMBG-2.0 in $BASE_DIR"
   echo "      Scegli quale file scaricare:"
   echo "        1) model_quantized.onnx (349 MB - consigliato: veloce e leggero)"
   echo "        2) model.onnx           (977 MB - precisione massima)"
@@ -132,7 +143,7 @@ fi
 
 # 4. Certificato HTTPS locale con mkcert (necessario perché Safari PWA accetti 127.0.0.1)
 echo ""
-echo "[4/5] Configuro HTTPS locale per Safari (mkcert)..."
+echo "[4/6] Configuro HTTPS locale per Safari (mkcert)..."
 if ! command -v mkcert >/dev/null 2>&1; then
   if command -v brew >/dev/null 2>&1; then
     echo "      Installo mkcert tramite Homebrew..."
@@ -153,10 +164,50 @@ else
   echo "      Certificati HTTPS già presenti in $CERTS_DIR."
 fi
 
-# 5. Configura avvio automatico al login (LaunchAgent)
+# 5. Prepara Apple Image Playground locale dentro ~/Documents/RMBG
+APPLE_READY=0
+SRC_APPLE=""
+if [ -f "$SCRIPT_DIR/apple_image_server.swift" ]; then
+  SRC_APPLE="$SCRIPT_DIR/apple_image_server.swift"
+elif [ -f "$BASE_DIR/apple_image_server.swift" ]; then
+  SRC_APPLE="$BASE_DIR/apple_image_server.swift"
+fi
+
 echo ""
-echo "[5/5] Configuro il servizio automatico in background..."
-cat > "$PLIST_PATH" <<PLIST
+if [ -n "$SRC_APPLE" ] && command -v swiftc >/dev/null 2>&1; then
+  echo "[5/6] Compilo Apple Image Playground in $BASE_DIR/apple_image_server ..."
+  if [ "$SRC_APPLE" != "$BASE_DIR/apple_image_server.swift" ]; then
+    cp "$SRC_APPLE" "$BASE_DIR/apple_image_server.swift"
+  fi
+  if [ -f "$SCRIPT_DIR/Avvia Apple Immagini Mac.command" ] && [ "$SCRIPT_DIR/Avvia Apple Immagini Mac.command" != "$BASE_DIR/Avvia Apple Immagini Mac.command" ]; then
+    cp "$SCRIPT_DIR/Avvia Apple Immagini Mac.command" "$BASE_DIR/Avvia Apple Immagini Mac.command"
+    chmod +x "$BASE_DIR/Avvia Apple Immagini Mac.command"
+  fi
+
+  if [ ! -x "$BASE_DIR/apple_image_server" ] || [ "$BASE_DIR/apple_image_server.swift" -nt "$BASE_DIR/apple_image_server" ]; then
+    swiftc -O "$BASE_DIR/apple_image_server.swift" -o "$BASE_DIR/apple_image_server" \
+      -framework ImagePlayground -framework AppKit -framework Network -framework Security
+  fi
+
+  P12_FILE="$CERTS_DIR/identity.p12"
+  if [ ! -f "$P12_FILE" ] || [ "$CERTS_DIR/cert.pem" -nt "$P12_FILE" ]; then
+    /usr/bin/openssl pkcs12 -export \
+      -inkey "$CERTS_DIR/key.pem" \
+      -in "$CERTS_DIR/cert.pem" \
+      -out "$P12_FILE" \
+      -passout pass:tice
+  fi
+  APPLE_READY=1
+else
+  echo "[5/6] Apple Image Playground saltato (swiftc o apple_image_server.swift non trovato)."
+fi
+
+# 6. Configura avvio automatico al login (LaunchAgent) per entrambi i servizi
+echo ""
+echo "[6/6] Configuro i servizi automatici in background..."
+UID_NUM="$(id -u)"
+
+cat > "$PLIST_RMBG" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -188,40 +239,97 @@ cat > "$PLIST_PATH" <<PLIST
   <key>KeepAlive</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>$LOG_FILE</string>
+  <string>$LOG_RMBG</string>
   <key>StandardErrorPath</key>
-  <string>$LOG_FILE</string>
+  <string>$LOG_RMBG</string>
 </dict>
 </plist>
 PLIST
 
-UID_NUM="$(id -u)"
-launchctl bootout "gui/$UID_NUM" "$PLIST_PATH" 2>/dev/null || launchctl unload "$PLIST_PATH" 2>/dev/null || true
-if ! launchctl bootstrap "gui/$UID_NUM" "$PLIST_PATH" 2>/dev/null; then
-  launchctl load -w "$PLIST_PATH"
+launchctl bootout "gui/$UID_NUM" "$PLIST_RMBG" 2>/dev/null || launchctl unload "$PLIST_RMBG" 2>/dev/null || true
+if ! launchctl bootstrap "gui/$UID_NUM" "$PLIST_RMBG" 2>/dev/null; then
+  launchctl load -w "$PLIST_RMBG"
 fi
 
-echo "      Attendo avvio del server HTTPS su https://127.0.0.1:7865 ..."
-HEALTH_JSON=""
+if [ "$APPLE_READY" -eq 1 ]; then
+  cat > "$PLIST_APPLE" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>it.centrotice.apple-img</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$BASE_DIR/apple_image_server</string>
+    <string>--port</string>
+    <string>8766</string>
+    <string>--p12</string>
+    <string>$CERTS_DIR/identity.p12</string>
+    <string>--p12-pass</string>
+    <string>tice</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$LOG_APPLE</string>
+  <key>StandardErrorPath</key>
+  <string>$LOG_APPLE</string>
+</dict>
+</plist>
+PLIST
+
+  launchctl bootout "gui/$UID_NUM" "$PLIST_APPLE" 2>/dev/null || launchctl unload "$PLIST_APPLE" 2>/dev/null || true
+  if ! launchctl bootstrap "gui/$UID_NUM" "$PLIST_APPLE" 2>/dev/null; then
+    launchctl load -w "$PLIST_APPLE"
+  fi
+fi
+
+echo "      Attendo avvio dei servizi HTTPS..."
+HEALTH_RMBG=""
 for _ in $(seq 1 12); do
-  if HEALTH_JSON="$(curl -sf --max-time 2 https://127.0.0.1:7865/health 2>/dev/null)"; then
+  if HEALTH_RMBG="$(curl -sf --max-time 2 https://127.0.0.1:7865/health 2>/dev/null)"; then
     break
   fi
   sleep 1
 done
 
-echo ""
-if [ -n "$HEALTH_JSON" ]; then
-  echo "TUTTO PRONTO!"
-  echo "  Risposta server: $HEALTH_JSON"
-  echo "  Cartella locale: $BASE_DIR"
-  echo "  Indirizzo PWA  : https://127.0.0.1:7865"
-  echo ""
-  echo "Da ora parte da solo quando accendi il Mac (consuma pochissima RAM finché non scontorni)."
-  echo "La PWA Safari lo aggancerà automaticamente all'apertura."
-else
-  echo "ATTENZIONE: il servizio non risponde ancora su https://127.0.0.1:7865/health."
-  echo "Controlla il file di log: $LOG_FILE"
+HEALTH_APPLE=""
+if [ "$APPLE_READY" -eq 1 ]; then
+  for _ in $(seq 1 10); do
+    if HEALTH_APPLE="$(curl -sf --max-time 3 https://127.0.0.1:8766/health 2>/dev/null)"; then
+      break
+    fi
+    sleep 1
+  done
 fi
+
+echo ""
+if [ -n "$HEALTH_RMBG" ]; then
+  echo "SCONTORNO RMBG-2.0 PRONTO!"
+  echo "  Risposta : $HEALTH_RMBG"
+  echo "  Indirizzo: https://127.0.0.1:7865"
+else
+  echo "ATTENZIONE: il servizio RMBG non risponde ancora su https://127.0.0.1:7865/health."
+  echo "Controlla il log: $LOG_RMBG"
+fi
+
+if [ "$APPLE_READY" -eq 1 ]; then
+  echo ""
+  if [ -n "$HEALTH_APPLE" ]; then
+    echo "APPLE IMAGE PLAYGROUND PRONTO!"
+    echo "  Risposta : $HEALTH_APPLE"
+    echo "  Indirizzo: https://127.0.0.1:8766"
+  else
+    echo "ATTENZIONE: Apple Image Playground non risponde ancora su https://127.0.0.1:8766/health."
+    echo "Controlla il log: $LOG_APPLE (su Mac serve Apple Intelligence attiva nelle Impostazioni)."
+  fi
+fi
+
+echo ""
+echo "Tutti i file sono ora in: $BASE_DIR"
+echo "Entrambi i servizi partono da soli all'accensione del Mac e vengono agganciati dalla PWA Safari."
 echo ""
 read -r -p "Premi Invio per chiudere questa finestra..." _

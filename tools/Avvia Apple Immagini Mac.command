@@ -3,18 +3,20 @@ set -e
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+BASE_DIR="$HOME/Documents/RMBG"
+CERTS_DIR="$BASE_DIR/certs"
 SRC="$DIR/apple_image_server.swift"
-BIN="/tmp/centro-tice-apple-img-server"
+if [ ! -f "$SRC" ] && [ -f "$BASE_DIR/apple_image_server.swift" ]; then
+  SRC="$BASE_DIR/apple_image_server.swift"
+fi
+BIN="$BASE_DIR/apple_image_server"
 PORT="${1:-8766}"
 
-if [ ! -x "$BIN" ] || [ "$SRC" -nt "$BIN" ]; then
-  echo "Compilazione Apple ImageCreator server..."
-  swiftc -O "$SRC" -o "$BIN" -framework ImagePlayground -framework AppKit -framework Network -framework Security
-fi
+mkdir -p "$BASE_DIR" "$CERTS_DIR"
 
-CERTS_DIR="$HOME/Documents/RMBG/certs"
-if [ ! -f "$CERTS_DIR/cert.pem" ] || [ ! -f "$CERTS_DIR/key.pem" ]; then
-  CERTS_DIR="$HOME/Documents/CentroTICE-Local/certs"
+if [ ! -x "$BIN" ] || { [ -f "$SRC" ] && [ "$SRC" -nt "$BIN" ]; }; then
+  echo "Compilazione Apple ImageCreator server in $BIN..."
+  swiftc -O "$SRC" -o "$BIN" -framework ImagePlayground -framework AppKit -framework Network -framework Security
 fi
 
 if ! command -v mkcert >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
@@ -23,7 +25,6 @@ if ! command -v mkcert >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
 fi
 
 if command -v mkcert >/dev/null 2>&1; then
-  mkdir -p "$CERTS_DIR"
   if [ ! -f "$CERTS_DIR/cert.pem" ] || [ ! -f "$CERTS_DIR/key.pem" ]; then
     echo "Configuro certificato HTTPS locale per Safari (potrebbe chiederti la password del Mac)..."
     mkcert -install
