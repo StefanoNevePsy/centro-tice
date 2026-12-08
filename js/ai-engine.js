@@ -987,7 +987,8 @@ window.testAiServer = async function () {
             + 'che PC e tablet siano sulla stessa rete e che il firewall di Windows consenta la porta.');
         return;
     }
-    const dev = (info.device || '').toLowerCase() === 'cuda' ? 'GPU NVIDIA' : 'CPU';
+    const devType = (info.device || '').toLowerCase();
+    const dev = devType === 'cuda' ? 'GPU NVIDIA' : (devType === 'mps' ? 'GPU Apple Silicon' : 'CPU');
     say(`<span style="color:var(--success-color);">Collegato</span> &middot; ${info.model || 'RMBG'} su <b>${dev}</b>`
         + (info.loaded ? ' &middot; modello gi&agrave; in memoria' : ' &middot; si carica alla prima immagine'));
 };
@@ -1004,7 +1005,8 @@ window.refreshDesktopRmbgStatus = async function () {
     const st = await window.desktopRmbg.status();
     if (st && st.running) {
         const i = st.info || {};
-        const dev = (i.device || '') === 'cuda' ? (i.gpu || 'GPU NVIDIA') : 'CPU';
+        const devType = (i.device || '').toLowerCase();
+        const dev = devType === 'cuda' ? (i.gpu || 'GPU NVIDIA') : (devType === 'mps' ? (i.gpu || 'GPU Apple Silicon') : 'CPU');
         el.innerHTML = `<span style="color:var(--success-color);">Attivo</span> su <b>${dev}</b>`
             + (i.model ? ` &middot; ${i.model}` : '')
             + (i.loaded ? ' &middot; modello in memoria' : ' &middot; si carica alla prima immagine');
@@ -1052,6 +1054,30 @@ document.addEventListener('DOMContentLoaded', () => {
     window.desktopRmbg.start(cfg.serverModelPath).then(r => {
         if (r && r.ok) AIEngine.setConfig({ serverUrl: r.url });
     }).catch(() => {});
+});
+
+// Su PWA/browser Mac: se il servizio locale RMBG HTTPS è attivo su 127.0.0.1:7865
+// e non è stato impostato un altro server, aggancialo automaticamente in silenzio.
+document.addEventListener('DOMContentLoaded', () => {
+    if (window.desktopRmbg || !window.AIEngine) return;
+    const cap = window.Capacitor;
+    if (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform()) return;
+    if (AIEngine.getConfig().serverUrl) return;
+    if (!/Mac/i.test(navigator.platform || navigator.userAgent || '')) return;
+
+    const url = 'https://127.0.0.1:7865';
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 1200) : null;
+    fetch(url + '/health', ctrl ? { signal: ctrl.signal } : {})
+        .then(r => (r.ok ? r.json() : null))
+        .then(j => {
+            if (!j || !j.ok) return;
+            AIEngine.setConfig({ serverUrl: url });
+            const su = document.getElementById('ai-engine-server');
+            if (su && !su.value) su.value = url;
+        })
+        .catch(() => {})
+        .finally(() => { if (timer) clearTimeout(timer); });
 });
 
 window.freeAiServer = async function () {

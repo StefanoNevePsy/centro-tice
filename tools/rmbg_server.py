@@ -46,11 +46,15 @@ from flask_cors import CORS
 
 MODEL_ID = os.environ.get("RMBG_MODEL", "briaai/RMBG-2.0")
 IS_LOCAL_DIR = os.path.isdir(MODEL_ID)
+HOST = os.environ.get("RMBG_HOST", "0.0.0.0")
 PORT = int(os.environ.get("RMBG_PORT", "7865"))
 BATCH = max(1, int(os.environ.get("RMBG_BATCH", "4")))
 IDLE_MIN = float(os.environ.get("RMBG_IDLE_MIN", "10"))
 ALLOW_DOWNLOAD = os.environ.get("RMBG_ALLOW_DOWNLOAD", "") == "1"
 HF_TOKEN = os.environ.get("HF_TOKEN") or None
+CERT_FILE = os.environ.get("RMBG_CERT", "").strip()
+KEY_FILE = os.environ.get("RMBG_KEY", "").strip()
+USE_HTTPS = bool(CERT_FILE and KEY_FILE and os.path.isfile(CERT_FILE) and os.path.isfile(KEY_FILE))
 
 app = Flask(__name__)
 CORS(app)
@@ -81,8 +85,25 @@ _TRANSFORM = transforms.Compose([
 
 
 # --------------------------------------------------------------------------
-# Modello: caricamento dalla cache locale, scarico su richiesta o per inattivita'
+# Dispositivo e modello: caricamento dalla cache locale, scarico su richiesta
 # --------------------------------------------------------------------------
+def _select_device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def _device_info():
+    dev = _select_device()
+    if dev.type == "cuda":
+        return dev, torch.cuda.get_device_name(0)
+    if dev.type == "mps":
+        return dev, "Apple Silicon GPU (MPS)"
+    return dev, None
+
+
 def load_model():
     """Carica il modello gia' presente sul PC. Niente rete, niente token.
 
@@ -94,8 +115,8 @@ def load_model():
     if _model is not None:
         return _model
 
-    _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    where = torch.cuda.get_device_name(0) if _device.type == "cuda" else "CPU"
+    _device, gpu_name = _device_info()
+    where = gpu_name or "CPU"
     src = "cartella locale" if IS_LOCAL_DIR else "cache locale"
     print(f"[rmbg] carico {MODEL_ID} dalla {src} su {where}...")
 
@@ -139,6 +160,11 @@ def unload_model(reason=""):
         _model = None
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            try:
+                torch.mps.empty_cache()
+            except Exception:
+                pass
         print(f"[rmbg] modello scaricato dalla memoria{(' — ' + reason) if reason else ''}.")
         return True
 
@@ -212,11 +238,17 @@ def _payload_images(payload):
 def health():
     """Prova di collegamento: non carica il modello."""
     vram = None
-    if torch.cuda.is_available():
+    dev, gpu_name = _device_info()
+    if dev.type == "cuda":
         vram = round(torch.cuda.memory_allocated() / (1024 ** 3), 2)
+    elif dev.type == "mps":
+        try:
+            vram = round(torch.mps.current_allocated_memory() / (1024 ** 3), 2)
+        except Exception:
+            vram = None
     return jsonify(ok=True, model=MODEL_ID, local_dir=IS_LOCAL_DIR, loaded=_model is not None,
-                   device="cuda" if torch.cuda.is_available() else "cpu",
-                   gpu=(torch.cuda.get_device_name(0) if torch.cuda.is_available() else None),
+                   device=dev.type,
+                   gpu=gpu_name,
                    batch=BATCH, idle_minutes=IDLE_MIN, vram_gb=vram)
 
 
@@ -272,10 +304,17 @@ if __name__ == "__main__":
         lan = socket.gethostbyname(socket.gethostname())
     except Exception:
         lan = "IP-DEL-PC"
-    print(f"\n  Modello        :  {MODEL_ID} (dalla cache locale)")
+    scheme = "https" if USE_HTTPS else "http"
+    print(f"\n  Modello        :  {MODEL_ID} ({'cartella locale' if IS_LOCAL_DIR else 'cache locale'})")
     print(f"  Batch          :  {BATCH} immagini per passata")
     print(f"  Auto-scarico   :  {'dopo %g min di inattivita' % IDLE_MIN if IDLE_MIN > 0 else 'disattivato'}")
-    print(f"\n  Da questo PC   ->  http://localhost:{PORT}")
-    print(f"  Dal tablet     ->  http://{lan}:{PORT}   (stessa rete Wi-Fi)\n")
+    print(f"\n  Da questo PC   ->  {scheme}://127.0.0.1:{PORT}")
+    if HOST == "0.0.0.0":
+        print(f"  Dal tablet     ->  {scheme}://{lan}:{PORT}   (stessa rete Wi-Fi)\n")
+    else:
+        print()
     threading.Thread(target=_idle_watchdog, daemon=True).start()
-    app.run(host="0.0.0.0", port=PORT, threaded=True)
+    run_kwargs = dict(host=HOST, port=PORT, threaded=True)
+    if USE_HTTPS:
+        run_kwargs["ssl_context"] = (CERT_FILE, KEY_FILE)
+    app.run(**run_kwargs)
