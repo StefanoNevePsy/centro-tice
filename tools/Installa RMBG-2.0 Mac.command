@@ -1,80 +1,113 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Aggiunge Homebrew al PATH (necessario quando lo script si apre con doppio clic dal Finder)
+# Aggiunge Homebrew al PATH (necessario quando si apre con doppio clic dal Finder)
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BASE_DIR="$HOME/Documents/RMBG"
-MODEL_DIR="$BASE_DIR/RMBG-2.0"
-VENV_DIR="$BASE_DIR/.venv"
 CERTS_DIR="$BASE_DIR/certs"
 LOG_FILE="$BASE_DIR/server.log"
 PLIST_PATH="$HOME/Library/LaunchAgents/it.centrotice.rmbg.plist"
 
 echo ""
-echo "============================================================"
-echo "  Centro TICE - Installazione Scontorno RMBG-2.0 su Mac"
-echo "============================================================"
+echo "================================================================"
+echo "  Centro TICE - Scontorno RMBG-2.0 leggero su Mac (C++ / CoreML)"
+echo "================================================================"
+echo "  Niente Python né PyTorch (~60 MB di motore + 1 file .onnx)"
 echo "  Cartella di installazione: $BASE_DIR"
 echo ""
 
 mkdir -p "$BASE_DIR" "$CERTS_DIR" "$HOME/Library/LaunchAgents"
 
-# 1. Trova Python compatibile (preferisce 3.12 Homebrew per supporto PyTorch MPS)
-PY_BIN=""
-for cand in /opt/homebrew/bin/python3.12 /usr/local/bin/python3.12 python3.12 python3.11 python3.13 python3; do
-  if command -v "$cand" >/dev/null 2>&1; then
-    PY_BIN="$(command -v "$cand")"
+# 1. Trova Node.js (incluso nvm o Homebrew)
+NODE_BIN=""
+if command -v node >/dev/null 2>&1; then
+  NODE_BIN="$(command -v node)"
+elif [ -d "$HOME/.nvm/versions/node" ]; then
+  NODE_BIN="$(ls -1 "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -n 1 || true)"
+fi
+
+if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
+  if command -v brew >/dev/null 2>&1; then
+    echo "Node.js non trovato: lo installo con Homebrew..."
+    brew install node
+    NODE_BIN="$(command -v node)"
+  else
+    echo "ERRORE: Node.js non trovato. Installalo da https://nodejs.org o con Homebrew (brew install node)."
+    read -r -p "Premi Invio per chiudere..." _
+    exit 1
+  fi
+fi
+
+export PATH="$(dirname "$NODE_BIN"):$PATH"
+NPM_BIN="$(dirname "$NODE_BIN")/npm"
+echo "[1/5] Uso Node.js: $NODE_BIN ($("$NODE_BIN" -v))"
+
+# 2. Installa solo onnxruntime-node e sharp (~50-70 MB) in ~/Documents/RMBG
+echo "[2/5] Installo il motore ONNX Runtime (CoreML) + Sharp in $BASE_DIR ..."
+if [ ! -f "$BASE_DIR/package.json" ]; then
+  cat > "$BASE_DIR/package.json" <<'JSON'
+{
+  "name": "centro-tice-rmbg-onnx",
+  "private": true,
+  "type": "module"
+}
+JSON
+fi
+
+(
+  cd "$BASE_DIR"
+  "$NPM_BIN" install --omit=dev --no-audit --no-fund onnxruntime-node sharp
+)
+
+if [ ! -f "$SCRIPT_DIR/rmbg_onnx_server.mjs" ]; then
+  echo "ERRORE: non trovo $SCRIPT_DIR/rmbg_onnx_server.mjs"
+  read -r -p "Premi Invio per chiudere..." _
+  exit 1
+fi
+cp "$SCRIPT_DIR/rmbg_onnx_server.mjs" "$BASE_DIR/rmbg_onnx_server.mjs"
+
+# 3. Controlla o scarica il file .onnx di briaai/RMBG-2.0
+EXISTING_ONNX=""
+for f in "$BASE_DIR"/*.onnx "$BASE_DIR"/onnx/*.onnx; do
+  if [ -f "$f" ]; then
+    EXISTING_ONNX="$f"
     break
   fi
 done
 
-if [ -z "$PY_BIN" ]; then
-  echo "ERRORE: Python 3 non trovato."
-  echo "Installa Homebrew e Python 3.12 da https://brew.sh poi riprova."
-  read -r -p "Premi Invio per chiudere..." _
-  exit 1
-fi
-
-echo "[1/5] Uso Python: $PY_BIN ($("$PY_BIN" --version))"
-
-# 2. Crea ambiente virtuale e installa dipendenze
-if [ ! -x "$VENV_DIR/bin/python" ]; then
-  echo "[2/5] Creo l'ambiente Python in $VENV_DIR ..."
-  "$PY_BIN" -m venv "$VENV_DIR"
-else
-  echo "[2/5] Ambiente Python già presente in $VENV_DIR"
-fi
-
-echo "      Installo/aggiorno PyTorch (con GPU Mac MPS) e librerie..."
-"$VENV_DIR/bin/python" -m pip install --upgrade pip >/dev/null
-"$VENV_DIR/bin/pip" install --upgrade \
-  torch torchvision transformers pillow flask flask-cors huggingface_hub timm kornia einops
-
-# Copia lo script server nella cartella Documenti/RMBG così resta indipendente dalla repo
-if [ ! -f "$SCRIPT_DIR/rmbg_server.py" ]; then
-  echo "ERRORE: non trovo $SCRIPT_DIR/rmbg_server.py"
-  read -r -p "Premi Invio per chiudere..." _
-  exit 1
-fi
-cp "$SCRIPT_DIR/rmbg_server.py" "$BASE_DIR/rmbg_server.py"
-
-# 3. Scarica il modello briaai/RMBG-2.0 in ~/Documents/RMBG/RMBG-2.0
-MODEL_OK=0
-if [ -f "$MODEL_DIR/config.json" ] && (compgen -G "$MODEL_DIR/*.safetensors" >/dev/null || compgen -G "$MODEL_DIR/*.bin" >/dev/null); then
-  MODEL_OK=1
-fi
-
-if [ "$MODEL_OK" -eq 1 ]; then
-  echo "[3/5] Modello RMBG-2.0 già presente in $MODEL_DIR (salto il download)."
+if [ -n "$EXISTING_ONNX" ]; then
+  echo "[3/5] Modello ONNX già presente: $EXISTING_ONNX (salto il download)."
 else
   echo ""
-  echo "[3/5] Download di briaai/RMBG-2.0 in $MODEL_DIR"
-  echo "      Il modello è gratuito per uso non commerciale, ma Hugging Face richiede:"
-  echo "      1) Aver accettato i termini su https://huggingface.co/briaai/RMBG-2.0"
-  echo "      2) Un token personale di lettura (hf_...) creato su:"
-  echo "         https://huggingface.co/settings/tokens"
+  echo "[3/5] Download del file ONNX di briaai/RMBG-2.0 in $BASE_DIR"
+  echo "      Scegli quale file scaricare:"
+  echo "        1) model_quantized.onnx (349 MB - consigliato: veloce e leggero)"
+  echo "        2) model.onnx           (977 MB - precisione massima)"
+  echo "        3) Lo scarico io a mano dal browser e lo metto in $BASE_DIR"
+  echo ""
+  read -r -p "      Scelta [1]: " CHOICE
+  CHOICE="${CHOICE:-1}"
+
+  if [ "$CHOICE" = "3" ]; then
+    echo ""
+    echo "      Scarica il file da: https://huggingface.co/briaai/RMBG-2.0/tree/main/onnx"
+    echo "      Salvalo direttamente dentro: $BASE_DIR"
+    echo "      Poi riapri questo script per completare l'avvio."
+    read -r -p "      Premi Invio per chiudere..." _
+    exit 0
+  fi
+
+  ONNX_FILE="model_quantized.onnx"
+  if [ "$CHOICE" = "2" ]; then
+    ONNX_FILE="model.onnx"
+  fi
+
+  echo ""
+  echo "      Hugging Face richiede (una sola volta, gratis):"
+  echo "      1) Aver accettato la licenza su https://huggingface.co/briaai/RMBG-2.0"
+  echo "      2) Un token di lettura (hf_...) da https://huggingface.co/settings/tokens"
   echo ""
   TOKEN="${HF_TOKEN:-}"
   if [ -z "$TOKEN" ]; then
@@ -82,24 +115,19 @@ else
     echo ""
   fi
   if [ -z "$TOKEN" ]; then
-    echo "ERRORE: token Hugging Face vuoto. Impossibile scaricare briaai/RMBG-2.0."
+    echo "ERRORE: token vuoto. Puoi comunque scaricare $ONNX_FILE dal browser su:"
+    echo "https://huggingface.co/briaai/RMBG-2.0/tree/main/onnx"
+    echo "e copiarlo in $BASE_DIR."
     read -r -p "Premi Invio per chiudere..." _
     exit 1
   fi
 
-  echo "      Scarico i file del modello (~1 GB)..."
-  mkdir -p "$MODEL_DIR"
-  HF_TOKEN_ENV="$TOKEN" RMBG_DL_DIR="$MODEL_DIR" "$VENV_DIR/bin/python" - <<'PY'
-import os
-from huggingface_hub import snapshot_download
-
-snapshot_download(
-    repo_id="briaai/RMBG-2.0",
-    local_dir=os.environ["RMBG_DL_DIR"],
-    token=os.environ["HF_TOKEN_ENV"],
-)
-print("      Download completato.")
-PY
+  URL="https://huggingface.co/briaai/RMBG-2.0/resolve/main/onnx/$ONNX_FILE"
+  DEST="$BASE_DIR/$ONNX_FILE"
+  echo "      Scarico $ONNX_FILE in $DEST ..."
+  curl -fL --progress-bar -H "Authorization: Bearer $TOKEN" "$URL" -o "$DEST.part"
+  mv "$DEST.part" "$DEST"
+  echo "      Download completato."
 fi
 
 # 4. Certificato HTTPS locale con mkcert (necessario perché Safari PWA accetti 127.0.0.1)
@@ -117,9 +145,13 @@ if ! command -v mkcert >/dev/null 2>&1; then
   fi
 fi
 
-echo "      Se macOS ti chiede la password del Mac, inseriscila per rendere attendibile HTTPS locale in Safari."
-mkcert -install
-mkcert -cert-file "$CERTS_DIR/cert.pem" -key-file "$CERTS_DIR/key.pem" 127.0.0.1 localhost
+if [ ! -f "$CERTS_DIR/cert.pem" ] || [ ! -f "$CERTS_DIR/key.pem" ]; then
+  echo "      Se macOS ti chiede la password del Mac, inseriscila per rendere attendibile HTTPS locale in Safari."
+  mkcert -install
+  mkcert -cert-file "$CERTS_DIR/cert.pem" -key-file "$CERTS_DIR/key.pem" 127.0.0.1 localhost
+else
+  echo "      Certificati HTTPS già presenti in $CERTS_DIR."
+fi
 
 # 5. Configura avvio automatico al login (LaunchAgent)
 echo ""
@@ -133,13 +165,13 @@ cat > "$PLIST_PATH" <<PLIST
   <string>it.centrotice.rmbg</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$VENV_DIR/bin/python</string>
-    <string>$BASE_DIR/rmbg_server.py</string>
+    <string>$NODE_BIN</string>
+    <string>$BASE_DIR/rmbg_onnx_server.mjs</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>RMBG_MODEL</key>
-    <string>$MODEL_DIR</string>
+    <string>$BASE_DIR</string>
     <key>RMBG_HOST</key>
     <string>127.0.0.1</string>
     <key>RMBG_PORT</key>
@@ -150,8 +182,6 @@ cat > "$PLIST_PATH" <<PLIST
     <string>$CERTS_DIR/cert.pem</string>
     <key>RMBG_KEY</key>
     <string>$CERTS_DIR/key.pem</string>
-    <key>PYTHONUNBUFFERED</key>
-    <string>1</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -173,7 +203,7 @@ fi
 
 echo "      Attendo avvio del server HTTPS su https://127.0.0.1:7865 ..."
 HEALTH_JSON=""
-for _ in $(seq 1 15); do
+for _ in $(seq 1 12); do
   if HEALTH_JSON="$(curl -sf --max-time 2 https://127.0.0.1:7865/health 2>/dev/null)"; then
     break
   fi
@@ -184,10 +214,10 @@ echo ""
 if [ -n "$HEALTH_JSON" ]; then
   echo "TUTTO PRONTO!"
   echo "  Risposta server: $HEALTH_JSON"
-  echo "  Modello locale : $MODEL_DIR"
+  echo "  Cartella locale: $BASE_DIR"
   echo "  Indirizzo PWA  : https://127.0.0.1:7865"
   echo ""
-  echo "Da ora parte da solo quando accendi il Mac (consuma quasi zero finché non scontorni)."
+  echo "Da ora parte da solo quando accendi il Mac (consuma pochissima RAM finché non scontorni)."
   echo "La PWA Safari lo aggancerà automaticamente all'apertura."
 else
   echo "ATTENZIONE: il servizio non risponde ancora su https://127.0.0.1:7865/health."

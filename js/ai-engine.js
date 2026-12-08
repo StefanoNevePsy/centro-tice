@@ -988,7 +988,9 @@ window.testAiServer = async function () {
         return;
     }
     const devType = (info.device || '').toLowerCase();
-    const dev = devType === 'cuda' ? 'GPU NVIDIA' : (devType === 'mps' ? 'GPU Apple Silicon' : 'CPU');
+    const dev = devType === 'cuda' ? 'GPU NVIDIA'
+        : (devType === 'mps' ? 'GPU Apple Silicon'
+            : (devType === 'coreml' ? 'Apple Silicon (CoreML)' : 'CPU'));
     say(`<span style="color:var(--success-color);">Collegato</span> &middot; ${info.model || 'RMBG'} su <b>${dev}</b>`
         + (info.loaded ? ' &middot; modello gi&agrave; in memoria' : ' &middot; si carica alla prima immagine'));
 };
@@ -1006,7 +1008,9 @@ window.refreshDesktopRmbgStatus = async function () {
     if (st && st.running) {
         const i = st.info || {};
         const devType = (i.device || '').toLowerCase();
-        const dev = devType === 'cuda' ? (i.gpu || 'GPU NVIDIA') : (devType === 'mps' ? (i.gpu || 'GPU Apple Silicon') : 'CPU');
+        const dev = devType === 'cuda' ? (i.gpu || 'GPU NVIDIA')
+            : (devType === 'mps' ? (i.gpu || 'GPU Apple Silicon')
+                : (devType === 'coreml' ? (i.gpu || 'Apple Silicon (CoreML)') : 'CPU'));
         el.innerHTML = `<span style="color:var(--success-color);">Attivo</span> su <b>${dev}</b>`
             + (i.model ? ` &middot; ${i.model}` : '')
             + (i.loaded ? ' &middot; modello in memoria' : ' &middot; si carica alla prima immagine');
