@@ -226,6 +226,92 @@ function archivioDrive_() {
   // svuotaCache(): un file spostato a mano nel cestino non resta mai in uso.
   function chiaveF(p) { return 'f' + gen + ':' + p; }
 
+  // --- Drive API v3 (REST parallelo, con fallback automatico su DriveApp) ---
+  var API_DRIVE = 'https://www.googleapis.com/drive/v3';
+  var API_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+  var apiFallita = false, _apiToken = null;
+  function apiAbilitata() {
+    return !apiFallita
+      && typeof ScriptApp !== 'undefined' && typeof ScriptApp.getOAuthToken === 'function'
+      && typeof UrlFetchApp !== 'undefined' && typeof UrlFetchApp.fetch === 'function' && typeof UrlFetchApp.fetchAll === 'function';
+  }
+  function apiToken() { return _apiToken || (_apiToken = ScriptApp.getOAuthToken()); }
+  function apiControllaErrore(res) {
+    var code = res.getResponseCode();
+    if (code === 403 || code === 404) {
+      var txt = '';
+      try { txt = res.getContentText() || ''; } catch (e) { /* ok */ }
+      if (/accessNotConfigured|API has not been used|has not been used in project/i.test(txt)) apiFallita = true;
+    }
+    return code;
+  }
+  function apiCartellaId(percorso, crea) {
+    if (!percorso) return radiceId;
+    var c = cache.get('d:' + percorso);
+    if (c) return c;
+    var dir = cartella(percorso, !!crea);
+    return dir ? dir.getId() : null;
+  }
+  function apiHeader(hs, nome) {
+    if (!hs) return null;
+    var target = nome.toLowerCase();
+    for (var k in hs) if (k.toLowerCase() === target) return hs[k];
+    return null;
+  }
+  function apiElencaId(percorso) {
+    var dirId = apiCartellaId(percorso, false);
+    if (!dirId) return {};
+    var out = {}, pageToken = null, tok = apiToken();
+    do {
+      var q = "'" + dirId + "' in parents and trashed = false";
+      var url = API_DRIVE + '/files?q=' + encodeURIComponent(q) + '&fields=' + encodeURIComponent('nextPageToken,files(id,name)') + '&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true' + (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : '');
+      var res = D(function () { return UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + tok }, muteHttpExceptions: true }); });
+      var code = apiControllaErrore(res);
+      if (code < 200 || code >= 300) throw new Error('Drive API list ' + code);
+      var dati = JSON.parse(res.getContentText() || '{}');
+      (dati.files || []).forEach(function (f) {
+        if (f && f.name && f.id) {
+          out[f.name] = f.id;
+          cache.put(chiaveF(percorso ? percorso + '/' + f.name : f.name), f.id, 21600);
+        }
+      });
+      pageToken = dati.nextPageToken || null;
+    } while (pageToken);
+    return out;
+  }
+  function apiScaricaBatch(ids) {
+    if (!ids.length) return [];
+    var tok = apiToken();
+    var reqs = ids.map(function (id) {
+      return {
+        url: API_DRIVE + '/files/' + encodeURIComponent(id) + '?alt=media&supportsAllDrives=true',
+        headers: { Authorization: 'Bearer ' + tok },
+        muteHttpExceptions: true
+      };
+    });
+    var resps = D(function () { return UrlFetchApp.fetchAll(reqs); });
+    resps.forEach(function (r) { apiControllaErrore(r); });
+    return resps;
+  }
+  function nomiEIdFileImpl(percorso) {
+    if (apiAbilitata()) {
+      try { return apiElencaId(percorso); } catch (e) { /* fallback su DriveApp */ }
+    }
+    var dir = cartella(percorso, false), out = {};
+    if (!dir) return out;
+    var cerca = !!dir.searchFiles;
+    var it = D(function () { return cerca ? dir.searchFiles('trashed = false') : dir.getFiles(); });
+    while (D(function () { return it.hasNext(); })) {
+      var f = D(function () { return it.next(); });
+      if (cerca || !D(function () { return f.isTrashed(); })) {
+        var nome = D(function () { return f.getName(); }), id = D(function () { return f.getId(); });
+        out[nome] = id;
+        cache.put(chiaveF(percorso ? percorso + '/' + nome : nome), id, 21600);
+      }
+    }
+    return out;
+  }
+
   // Cartella di un percorso ("Pazienti/pz_x"), creandola se serve.
   function cartella(percorso, crea) {
     if (!percorso) return radice();
@@ -455,8 +541,11 @@ function archivioDrive_() {
       memoria['f:' + percorso] = nuovo;
     },
     esiste: function (percorso) { var c = daCache(percorso); return c !== undefined ? c !== null : !!file(percorso); },
-    // Solo i nomi, con una ricerca sola (senza chiedere a Drive file per file se e' nel cestino)
+    // Solo i nomi, con una ricerca sola (Drive API v3 se attiva, altrimenti DriveApp)
     nomiFile: function (percorso) {
+      if (apiAbilitata()) {
+        try { return Object.keys(apiElencaId(percorso)); } catch (e) { /* fallback su DriveApp */ }
+      }
       var dir = cartella(percorso, false);
       var out = [];
       if (!dir) return out;
@@ -464,6 +553,140 @@ function archivioDrive_() {
       var it = D(function () { return cerca ? dir.searchFiles('trashed = false') : dir.getFiles(); });
       while (D(function () { return it.hasNext(); })) { var f = D(function () { return it.next(); }); if (cerca || !D(function () { return f.isTrashed(); })) out.push(D(function () { return f.getName(); })); }
       return out;
+    },
+    nomiEIdFile: nomiEIdFileImpl,
+    leggiMoltiJSON: function (percorsi) {
+      var out = {}, miss = [];
+      (percorsi || []).forEach(function (p) {
+        var c = daCache(p);
+        if (c !== undefined) { out[p] = (c === null ? null : JSON.parse(c)); return; }
+        miss.push(p);
+      });
+      if (miss.length >= 2 && apiAbilitata()) {
+        try {
+          var idPerPercorso = {};
+          var daCercare = [];
+          miss.forEach(function (p) {
+            if (inRitardo(p)) { daCercare.push(p); return; }
+            var id = cache.get(chiaveF(p));
+            if (id) idPerPercorso[p] = id;
+            else daCercare.push(p);
+          });
+          // Per i file mancanti senza id in cache, raggruppa per cartella madre e fai 1 listing REST
+          var perDir = {};
+          daCercare.forEach(function (p) {
+            if (inRitardo(p)) return;
+            var parti = p.split('/'), nome = parti.pop(), dirP = parti.join('/');
+            (perDir[dirP] = perDir[dirP] || []).push({ p: p, nome: nome });
+          });
+          Object.keys(perDir).forEach(function (dirP) {
+            if (perDir[dirP].length >= 2) {
+              var mappa = nomiEIdFileImpl(dirP);
+              perDir[dirP].forEach(function (x) { if (mappa[x.nome]) idPerPercorso[x.p] = mappa[x.nome]; });
+            }
+          });
+          var pronti = Object.keys(idPerPercorso);
+          if (pronti.length >= 2) {
+            var lock = !inLock ? LockService.getScriptLock() : null;
+            var presoLock = inLock || (lock && lock.tryLock(0));
+            try {
+              for (var i = 0; i < pronti.length; i += 15) {
+                var blocco = pronti.slice(i, i + 15);
+                var resps = apiScaricaBatch(blocco.map(function (p) { return idPerPercorso[p]; }));
+                blocco.forEach(function (p, j) {
+                  var r = resps[j];
+                  if (r && r.getResponseCode() >= 200 && r.getResponseCode() < 300) {
+                    var txt = r.getContentText('UTF-8');
+                    try {
+                      out[p] = JSON.parse(txt);
+                      if (presoLock) inCache(p, txt);
+                    } catch (e) { /* fallback singolo sotto */ }
+                  }
+                });
+              }
+            } finally {
+              if (!inLock && presoLock && lock) lock.releaseLock();
+            }
+          }
+        } catch (e) { /* fallback sui rimanenti */ }
+      }
+      miss.forEach(function (p) {
+        if (!(p in out)) out[p] = this.leggiJSON(p);
+      }, this);
+      return out;
+    },
+    leggiMoltiBinari: function (percorsi, maxBytes) {
+      var out = {}, peso = 0, limite = maxBytes || (8 * 1024 * 1024);
+      var lista = percorsi || [];
+      if (lista.length >= 2 && apiAbilitata()) {
+        try {
+          var idPerP = {}, mancantiId = [];
+          lista.forEach(function (p) {
+            var id = cache.get(chiaveF(p));
+            if (id) idPerP[p] = id; else mancantiId.push(p);
+          });
+          if (mancantiId.length >= 2) {
+            var perDir = {};
+            mancantiId.forEach(function (p) { var parti = p.split('/'), nome = parti.pop(), dp = parti.join('/'); (perDir[dp] = perDir[dp] || []).push({ p: p, nome: nome }); });
+            Object.keys(perDir).forEach(function (dp) {
+              var mappa = nomiEIdFileImpl(dp);
+              perDir[dp].forEach(function (x) { if (mappa[x.nome]) idPerP[x.p] = mappa[x.nome]; });
+            });
+          }
+          var pronti = lista.filter(function (p) { return !!idPerP[p]; });
+          for (var i = 0; i < pronti.length && peso < limite; i += 10) {
+            var blocco = pronti.slice(i, i + 10);
+            var resps = apiScaricaBatch(blocco.map(function (p) { return idPerP[p]; }));
+            for (var j = 0; j < blocco.length && peso < limite; j++) {
+              var p = blocco[j], r = resps[j];
+              if (!r || r.getResponseCode() < 200 || r.getResponseCode() >= 300) continue;
+              var blob = r.getBlob(), b64 = Utilities.base64Encode(blob.getBytes()), mime = blob.getContentType();
+              out[p] = { base64: b64, mime: mime };
+              peso += b64.length;
+            }
+          }
+          return out;
+        } catch (e) { /* fallback sotto */ }
+      }
+      for (var k = 0; k < lista.length && peso < limite; k++) {
+        var b = this.leggiBinario(lista[k]);
+        if (b) { out[lista[k]] = b; peso += b.base64.length; }
+      }
+      return out;
+    },
+    preparaUploadDiretto: function (cartellaPercorso, lista, origine) {
+      if (!apiAbilitata() || !origine || !lista || !lista.length) return null;
+      try {
+        var dirId = apiCartellaId(cartellaPercorso, true);
+        if (!dirId) return null;
+        var tok = apiToken(), out = {};
+        for (var i = 0; i < lista.length; i += 15) {
+          var blocco = lista.slice(i, i + 15);
+          var reqs = blocco.map(function (it) {
+            return {
+              url: API_UPLOAD + '/files?uploadType=resumable&supportsAllDrives=true',
+              method: 'post',
+              contentType: 'application/json; charset=UTF-8',
+              headers: {
+                Authorization: 'Bearer ' + tok,
+                Origin: origine,
+                'X-Upload-Content-Type': it.mime
+              },
+              payload: JSON.stringify({ name: it.nome, parents: [dirId] }),
+              muteHttpExceptions: true
+            };
+          });
+          var resps = D(function () { return UrlFetchApp.fetchAll(reqs); });
+          for (var j = 0; j < blocco.length; j++) {
+            var r = resps[j], code = apiControllaErrore(r);
+            if (code >= 200 && code < 300) {
+              var loc = apiHeader(r.getHeaders(), 'location');
+              if (loc) out[blocco[j].nome] = loc;
+            } else if (apiFallita) return null;
+          }
+        }
+        return Object.keys(out).length ? out : null;
+      } catch (e) { return null; }
     },
     // Nel cestino di Drive, non cancellato per sempre: resta recuperabile per 30 giorni.
     // Con `rinvia` (versioni superate) la cancellazione aspetta il risveglio periodico.
@@ -631,6 +854,22 @@ function svuotaCache() {
   Logger.log('Cache svuotata: il custode rilegge tutto da Drive.');
 }
 
+/**
+ * Facoltativo: rende leggibile con link la SOLA cartella Materiali/immagini (nessun dato clinico),
+ * così le app scaricano le immagini dei set direttamente da Drive saltando Apps Script.
+ */
+function abilitaDownloadDirettoMateriali() {
+  var radiceId = PROP.getProperty('CARTELLA_RADICE');
+  if (!radiceId) throw new Error('CARTELLA_RADICE non configurata');
+  var dir = DriveApp.getFolderById(radiceId);
+  ['Materiali', 'immagini'].forEach(function (nome) {
+    var it = dir.getFoldersByName(nome);
+    dir = it.hasNext() ? it.next() : dir.createFolder(nome);
+  });
+  dir.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  Logger.log('Download diretto abilitato sulla sola cartella Materiali/immagini (' + dir.getId() + ').');
+}
+
 // ============================================================================
 // Logica del custode (custode/core.js)
 // ============================================================================
@@ -733,6 +972,10 @@ var QT = (function () {
     'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif',
     'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
   };
+  var EST_INV = {
+    png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', wav: 'audio/wav',
+  };
 
   // ------------------------------------------------------------------------
   // Errori
@@ -816,7 +1059,7 @@ var QT = (function () {
   var RIPETIBILI = {
     'cifratura.imposta': true, 'dispositivo.registra': true, 'dispositivi.abilita': true, 'dispositivo.togli': true,
     'paziente.crea': true, 'paziente.salva': true, 'paziente.archivia': true, 'paziente.condivisione': true,
-    'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.elimina': true, 'accessi.salva': true,
+    'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.pubblicaMolti': true, 'materiali.elimina': true, 'accessi.salva': true,
     'modalita.aggiorna': true, 'turni.salva': true, 'paziente.aula': true,
   };
   var RE_RICHIESTA = /^[A-Za-z0-9_-]{8,64}$/;
@@ -1726,10 +1969,16 @@ var QT = (function () {
     // rimasti fuori l'app li richiede subito dopo.
     azioni['pazienti.leggi'] = function (u, d) {
       var ids = listaV(d.ids, 100, 'ids').map(function (x) { return idV(x, RE.pz, 'ids'); });
+      var visibili = ids.filter(function (id) { return vede(u, id); });
+      var letti = null;
+      if (visibili.length >= 2 && A0.leggiMoltiJSON) {
+        var percorsi = visibili.map(function (id) { return P.paziente(id); });
+        letti = A0.leggiMoltiJSON(percorsi);
+      }
       var out = [], peso = 0;
-      for (var i = 0; i < ids.length; i++) {
-        if (!vede(u, ids[i])) continue;
-        var r = A.leggiJSON(P.paziente(ids[i]));
+      for (var i = 0; i < visibili.length; i++) {
+        var id = visibili[i];
+        var r = letti ? letti[P.paziente(id)] : A.leggiJSON(P.paziente(id));
         if (!r) continue;
         var n = JSON.stringify(r).length;
         if (out.length && peso + n > MAX_RISPOSTA) break;
@@ -1919,7 +2168,22 @@ var QT = (function () {
       var id = idV(d.id, RE.set, 'id');
       var voce = leggiIndiceMateriali().sets[id];
       if (!voce) throw err('non-trovato', 'Set non trovato.');
-      return A.leggiJSON(P.set(id));
+      var set = A.leggiJSON(P.set(id));
+      if (set && A0.nomiEIdFile) {
+        var hs = hashRiferiti(set);
+        if (hs.length) {
+          preparaImmagini(Math.max(4, hs.length));
+          if (registroIdImmagini) {
+            var fileIds = {};
+            hs.forEach(function (h) {
+              var info = registroIdImmagini[h];
+              if (info && info.id) fileIds[h] = { id: info.id, mime: info.mime || EST_INV[info.ext] || '' };
+            });
+            if (Object.keys(fileIds).length) set._fileIds = fileIds;
+          }
+        }
+      }
+      return set;
     };
 
     azioni['materiali.mancanti'] = function (u, d) {
@@ -1933,11 +2197,23 @@ var QT = (function () {
     // Quali immagini ci sono: con molti hash un solo elenco della cartella
     // costa molto meno di una ricerca per ogni hash e per ogni estensione.
     // Vale per la sola richiesta in corso (si azzera in gestisci).
-    var registroImmagini = null;
+    var registroImmagini = null, registroIdImmagini = null;
     function preparaImmagini(quante) {
       if (registroImmagini || quante < 4) return;
-      var nomi = A.nomiFile ? A.nomiFile(P.cartellaImmagini) : A.elenca(P.cartellaImmagini).file;
       registroImmagini = {};
+      if (A0.nomiEIdFile) {
+        registroIdImmagini = {};
+        var mappa = A0.nomiEIdFile(P.cartellaImmagini) || {};
+        Object.keys(mappa).forEach(function (n) {
+          var m = /^([a-f0-9]{64})\.(\w+)$/.exec(n);
+          if (m) {
+            registroImmagini[m[1]] = m[2];
+            registroIdImmagini[m[1]] = { id: mappa[n], ext: m[2], mime: EST_INV[m[2]] || '' };
+          }
+        });
+        return;
+      }
+      var nomi = A.nomiFile ? A.nomiFile(P.cartellaImmagini) : A.elenca(P.cartellaImmagini).file;
       nomi.forEach(function (n) { var m = /^([a-f0-9]{64})\.(\w+)$/.exec(n); if (m) registroImmagini[m[1]] = m[2]; });
     }
     function immagineEsiste(hash) {
@@ -1945,6 +2221,32 @@ var QT = (function () {
       for (var mime in EST) if (A.esiste(P.immagine(hash, EST[mime]))) return EST[mime];
       return null;
     }
+
+    azioni['materiali.preparaUpload'] = function (u, d) {
+      puo(u, 'pubblicaMateriali');
+      var lista = listaV(d.file, 40, 'file');
+      var origine = testoV(d.origine, 300, true, 'origine');
+      if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(origine)) throw err('richiesta-non-valida', 'origine non valida.');
+      var visti = {}, daCaricare = [], giaPresenti = [];
+      preparaImmagini(Math.max(4, lista.length));
+      lista.forEach(function (f) {
+        oggettoV(f, 'file');
+        var h = idV(f.hash, RE.hash, 'hash');
+        var mime = testoV(f.mime, 80, true, 'mime');
+        if (!EST[mime]) throw err('richiesta-non-valida', 'File ' + h.slice(0, 8) + ': solo immagini PNG/JPEG/WebP/GIF o audio.');
+        if (visti[h]) return;
+        visti[h] = true;
+        if (immagineEsiste(h)) { giaPresenti.push(h); return; }
+        daCaricare.push({ hash: h, nome: h + '.' + EST[mime], mime: mime });
+      });
+      if (!daCaricare.length) return { urls: {}, giaPresenti: giaPresenti };
+      if (!A0.preparaUploadDiretto) return { urls: {}, giaPresenti: giaPresenti, fallback: true };
+      var perNome = A0.preparaUploadDiretto(P.cartellaImmagini, daCaricare, origine);
+      if (!perNome) return { urls: {}, giaPresenti: giaPresenti, fallback: true };
+      var urls = {};
+      daCaricare.forEach(function (x) { if (perNome[x.nome]) urls[x.hash] = perNome[x.nome]; });
+      return { urls: urls, giaPresenti: giaPresenti, fallback: Object.keys(urls).length < daCaricare.length };
+    };
 
     azioni['materiali.caricaImmagini'] = function (u, d) {
       puo(u, 'pubblicaMateriali');
@@ -1977,6 +2279,22 @@ var QT = (function () {
       // Risposte troppo grosse si perdono per strada: oltre ~8 MB ci si ferma e
       // l'app richiede le restanti (le trova assenti da questa risposta).
       var out = {}, peso = 0;
+      if (A0.leggiMoltiBinari) {
+        var percorsi = [], mappaPerc = {};
+        hashes.forEach(function (h) {
+          var ext = immagineEsiste(h);
+          if (!ext) return;
+          var p = P.immagine(h, ext);
+          percorsi.push(p);
+          mappaPerc[p] = h;
+        });
+        var bin = A0.leggiMoltiBinari(percorsi, MAX_RISPOSTA) || {};
+        Object.keys(bin).forEach(function (p) {
+          var b = bin[p];
+          if (b && mappaPerc[p]) out[mappaPerc[p]] = 'data:' + b.mime + ';base64,' + b.base64;
+        });
+        return out;
+      }
       for (var i = 0; i < hashes.length && peso < MAX_RISPOSTA; i++) {
         var ext = immagineEsiste(hashes[i]);
         if (!ext) continue;
@@ -2017,6 +2335,58 @@ var QT = (function () {
         indice.aggiornato = ora;
         A.scriviJSON(P.indiceMateriali, indice);
         return indice.sets[set.id];
+      });
+    };
+
+    azioni['materiali.pubblicaMolti'] = function (u, d) {
+      puo(u, 'pubblicaMateriali');
+      var voci = listaV(d.sets, 30, 'sets');
+      var pronti = [], errori = {};
+      var tuttiHash = {};
+      voci.forEach(function (v) {
+        oggettoV(v, 'sets');
+        var set = validaSet(v.set);
+        var base = interoV(v.versioneBase, 0, 1e9, 'versioneBase');
+        var hashes = hashRiferiti(set);
+        hashes.forEach(function (h) { tuttiHash[h] = true; });
+        pronti.push({ set: set, base: base, hashes: hashes });
+      });
+      preparaImmagini(Math.max(4, Object.keys(tuttiHash).length));
+      return conLock(function () {
+        var indice = leggiIndiceMateriali();
+        var ora = amb.ora(), pubblicati = {}, scritti = 0;
+        pronti.forEach(function (item) {
+          var set = item.set, hashes = item.hashes;
+          var mancanti = hashes.filter(function (h) { return !immagineEsiste(h); });
+          if (mancanti.length) {
+            errori[set.id] = { codice: 'immagini-mancanti', messaggio: 'Mancano ' + mancanti.length + ' immagini: caricale prima di pubblicare.' };
+            return;
+          }
+          var prima = indice.sets[set.id];
+          var versioneAttuale = prima ? prima.versione : 0;
+          if (versioneAttuale !== item.base) {
+            errori[set.id] = { codice: 'conflitto', messaggio: 'Questo set è stato aggiornato da ' + (prima && prima.aggiornatoDa) + ' nel frattempo.' };
+            return;
+          }
+          set.versione = versioneAttuale + 1;
+          set.aggiornato = ora; set.aggiornatoDa = u.email;
+          A.scriviJSON(P.set(set.id), set);
+          indice.sets[set.id] = pubblicati[set.id] = {
+            nome: String(set.name || set.nome || set.id).slice(0, 120),
+            categoria: String(set.category || set.categoria || '').slice(0, 80),
+            versione: set.versione, immagini: hashes,
+            nItems: (set.items || []).length,
+            aggiornato: ora, aggiornatoDa: u.email,
+            pubblicatoDa: prima ? prima.pubblicatoDa : u.email,
+          };
+          scritti++;
+        });
+        if (scritti) {
+          indice.version = (indice.version || 0) + 1;
+          indice.aggiornato = ora;
+          A.scriviJSON(P.indiceMateriali, indice);
+        }
+        return { pubblicati: pubblicati, errori: errori };
       });
     };
 
@@ -2344,7 +2714,7 @@ var QT = (function () {
           return { ok: true, dati: amb.creaSessione({ email: u.email, nome: u.nome }) };
         }
         var dati = richiesta.dati && typeof richiesta.dati === 'object' ? richiesta.dati : {};
-        registroImmagini = null;
+        registroImmagini = null; registroIdImmagini = null;
         elencoRichiesta = null;
         var chiave = amb.ricordo && RIPETIBILI[richiesta.azione] && typeof richiesta.rid === 'string' && RE_RICHIESTA.test(richiesta.rid)
           ? 'rid:' + u.email + ':' + richiesta.azione + ':' + richiesta.rid : null;

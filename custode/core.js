@@ -96,6 +96,10 @@ var QT = (function () {
     'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif',
     'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/wav': 'wav',
   };
+  var EST_INV = {
+    png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', wav: 'audio/wav',
+  };
 
   // ------------------------------------------------------------------------
   // Errori
@@ -179,7 +183,7 @@ var QT = (function () {
   var RIPETIBILI = {
     'cifratura.imposta': true, 'dispositivo.registra': true, 'dispositivi.abilita': true, 'dispositivo.togli': true,
     'paziente.crea': true, 'paziente.salva': true, 'paziente.archivia': true, 'paziente.condivisione': true,
-    'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.elimina': true, 'accessi.salva': true,
+    'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.pubblicaMolti': true, 'materiali.elimina': true, 'accessi.salva': true,
     'modalita.aggiorna': true, 'turni.salva': true, 'paziente.aula': true,
   };
   var RE_RICHIESTA = /^[A-Za-z0-9_-]{8,64}$/;
@@ -1089,10 +1093,16 @@ var QT = (function () {
     // rimasti fuori l'app li richiede subito dopo.
     azioni['pazienti.leggi'] = function (u, d) {
       var ids = listaV(d.ids, 100, 'ids').map(function (x) { return idV(x, RE.pz, 'ids'); });
+      var visibili = ids.filter(function (id) { return vede(u, id); });
+      var letti = null;
+      if (visibili.length >= 2 && A0.leggiMoltiJSON) {
+        var percorsi = visibili.map(function (id) { return P.paziente(id); });
+        letti = A0.leggiMoltiJSON(percorsi);
+      }
       var out = [], peso = 0;
-      for (var i = 0; i < ids.length; i++) {
-        if (!vede(u, ids[i])) continue;
-        var r = A.leggiJSON(P.paziente(ids[i]));
+      for (var i = 0; i < visibili.length; i++) {
+        var id = visibili[i];
+        var r = letti ? letti[P.paziente(id)] : A.leggiJSON(P.paziente(id));
         if (!r) continue;
         var n = JSON.stringify(r).length;
         if (out.length && peso + n > MAX_RISPOSTA) break;
@@ -1282,7 +1292,22 @@ var QT = (function () {
       var id = idV(d.id, RE.set, 'id');
       var voce = leggiIndiceMateriali().sets[id];
       if (!voce) throw err('non-trovato', 'Set non trovato.');
-      return A.leggiJSON(P.set(id));
+      var set = A.leggiJSON(P.set(id));
+      if (set && A0.nomiEIdFile) {
+        var hs = hashRiferiti(set);
+        if (hs.length) {
+          preparaImmagini(Math.max(4, hs.length));
+          if (registroIdImmagini) {
+            var fileIds = {};
+            hs.forEach(function (h) {
+              var info = registroIdImmagini[h];
+              if (info && info.id) fileIds[h] = { id: info.id, mime: info.mime || EST_INV[info.ext] || '' };
+            });
+            if (Object.keys(fileIds).length) set._fileIds = fileIds;
+          }
+        }
+      }
+      return set;
     };
 
     azioni['materiali.mancanti'] = function (u, d) {
@@ -1296,11 +1321,23 @@ var QT = (function () {
     // Quali immagini ci sono: con molti hash un solo elenco della cartella
     // costa molto meno di una ricerca per ogni hash e per ogni estensione.
     // Vale per la sola richiesta in corso (si azzera in gestisci).
-    var registroImmagini = null;
+    var registroImmagini = null, registroIdImmagini = null;
     function preparaImmagini(quante) {
       if (registroImmagini || quante < 4) return;
-      var nomi = A.nomiFile ? A.nomiFile(P.cartellaImmagini) : A.elenca(P.cartellaImmagini).file;
       registroImmagini = {};
+      if (A0.nomiEIdFile) {
+        registroIdImmagini = {};
+        var mappa = A0.nomiEIdFile(P.cartellaImmagini) || {};
+        Object.keys(mappa).forEach(function (n) {
+          var m = /^([a-f0-9]{64})\.(\w+)$/.exec(n);
+          if (m) {
+            registroImmagini[m[1]] = m[2];
+            registroIdImmagini[m[1]] = { id: mappa[n], ext: m[2], mime: EST_INV[m[2]] || '' };
+          }
+        });
+        return;
+      }
+      var nomi = A.nomiFile ? A.nomiFile(P.cartellaImmagini) : A.elenca(P.cartellaImmagini).file;
       nomi.forEach(function (n) { var m = /^([a-f0-9]{64})\.(\w+)$/.exec(n); if (m) registroImmagini[m[1]] = m[2]; });
     }
     function immagineEsiste(hash) {
@@ -1308,6 +1345,32 @@ var QT = (function () {
       for (var mime in EST) if (A.esiste(P.immagine(hash, EST[mime]))) return EST[mime];
       return null;
     }
+
+    azioni['materiali.preparaUpload'] = function (u, d) {
+      puo(u, 'pubblicaMateriali');
+      var lista = listaV(d.file, 40, 'file');
+      var origine = testoV(d.origine, 300, true, 'origine');
+      if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(origine)) throw err('richiesta-non-valida', 'origine non valida.');
+      var visti = {}, daCaricare = [], giaPresenti = [];
+      preparaImmagini(Math.max(4, lista.length));
+      lista.forEach(function (f) {
+        oggettoV(f, 'file');
+        var h = idV(f.hash, RE.hash, 'hash');
+        var mime = testoV(f.mime, 80, true, 'mime');
+        if (!EST[mime]) throw err('richiesta-non-valida', 'File ' + h.slice(0, 8) + ': solo immagini PNG/JPEG/WebP/GIF o audio.');
+        if (visti[h]) return;
+        visti[h] = true;
+        if (immagineEsiste(h)) { giaPresenti.push(h); return; }
+        daCaricare.push({ hash: h, nome: h + '.' + EST[mime], mime: mime });
+      });
+      if (!daCaricare.length) return { urls: {}, giaPresenti: giaPresenti };
+      if (!A0.preparaUploadDiretto) return { urls: {}, giaPresenti: giaPresenti, fallback: true };
+      var perNome = A0.preparaUploadDiretto(P.cartellaImmagini, daCaricare, origine);
+      if (!perNome) return { urls: {}, giaPresenti: giaPresenti, fallback: true };
+      var urls = {};
+      daCaricare.forEach(function (x) { if (perNome[x.nome]) urls[x.hash] = perNome[x.nome]; });
+      return { urls: urls, giaPresenti: giaPresenti, fallback: Object.keys(urls).length < daCaricare.length };
+    };
 
     azioni['materiali.caricaImmagini'] = function (u, d) {
       puo(u, 'pubblicaMateriali');
@@ -1340,6 +1403,22 @@ var QT = (function () {
       // Risposte troppo grosse si perdono per strada: oltre ~8 MB ci si ferma e
       // l'app richiede le restanti (le trova assenti da questa risposta).
       var out = {}, peso = 0;
+      if (A0.leggiMoltiBinari) {
+        var percorsi = [], mappaPerc = {};
+        hashes.forEach(function (h) {
+          var ext = immagineEsiste(h);
+          if (!ext) return;
+          var p = P.immagine(h, ext);
+          percorsi.push(p);
+          mappaPerc[p] = h;
+        });
+        var bin = A0.leggiMoltiBinari(percorsi, MAX_RISPOSTA) || {};
+        Object.keys(bin).forEach(function (p) {
+          var b = bin[p];
+          if (b && mappaPerc[p]) out[mappaPerc[p]] = 'data:' + b.mime + ';base64,' + b.base64;
+        });
+        return out;
+      }
       for (var i = 0; i < hashes.length && peso < MAX_RISPOSTA; i++) {
         var ext = immagineEsiste(hashes[i]);
         if (!ext) continue;
@@ -1380,6 +1459,58 @@ var QT = (function () {
         indice.aggiornato = ora;
         A.scriviJSON(P.indiceMateriali, indice);
         return indice.sets[set.id];
+      });
+    };
+
+    azioni['materiali.pubblicaMolti'] = function (u, d) {
+      puo(u, 'pubblicaMateriali');
+      var voci = listaV(d.sets, 30, 'sets');
+      var pronti = [], errori = {};
+      var tuttiHash = {};
+      voci.forEach(function (v) {
+        oggettoV(v, 'sets');
+        var set = validaSet(v.set);
+        var base = interoV(v.versioneBase, 0, 1e9, 'versioneBase');
+        var hashes = hashRiferiti(set);
+        hashes.forEach(function (h) { tuttiHash[h] = true; });
+        pronti.push({ set: set, base: base, hashes: hashes });
+      });
+      preparaImmagini(Math.max(4, Object.keys(tuttiHash).length));
+      return conLock(function () {
+        var indice = leggiIndiceMateriali();
+        var ora = amb.ora(), pubblicati = {}, scritti = 0;
+        pronti.forEach(function (item) {
+          var set = item.set, hashes = item.hashes;
+          var mancanti = hashes.filter(function (h) { return !immagineEsiste(h); });
+          if (mancanti.length) {
+            errori[set.id] = { codice: 'immagini-mancanti', messaggio: 'Mancano ' + mancanti.length + ' immagini: caricale prima di pubblicare.' };
+            return;
+          }
+          var prima = indice.sets[set.id];
+          var versioneAttuale = prima ? prima.versione : 0;
+          if (versioneAttuale !== item.base) {
+            errori[set.id] = { codice: 'conflitto', messaggio: 'Questo set è stato aggiornato da ' + (prima && prima.aggiornatoDa) + ' nel frattempo.' };
+            return;
+          }
+          set.versione = versioneAttuale + 1;
+          set.aggiornato = ora; set.aggiornatoDa = u.email;
+          A.scriviJSON(P.set(set.id), set);
+          indice.sets[set.id] = pubblicati[set.id] = {
+            nome: String(set.name || set.nome || set.id).slice(0, 120),
+            categoria: String(set.category || set.categoria || '').slice(0, 80),
+            versione: set.versione, immagini: hashes,
+            nItems: (set.items || []).length,
+            aggiornato: ora, aggiornatoDa: u.email,
+            pubblicatoDa: prima ? prima.pubblicatoDa : u.email,
+          };
+          scritti++;
+        });
+        if (scritti) {
+          indice.version = (indice.version || 0) + 1;
+          indice.aggiornato = ora;
+          A.scriviJSON(P.indiceMateriali, indice);
+        }
+        return { pubblicati: pubblicati, errori: errori };
       });
     };
 
@@ -1707,7 +1838,7 @@ var QT = (function () {
           return { ok: true, dati: amb.creaSessione({ email: u.email, nome: u.nome }) };
         }
         var dati = richiesta.dati && typeof richiesta.dati === 'object' ? richiesta.dati : {};
-        registroImmagini = null;
+        registroImmagini = null; registroIdImmagini = null;
         elencoRichiesta = null;
         var chiave = amb.ricordo && RIPETIBILI[richiesta.azione] && typeof richiesta.rid === 'string' && RE_RICHIESTA.test(richiesta.rid)
           ? 'rid:' + u.email + ':' + richiesta.azione + ':' + richiesta.rid : null;

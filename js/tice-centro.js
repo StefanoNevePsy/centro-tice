@@ -956,34 +956,139 @@
             <div class="bottoni"><button class="bt primario" data-foglio="chiudi">Ho capito</button></div>`);
     }
 
-    // Scarica uno o più set; le immagini già prese per un set non si richiedono per gli altri
+    // Raccoglie le immagini/audio già salvati nei set locali (per evitare di riscaricarli)
+    async function raccogliImmaginiLocali() {
+        const mappa = {};
+        const RE = /^data:((?:image\/(?:png|jpeg|webp|gif))|(?:audio\/(?:mpeg|mp4|webm|ogg|wav|x-m4a)));base64,(.+)$/;
+        async function visita(v) {
+            if (typeof v === 'string') {
+                if (v.indexOf('data:') !== 0) return;
+                const m = RE.exec(v);
+                if (!m) return;
+                try {
+                    const hs = await sha256(m[2]);
+                    if (!mappa[hs]) mappa[hs] = v;
+                } catch (e) { /* ignora */ }
+                return;
+            }
+            if (Array.isArray(v)) { for (const x of v) await visita(x); return; }
+            if (v && typeof v === 'object') { for (const k of Object.keys(v)) await visita(v[k]); }
+        }
+        for (const s of setLocali()) await visita(s);
+        return mappa;
+    }
+    function driveApiKey() {
+        const cfg = (typeof TICE_CONFIG !== 'undefined' && TICE_CONFIG) || {};
+        return String(cfg.driveApiKey || (cfg.firebase && cfg.firebase.apiKey) || '').trim();
+    }
+    async function sha256Bytes(bytes) {
+        const buf = await crypto.subtle.digest('SHA-256', bytes);
+        return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, '0')).join('');
+    }
+    function bytesToB64(bytes) {
+        if (C && typeof C.inB64 === 'function') return C.inB64(bytes);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        }
+        return btoa(bin);
+    }
+    // Scarica direttamente da Google Drive (se la cartella Materiali/immagini è condivisa con link e c'è apiKey)
+    async function scaricaDirettoDrive(fileId, mimeAtteso, hashAtteso, apiKey) {
+        if (!fileId || !apiKey) return null;
+        try {
+            const url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media&key=' + encodeURIComponent(apiKey);
+            const res = await fetch(url);
+            if (!res.ok) return null;
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            if ((await sha256Bytes(bytes)) !== hashAtteso) return null;
+            const mime = mimeAtteso || res.headers.get('content-type') || 'image/webp';
+            return 'data:' + mime + ';base64,' + bytesToB64(bytes);
+        } catch (e) { return null; }
+    }
+    // Carica direttamente su Google Drive usando l'URL resumable generato dal custode
+    async function uploadDirettoDrive(uploadUrl, dataUrl) {
+        const m = /^data:([^;]+);base64,(.+)$/.exec(String(dataUrl || ''));
+        if (!m || !uploadUrl) return false;
+        try {
+            const bytes = C.daB64(m[2]);
+            const res = await fetch(uploadUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': m[1] },
+                body: bytes
+            });
+            return res.ok;
+        } catch (e) { return false; }
+    }
+    async function eseguiPool(elementi, concorrenza, fn) {
+        let i = 0;
+        const workers = Array.from({ length: Math.min(concorrenza, elementi.length) }, async () => {
+            while (i < elementi.length) {
+                const idx = i++;
+                await fn(elementi[idx], idx);
+            }
+        });
+        await Promise.all(workers);
+    }
+    // Scarica uno o più set; riusa subito le immagini già presenti sul dispositivo, poi tenta Drive diretto e ripiega sul custode
     async function scarica(ids) {
         const ind = (T.indiceMateriali && T.indiceMateriali.sets) || {};
-        const presi = {}, fatti = [], falliti = [];
+        lavoro('Controllo immagini sul dispositivo…');
+        const presi = await raccogliImmaginiLocali();
+        const apiKey = driveApiKey();
+        const fatti = [], falliti = [];
         for (let n = 0; n < ids.length; n++) {
             const id = ids[n], pre = ids.length > 1 ? `Set ${n + 1} di ${ids.length} · ` : '';
             try {
                 lavoro(pre + 'scaricamento…');
                 const set = await chiamaM('materiali.set', { id });
+                const fileIds = (set && set._fileIds) || {};
+                if (set && '_fileIds' in set) delete set._fileIds;
                 const hs = hashDi(set);
-                // Il custode manda al massimo ~8 MB per risposta: quelle che non
-                // arrivano si richiedono; se un giro non porta niente, mancano davvero.
                 let coda = hs.filter((x) => !presi[x]);
                 const totale = coda.length, assenti = [];
+                // 1. Tentativo diretto da Drive in parallelo (pool di 6)
+                if (coda.length && apiKey) {
+                    const diretti = coda.filter((h) => fileIds[h] && fileIds[h].id);
+                    if (diretti.length) {
+                        let fatte = 0, bloccato = false;
+                        await eseguiPool(diretti, 6, async (h) => {
+                            if (bloccato) return;
+                            const d = await scaricaDirettoDrive(fileIds[h].id, fileIds[h].mime, h, apiKey);
+                            if (d) { presi[h] = d; }
+                            else if (fatte === 0) { bloccato = true; } // cartella non condivisa o API non attiva: fallback immediato
+                            fatte++;
+                            lavoro(`${pre}immagini ${fatte} di ${totale} (Drive diretto)…`);
+                        });
+                        coda = coda.filter((x) => !presi[x]);
+                    }
+                }
+                // 2. Fallback via custode (con 2 lotti in parallelo quando la coda è grande)
                 while (coda.length) {
-                    const lotto = coda.slice(0, 40);
-                    lavoro(`${pre}immagini ${totale - coda.length + 1}–${Math.min(totale - coda.length + lotto.length, totale)} di ${totale}…`);
-                    const arrivate = await chiamaM('materiali.immagini', { hashes: lotto });
-                    Object.assign(presi, arrivate);
-                    const restano = lotto.filter((x) => !arrivate[x]);
-                    if (restano.length === lotto.length) { assenti.push(...restano); coda = coda.slice(lotto.length); }
-                    else coda = restano.concat(coda.slice(lotto.length));
+                    const lotti = [];
+                    const nLotti = coda.length > 40 ? 2 : 1;
+                    for (let k = 0; k < nLotti && coda.length; k++) {
+                        lotti.push(coda.slice(0, 40));
+                        coda = coda.slice(40);
+                    }
+                    const preseFinora = totale - coda.length - lotti.reduce((s, l) => s + l.length, 0);
+                    lavoro(`${pre}immagini ${Math.max(1, preseFinora + 1)}–${Math.min(totale, preseFinora + lotti.reduce((s, l) => s + l.length, 0))} di ${totale}…`);
+                    const risposte = await Promise.all(lotti.map((lotto) => chiamaM('materiali.immagini', { hashes: lotto })));
+                    const rimasti = [];
+                    lotti.forEach((lotto, idx) => {
+                        const arrivate = risposte[idx] || {};
+                        Object.assign(presi, arrivate);
+                        const restano = lotto.filter((x) => !arrivate[x]);
+                        if (restano.length === lotto.length) assenti.push(...restano);
+                        else rimasti.push(...restano);
+                    });
+                    if (rimasti.length) coda = rimasti.concat(coda);
                 }
                 const locale = sostituisci(set, presi);
                 const esistente = setLocali().find((s) => s.centro && s.centro.id === id);
                 locale.id = esistente ? esistente.id : id;
                 locale.centro = { id, versione: set.versione, aggiornato: set.aggiornato };
-                delete locale.versione; delete locale.aggiornato; delete locale.aggiornatoDa;
+                delete locale.versione; delete locale.aggiornato; delete locale.aggiornatoDa; delete locale._fileIds;
                 await DB.saveSet(locale);
                 await ricaricaSet();
                 if (assenti.length) falliti.push({ nome: locale.name, errore: `Scaricato, ma ${assenti.length === 1 ? 'un\'immagine non c\'è' : assenti.length + ' immagini non ci sono'} nel Drive del centro: chi l'ha pubblicato può ripubblicarlo.` });
@@ -1082,6 +1187,47 @@
             }
             const nonCaricate = {};
             let inviati = 0;
+            let daInviare = mancanti.slice();
+            // 2a. Tentativo upload diretto su Drive (URL resumable da custode + PUT binario parallelo dal browser)
+            if (daInviare.length && typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')) {
+                try {
+                    const falliteDiretto = [];
+                    const RE_MIME = /^data:([^;]+);base64,/;
+                    for (let i = 0; i < daInviare.length; i += 25) {
+                        const lottoDir = daInviare.slice(i, i + 25).map((h) => {
+                            const m = RE_MIME.exec(file[h] || '');
+                            return m ? { hash: h, mime: m[1] } : null;
+                        }).filter(Boolean);
+                        if (!lottoDir.length) continue;
+                        const prep = await chiamaM('materiali.preparaUpload', { file: lottoDir, origine: location.origin });
+                        const urls = (prep && prep.urls) || {};
+                        const presenti = new Set((prep && prep.giaPresenti) || []);
+                        const conUrl = lottoDir.filter((x) => urls[x.hash]);
+                        await eseguiPool(conUrl, 5, async (x) => {
+                            const okUp = await uploadDirettoDrive(urls[x.hash], file[x.hash]);
+                            if (okUp) {
+                                inviati++;
+                                lavoro(`Caricamento diretto su Drive ${inviati} di ${mancanti.length}…`);
+                            } else {
+                                falliteDiretto.push(x.hash);
+                            }
+                        });
+                        lottoDir.forEach((x) => {
+                            if (presenti.has(x.hash)) { inviati++; return; }
+                            if (!urls[x.hash]) falliteDiretto.push(x.hash);
+                        });
+                        if (prep && prep.fallback && !Object.keys(urls).length) {
+                            falliteDiretto.push(...daInviare.slice(i + 25));
+                            break;
+                        }
+                    }
+                    daInviare = falliteDiretto;
+                } catch (e) {
+                    // Custode vecchio (azione sconosciuta) o errore temporaneo: ripiega sul flusso classico
+                    if (e && (e.accesso || e.codice === 'vietato')) throw e;
+                }
+            }
+            // 2b. Fallback classico su custode per eventuali immagini rimaste
             const invia = async (hs) => {
                 try {
                     const lotto = {};
@@ -1097,15 +1243,18 @@
                     await invia(hs.slice(meta));
                 }
             };
-            if (mancanti.length) lavoro(`Caricamento immagini 0 di ${mancanti.length}…`);
-            let lotto = [], peso = 0;
-            for (const hs of mancanti) {
-                if (lotto.length && (lotto.length >= 20 || peso + file[hs].length > 6e6)) { await invia(lotto); lotto = []; peso = 0; }
-                lotto.push(hs); peso += file[hs].length;
+            if (daInviare.length) {
+                if (inviati === 0) lavoro(`Caricamento immagini 0 di ${mancanti.length}…`);
+                let lotto = [], peso = 0;
+                for (const hs of daInviare) {
+                    if (lotto.length && (lotto.length >= 20 || peso + file[hs].length > 6e6)) { await invia(lotto); lotto = []; peso = 0; }
+                    lotto.push(hs); peso += file[hs].length;
+                }
+                if (lotto.length) await invia(lotto);
             }
-            if (lotto.length) await invia(lotto);
-            // 3. i set, uno alla volta: se uno non passa, gli altri vanno avanti
+            // 3. Pubblicazione dei set (in un colpo solo con materiali.pubblicaMolti, con fallback uno alla volta)
             const indice = await chiamaM('materiali.indice');
+            const prontiValidi = [];
             for (let n = 0; n < pronti.length; n++) {
                 const { locale, idCentro, set } = pronti[n];
                 const rotte = hashDi(set).filter((x) => nonCaricate[x]);
@@ -1113,25 +1262,56 @@
                     falliti.push({ nome: locale.name, errore: `${rotte.length === 1 ? 'Un\'immagine non si è caricata' : rotte.length + ' immagini non si sono caricate'}: ${nonCaricate[rotte[0]]}` });
                     continue;
                 }
-                lavoro(pronti.length > 1 ? `Pubblicazione ${n + 1} di ${pronti.length}…` : 'Pubblicazione…');
                 const base = ((indice.sets || {})[idCentro] || {}).versione || 0;
+                prontiValidi.push({ locale, idCentro, set, base });
+            }
+            let pubblicatiConMolti = false;
+            if (prontiValidi.length > 1) {
                 try {
-                    let voce;
-                    try { voce = await chiamaM('materiali.pubblica', { set, versioneBase: base }); }
-                    catch (e) {
-                        // La risposta era andata persa ma la pubblicazione era fatta (custode
-                        // senza memoria dei reinvii): lo si riconosce dall'indice
-                        if (!e || e.codice !== 'conflitto') throw e;
-                        const ora = ((await chiamaM('materiali.indice')).sets || {})[idCentro];
-                        const mie = ora && ora.versione === base + 1 && ora.aggiornatoDa === io().email &&
-                            JSON.stringify((ora.immagini || []).slice().sort()) === JSON.stringify(hashDi(set).sort());
-                        if (!mie) throw e;
-                        voce = ora;
+                    lavoro(`Pubblicazione di ${prontiValidi.length} set…`);
+                    const resMolti = await chiamaM('materiali.pubblicaMolti', {
+                        sets: prontiValidi.map((x) => ({ set: x.set, versioneBase: x.base }))
+                    });
+                    pubblicatiConMolti = true;
+                    const okMap = (resMolti && resMolti.pubblicati) || {};
+                    const errMap = (resMolti && resMolti.errori) || {};
+                    for (const x of prontiValidi) {
+                        if (okMap[x.idCentro]) {
+                            const voce = okMap[x.idCentro];
+                            x.locale.centro = { id: x.idCentro, versione: voce.versione, aggiornato: voce.aggiornato };
+                            await DB.saveSet(x.locale);
+                            fatti.push(x.locale.name);
+                        } else {
+                            falliti.push({ nome: x.locale.name, errore: (errMap[x.idCentro] && errMap[x.idCentro].messaggio) || 'Pubblicazione non riuscita.' });
+                        }
                     }
-                    locale.centro = { id: idCentro, versione: voce.versione, aggiornato: voce.aggiornato };
-                    await DB.saveSet(locale);
-                    fatti.push(locale.name);
-                } catch (e) { falliti.push({ nome: locale.name, errore: e.message }); }
+                } catch (e) {
+                    // Se il custode non ha ancora pubblicaMolti, si prosegue uno alla volta sotto
+                    if (e && (e.accesso || e.codice === 'vietato')) throw e;
+                }
+            }
+            if (!pubblicatiConMolti) {
+                for (let n = 0; n < prontiValidi.length; n++) {
+                    const { locale, idCentro, set, base } = prontiValidi[n];
+                    lavoro(prontiValidi.length > 1 ? `Pubblicazione ${n + 1} di ${prontiValidi.length}…` : 'Pubblicazione…');
+                    try {
+                        let voce;
+                        try { voce = await chiamaM('materiali.pubblica', { set, versioneBase: base }); }
+                        catch (e) {
+                            // La risposta era andata persa ma la pubblicazione era fatta (custode
+                            // senza memoria dei reinvii): lo si riconosce dall'indice
+                            if (!e || e.codice !== 'conflitto') throw e;
+                            const ora = ((await chiamaM('materiali.indice')).sets || {})[idCentro];
+                            const mie = ora && ora.versione === base + 1 && ora.aggiornatoDa === io().email &&
+                                JSON.stringify((ora.immagini || []).slice().sort()) === JSON.stringify(hashDi(set).sort());
+                            if (!mie) throw e;
+                            voce = ora;
+                        }
+                        locale.centro = { id: idCentro, versione: voce.versione, aggiornato: voce.aggiornato };
+                        await DB.saveSet(locale);
+                        fatti.push(locale.name);
+                    } catch (e) { falliti.push({ nome: locale.name, errore: e.message }); }
+                }
             }
             await ricaricaSet();
         } catch (e) {

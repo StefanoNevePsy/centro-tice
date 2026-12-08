@@ -23,4 +23,6 @@ window.TICE_CONFIG = Object.assign({
   },
   // Solo per sviluppo con tools/custode-mock.js --dev: accesso senza Google
   dev: false,
+  // Chiave API Google per download diretto dei materiali da Drive (se vuota usa firebase.apiKey)
+  driveApiKey: 'AIzaSyDjTDbJAogJVwteaSAiT0ceN2I8r3YHA8k',
 }, window.TICE_CONFIG || {});

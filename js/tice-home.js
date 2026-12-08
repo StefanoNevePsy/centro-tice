@@ -1836,10 +1836,28 @@
                 const bz = T.bozza && T.bozza.pid === L.pid ? T.bozza : leggiBozza(L.pid);
                 const giornoSeduta = bz && bz.data && bz.data !== oggi() ? bz : null;
                 const attL = P.attivita(p, L.attId), tgL = attL && (attL.target || []).find((x) => x.id === L.targetId);
+                // «Chi fa cosa» salva fino a 2 sedute (Soggetto e Complemento) mappate sulle misure dell'attività
+                const haMisureChiCosa = nuove.some((s) => s.misura === 'soggetto' || s.misura === 'complemento');
+                if (haMisureChiCosa && attL && !eGruppo(p) && !(attL.misure && attL.misure.length)) {
+                    const Z = window.TiceAzioni;
+                    attL.misure = (Z && Z.MISURE_DEFAULT ? Z.MISURE_DEFAULT : [{ id: 'soggetto', nome: 'Soggetto' }, { id: 'complemento', nome: 'Complemento' }]).map((m) => Object.assign({}, m));
+                }
                 nuove.forEach((s) => {
                     s.attivitaId = L.attId; s.targetId = L.targetId; s.fonte = 'app-gioco';
                     // gioco senza set: la seduta porta il nome del target («Attività · Target»), non quello dei tag
                     if (tgL && !tgL.setId && P.giocoSenzaSet(attL, tgL)) s.setName = P.nomeSet(attL, tgL);
+                    if (s.misura && attL && Array.isArray(attL.misure) && attL.misure.length) {
+                        let m = attL.misure.find((x) => x.id === s.misura);
+                        if (!m) m = s.misura === 'complemento' ? (attL.misure[1] || attL.misure[0]) : attL.misure[0];
+                        if (m) {
+                            s.misura = m.id;
+                            s.misuraNome = m.nome;
+                            const baseNome = (s.setName || '').replace(/\s*·\s*(Soggetto|Complemento)$/i, '').trim() || (tgL ? tgL.testo : attL.nome);
+                            s.setName = baseNome + ' · ' + m.nome;
+                            const baseId = String(s.setId || L.setId || '').replace(/~(soggetto|complemento)$/, '');
+                            s.setId = baseId + '~' + m.id;
+                        }
+                    }
                     if (giornoSeduta && window.TiceData) s.date = TiceData.quando(giornoSeduta.data, giornoSeduta.ora);
                 });
             }
@@ -1849,10 +1867,13 @@
                 if (typeof state !== 'undefined') state.opzioniGioco = null;
                 salvaLancio();
                 const tot = nuove.reduce((n, s) => n + (s.total || 0), 0), ok = nuove.reduce((n, s) => n + (s.correct || 0), 0);
+                const msg = nuove.some((s) => s.misuraNome)
+                    ? `${L.nome}: ` + nuove.map((s) => `${s.misuraNome || 'Prova'} ${s.correct || 0}/${s.total || 0}`).join(' · ') + ' salvato dal gioco'
+                    : `${L.nome}: ${ok}/${tot} salvato dal gioco`;
                 setTimeout(async () => {
                     await apri();
                     vai('seduta', L.pid);
-                    avviso(`${L.nome}: ${ok}/${tot} salvato dal gioco`);
+                    avviso(msg);
                     const pp = paz(L.pid), att = pp && P.attivita(pp, L.attId), t = att && att.target.find((x) => x.id === L.targetId);
                     if (t && t.stato === 'attivo') {
                         const data = P.criterioDi(pp, att, t);

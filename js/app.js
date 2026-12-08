@@ -1342,8 +1342,8 @@ window.startGame = () => {
     state.session = { correct: 0, incorrect: 0, total: 0, active: true, itemResults: {} };
     state._ranGridIndex = 0; // Reset RAN grid scoring index
     updateScoreUI();
-    // Fluenza, Memory e Intensive tact hanno i propri tasti dentro il gioco
-    if (engine === 'fluenza' || engine === 'memory' || engine === 'intensive_tact') {
+    // Fluenza, Memory, Intensive tact e Chi fa cosa hanno i propri tasti dentro il gioco
+    if (engine === 'fluenza' || engine === 'memory' || engine === 'intensive_tact' || (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine))) {
         document.getElementById('scoring-controls').classList.add('hidden');
     } else {
         document.getElementById('scoring-controls').classList.remove('hidden');
@@ -1687,17 +1687,9 @@ window.recordResponse = (result) => {
             return;
         }
     } else if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine)) {
-        // un turno = una risposta: il risultato e' registrato dal gioco (con azione e soggetto), poi si passa al turno dopo
-        if (typeof window._azSoggHandleScore === 'function') {
-            if (!window._azSoggHandleScore(result)) return;
-            const results0 = Object.values(state.session.itemResults);
-            state.session.correct = results0.filter(v => v === true).length;
-            state.session.incorrect = results0.filter(v => v === false).length;
-            state.session.prompts = results0.filter(v => v === 'prompt').length;
-            state.session.total = results0.length;
-            updateScoreUI();
-            document.getElementById('btn-save-session').classList.remove('hidden');
-            if (typeof showSessionNameInput === 'function') showSessionNameInput();
+        // «Chi fa cosa» ha due set di tasti interni (Soggetto e Complemento)
+        if (typeof window.scoreChiCosa === 'function') {
+            window.scoreChiCosa('soggetto', result);
             return;
         }
     } else {
@@ -1794,6 +1786,10 @@ window.onSessionTypeChange = () => {
         if (timerWrapper) timerWrapper.style.display = 'none';
         window._stopTDCountdown();
     }
+    const _mSel = document.getElementById('mode-select');
+    if (state._azSogg && typeof mostraAzSogg === 'function' && window.TiceAzioni && _mSel && window.TiceAzioni.eAzioneSoggetto(getModeEngine(_mSel.value))) {
+        mostraAzSogg(document.getElementById('game-stage'));
+    }
 };
 
 function getSelectedSessionType() {
@@ -1888,11 +1884,16 @@ function handleShortcuts(e) {
         const r = { '1': true, 'v': true, '2': 'prompt', 'p': 'prompt', '3': 'echo_no', 'e': 'echo_no', '4': false, 'x': false }[k];
         if (r !== undefined) { e.preventDefault(); recordResponse(r); return; }
     }
-    if (state.session.active && engine !== 'fluenza' && engine !== 'memory' && engine !== 'intensive_tact' && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+    if (state.session.active && engine !== 'fluenza' && engine !== 'memory' && engine !== 'intensive_tact' && !(window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine)) && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
         const type = getSelectedSessionType();
         if (e.key.toLowerCase() === 'v') recordResponse(true);
         if (type === 'independent' && e.key.toLowerCase() === 'x') recordResponse(false);
         if (type === 'timedelay' && e.key.toLowerCase() === 'p') recordResponse('prompt');
+    }
+    if (state.session.active && window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === 'ArrowLeft' || e.key === '1') { e.preventDefault(); if (typeof window.rollChiCosa === 'function') window.rollChiCosa('soggetto'); return; }
+        if (e.key === 'ArrowRight' || e.key === '2') { e.preventDefault(); if (typeof window.rollChiCosa === 'function') window.rollChiCosa('complemento'); return; }
+        if (e.key === ' ' || e.key.toLowerCase() === 's') { e.preventDefault(); if (typeof window.rollChiCosa === 'function') window.rollChiCosa('entrambi'); return; }
     }
     if (engine === 'ran' && state.ranMode === 'single') {
         if (e.key === 'ArrowRight') nextRan();
@@ -2332,13 +2333,64 @@ async function _doSaveSession(p, noteText) {
             sessionData.setBreakdown = _intRiep.setBreakdown.map(sb => ({ ...sb, variantIndex: _v }));
         }
     } else if (window.TiceAzioni && window.TiceAzioni.eAzioneSoggetto(engine) && state._azSogg) {
-        // la coppia azione + soggetto di ogni turno risposto («bere · nonno»); con piu' set insieme anche il set
-        const _r = window.TiceAzioni.riepilogo(state._azSogg.turni, state.session.itemResults, (state.mergedSets || []).map(m => m.id));
-        if (_r.itemDetails.length) sessionData.itemDetails = _r.itemDetails;
-        if (state.mergedSets && state.mergedSets.length > 1 && _r.setBreakdown.length) {
-            const _vi = parseInt(document.getElementById('variant-select').value) || 0;
-            sessionData.setBreakdown = _r.setBreakdown.map(sb => ({ ...sb, variantIndex: _vi }));
+        // Doppio punteggio separato: fino a 2 sedute (Soggetto e Complemento), collegate alle misure del Programma
+        const _r = window.TiceAzioni.riepilogo(state._azSogg.prove || [], (state.mergedSets || []).map(m => m.id));
+        const _vi = parseInt(document.getElementById('variant-select').value) || 0;
+        const _toSave = [];
+        ['soggetto', 'complemento'].forEach(lato => {
+            const rL = _r[lato];
+            if (!rL || rL.tot === 0) return;
+            const mNome = lato === 'soggetto' ? 'Soggetto' : 'Complemento';
+            const sObj = Object.assign({}, sessionData, {
+                misura: lato,
+                misuraNome: mNome,
+                setName: sessionData.setName + ' · ' + mNome,
+                setId: (sessionData.setId || '') + '~' + lato,
+                correct: rL.v,
+                prompts: rL.p,
+                incorrect: rL.x,
+                rawV: rL.v,
+                rawP: rL.p,
+                rawX: rL.x,
+                total: rL.tot,
+                percentage: rL.pct,
+                usesField: false
+            });
+            delete sObj.fieldSize;
+            if (rL.itemDetails.length) sObj.itemDetails = rL.itemDetails;
+            if (state.mergedSets && state.mergedSets.length > 1 && rL.setBreakdown.length) {
+                sObj.setBreakdown = rL.setBreakdown.map(sb => ({ ...sb, variantIndex: _vi }));
+            }
+            _toSave.push(sObj);
+        });
+        if (_toSave.length === 0) {
+            alert('Segna almeno una risposta (Soggetto o Complemento) prima di salvare.');
+            return;
         }
+        if (!p.history) p.history = [];
+        const _saveBtn = document.getElementById('btn-save-session');
+        if (_saveBtn?.disabled) return;
+        if (_saveBtn) _saveBtn.disabled = true;
+        _toSave.forEach(s => p.history.push(s));
+        try { await DB.savePatient(p); }
+        catch (e) { p.history.splice(-_toSave.length); if (_saveBtn) _saveBtn.disabled = false; alert('Salvataggio non riuscito: ' + e.message); return; }
+
+        const btn = document.getElementById('btn-save-session');
+        btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+        btn.style.background = 'var(--success-color)';
+        if (nameInput) nameInput.value = '';
+        if (typeof filterSetsByMode === 'function') filterSetsByMode();
+        setTimeout(() => {
+            btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i>';
+            btn.style.background = '#2563eb';
+            btn.disabled = false;
+            state.session.active = false;
+            document.getElementById('scoring-controls').classList.add('hidden');
+            btn.classList.add('hidden');
+            const sessionNameWrapper = document.getElementById('session-name-wrapper');
+            if (sessionNameWrapper) sessionNameWrapper.classList.add('hidden');
+        }, 1000);
+        return;
     } else if (engine === 'singolare_plurale' && state.session._spDetails && state.session._spDetails.length > 0) {
         sessionData.itemDetails = state.session._spDetails.map(d => ({
             label: d.form === 'plural' ? `${d.label} (${d.count})` : `${d.label} (sing.)`,

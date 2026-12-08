@@ -95,8 +95,18 @@
         box.addEventListener('change', aggiorna); box.addEventListener('input', aggiorna);
         disegnaCampi();
     }
+    // «Chi fa cosa» usa sempre due misure separate (Soggetto e Complemento) nel Programma
+    function assicuraMisureChiCosa(att, p) {
+        if (!att || eGruppo(p)) return;
+        const Z = window.TiceAzioni;
+        if (!Z) return;
+        const usa = Z.eAzioneSoggetto(att.mode) || (att.target || []).some((t) => Z.eAzioneSoggetto(t && t.mode));
+        if (usa && !(att.misure && att.misure.length)) {
+            att.misure = Z.MISURE_DEFAULT.map((m) => Object.assign({}, m));
+        }
+    }
     // Il gioco scelto nel modulo dell'attività va sull'attività (vuoto = dal vivo / su carta: toglie il gioco)
-    function applicaGiocoAtt(att, r) {
+    function applicaGiocoAtt(att, r, p) {
         if (r.g_modo == null) return;
         if (!r.g_modo) { delete att.mode; delete att.opzioniGioco; return; }
         att.mode = r.g_modo;
@@ -105,6 +115,7 @@
             try { o = JSON.parse(r.g_opz || '{}'); } catch (e) { o = {}; }
             att.opzioniGioco = P.normalizzaOpzioni(r.g_modo, o);
         } else delete att.opzioniGioco;
+        assicuraMisureChiCosa(att, p);
     }
     // Foglio per collegare un target a un gioco senza set: il gioco e i suoi parametri.
     // Restituisce { mode, opz } oppure 'scollega' oppure null.
@@ -229,6 +240,7 @@
             P.aggiungiTarget(att, { testo: x.name, setId: x.id, mode: modo }, true);
             if (!att.mode && modo) att.mode = modo;
         });
+        assicuraMisureChiCosa(att);
         const passiScritti = String(r.taPassi || '').split('\n').map((x) => x.trim()).filter(Boolean);
         if (passiScritti.length) P.aggiungiTarget(att, { testo: String(r.taNome || '').trim() || 'Task analysis', passi: passiScritti }, true);
         if (r.taLista) {
@@ -378,6 +390,7 @@
             collegaTarget(p, att, t, ids, r.modo); n++;
         });
         if (r.modo && modi.includes(r.modo)) att.mode = r.modo;
+        assicuraMisureChiCosa(att, p);
         att.modificato = new Date().toISOString();
         avviso(n ? `${att.nome}: ${n} ${n === 1 ? 'target collegato' : 'target collegati'} ai set` : `${att.nome}: nessun collegamento cambiato`);
         return true;
@@ -514,7 +527,8 @@
         righe.forEach((x, i) => P.aggiungiTarget(att, x, i === 0));
         if (passiTA.length && att.target && att.target[0]) att.target[0].passi = P.nuoviPassi(passiTA, []);
         // la sezione «Gioco» del modulo: il gioco dell'attività (i nomi dei target restano quelli scritti)
-        applicaGiocoAtt(att, r);
+        applicaGiocoAtt(att, r, p);
+        assicuraMisureChiCosa(att, p);
         await salvaPaziente(p);
         if (r.g_collega && righe.length && !passiTA.length) { if (await abbinaSet(p, att)) await salvaPaziente(p); }
         if (!righe.length) {
@@ -887,7 +901,7 @@
     }
 
     // Quello che serve al nucleo e agli altri moduli (correzioni, programma…)
-    const funzioni = { abbinaSet, cambiaSetTarget, cambiaGiocoTarget, applicaGiocoAtt, applicaModificheTarget, campiGioco, leggiCampiGioco, agganciaOpzioniGioco, statoCollegamenti, scegliSet, moduloAttivita, creaAttivitaDaModulo, moduloTarget, aggiungiTargetDaModulo, numerazione, nomiNumerati, targetDaAggiungere,
+    const funzioni = { abbinaSet, cambiaSetTarget, cambiaGiocoTarget, applicaGiocoAtt, assicuraMisureChiCosa, applicaModificheTarget, campiGioco, leggiCampiGioco, agganciaOpzioniGioco, statoCollegamenti, scegliSet, moduloAttivita, creaAttivitaDaModulo, moduloTarget, aggiungiTargetDaModulo, numerazione, nomiNumerati, targetDaAggiungere,
         impostaField, impostaMisure, risolviNuovaModalita, modalitaDaModulo, campiCondizioni, rigaSotto, agganciaModuloAttivita };
     Object.assign(X, funzioni);
     TiceHome.estendi({ aggancio: funzioni });

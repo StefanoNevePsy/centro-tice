@@ -1049,6 +1049,101 @@ console.log('\nOperazioni sull\'archivio per richiesta e profilo dei tempi');
   fs.rmSync(dirO, { recursive: true, force: true });
 }
 
+console.log('\nDrive API v3: letture parallele, upload diretto e pubblicazione multipla');
+{
+  const dirD = fs.mkdtempSync(path.join(os.tmpdir(), 'custode-drive-'));
+  const aBase = archivioSuDisco(dirD);
+  let chiamateBatchJSON = 0, chiamateBatchBin = 0, chiamatePrep = 0;
+  const aFast = Object.assign({}, aBase, {
+    nomiEIdFile: (p) => {
+      const e = aBase.elenca(p);
+      const out = {};
+      e.file.forEach((n, i) => { out[n] = 'driveid_' + n + '_' + i; });
+      return out;
+    },
+    leggiMoltiJSON: (ps) => {
+      chiamateBatchJSON++;
+      const out = {};
+      ps.forEach((p) => { out[p] = aBase.leggiJSON(p); });
+      return out;
+    },
+    leggiMoltiBinari: (ps) => {
+      chiamateBatchBin++;
+      const out = {};
+      ps.forEach((p) => { const b = aBase.leggiBinario(p); if (b) out[p] = b; });
+      return out;
+    },
+    preparaUploadDiretto: (cartella, lista, origine) => {
+      chiamatePrep++;
+      const out = {};
+      lista.forEach((x) => { out[x.nome] = 'https://www.googleapis.com/upload/drive/v3/files?upload_id=' + x.nome + '&origin=' + encodeURIComponent(origine); });
+      return out;
+    }
+  });
+  const cFast = QT.creaCustode({
+    archivio: aFast, cache: cacheInMemoria(),
+    verificaToken: (t) => ({ email: t.slice(4), nome: 'Fast' }),
+    proprietario: () => PROPRIETARIO, ora: () => adesso.toISOString(), sha256Hex,
+  });
+  const chF = (azione, dati) => cFast.gestisci({ v: 1, token: 'dev:' + PROPRIETARIO, azione, dati });
+  ok(chF('cifratura.imposta', { cifratura: CIFRATURA }));
+
+  prova('pazienti.leggi usa leggiMoltiJSON quando si leggono almeno 2 bambini', () => {
+    const p1 = String(Date.now() + 101), p2 = String(Date.now() + 102);
+    ok(chF('paziente.crea', { id: p1, busta: busta(paziente(p1, 'Uno'), 'tice:paziente:' + p1), etichetta: busta({ nome: 'Uno' }) }));
+    ok(chF('paziente.crea', { id: p2, busta: busta(paziente(p2, 'Due'), 'tice:paziente:' + p2), etichetta: busta({ nome: 'Due' }) }));
+    chiamateBatchJSON = 0;
+    const res = ok(chF('pazienti.leggi', { ids: [p1, p2] }));
+    assert.strictEqual(res.length, 2);
+    assert.strictEqual(chiamateBatchJSON, 1);
+  });
+
+  prova('materiali.preparaUpload, pubblicaMolti, set con _fileIds e immagini in parallelo', () => {
+    const b64A = Buffer.from('fake-png-A').toString('base64');
+    const b64B = Buffer.from('fake-webp-B').toString('base64');
+    const hA = sha256Hex(b64A), hB = sha256Hex(b64B);
+    const prep = ok(chF('materiali.preparaUpload', {
+      file: [{ hash: hA, mime: 'image/png' }, { hash: hB, mime: 'image/webp' }],
+      origine: 'https://stefanonevepsy.github.io'
+    }));
+    assert.strictEqual(chiamatePrep, 1);
+    assert.ok(prep.urls[hA] && prep.urls[hB] && !prep.fallback);
+    // Simula completamento upload su Drive scrivendo i file binari
+    aBase.scriviBinario('Materiali/immagini/' + hA + '.png', b64A, 'image/png');
+    aBase.scriviBinario('Materiali/immagini/' + hB + '.webp', b64B, 'image/webp');
+    // Un nuovo preparaUpload riconosce che sono già presenti
+    const prep2 = ok(chF('materiali.preparaUpload', {
+      file: [{ hash: hA, mime: 'image/png' }],
+      origine: 'https://stefanonevepsy.github.io'
+    }));
+    assert.deepStrictEqual(prep2.giaPresenti, [hA]);
+    assert.deepStrictEqual(prep2.urls, {});
+
+    // Pubblicazione multipla in un solo colpo
+    const pub = ok(chF('materiali.pubblicaMolti', {
+      sets: [
+        { set: { id: 's_fast_1', name: 'Set Veloce 1', items: [{ label: 'Uno', url: 'img:' + hA }] }, versioneBase: 0 },
+        { set: { id: 's_fast_2', name: 'Set Veloce 2', items: [{ label: 'Due', url: 'img:' + hB }] }, versioneBase: 0 }
+      ]
+    }));
+    assert.ok(pub.pubblicati.s_fast_1 && pub.pubblicati.s_fast_2);
+    assert.strictEqual(pub.pubblicati.s_fast_1.versione, 1);
+
+    // materiali.set allega _fileIds per il download diretto
+    const s1 = ok(chF('materiali.set', { id: 's_fast_1' }));
+    assert.ok(s1._fileIds && s1._fileIds[hA] && s1._fileIds[hA].id && s1._fileIds[hA].mime === 'image/png');
+
+    // materiali.immagini (fallback) usa leggiMoltiBinari
+    chiamateBatchBin = 0;
+    const imm = ok(chF('materiali.immagini', { hashes: [hA, hB] }));
+    assert.strictEqual(chiamateBatchBin, 1);
+    assert.strictEqual(imm[hA], 'data:image/png;base64,' + b64A);
+    assert.strictEqual(imm[hB], 'data:image/webp;base64,' + b64B);
+  });
+
+  fs.rmSync(dirD, { recursive: true, force: true });
+}
+
 console.log(`\n${passati} test passati, ${fallimenti.length} falliti`);
 fs.rmSync(dir, { recursive: true, force: true });
 process.exit(fallimenti.length ? 1 : 0);

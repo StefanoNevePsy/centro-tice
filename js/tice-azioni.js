@@ -1,20 +1,18 @@
 /**
  * «Chi fa cosa»: la logica della modalità (pura, niente DOM: si prova in Node).
  *
- * Un set di questo tipo è fatto di CARTE: ogni immagine ha un soggetto («nonno», «mamma», «bambino») e
- * un'azione/complemento («beve», «mangia la mela»). L'azione è l'etichetta dell'immagine (`label`), a meno
- * che l'immagine abbia il campo facoltativo `azione` (es. etichetta «Il nonno beve», azione «beve»); il
- * soggetto è il campo `soggetto`. Più immagini con la STESSA coppia soggetto + azione sono VARIANTI di
- * quella carta (disegni o foto diversi della stessa scena): ogni volta se ne sceglie una a caso.
+ * Un set di «Chi fa cosa» ha due sezioni:
+ *   - `soggetto` (carta a sinistra): es. «Nonno» (4 varianti di immagine), «Bimbo» (5 varianti)…
+ *   - `complemento` (carta a destra, azione o complemento oggetto): es. «Bicchiere» (3 varianti), «Palla» (4 varianti)…
  *
- * Una sola modalità, con un interruttore «Varia: Soggetto | Azione»:
- *   varia 'soggetto'  si sceglie una carta bersaglio; il field mostra soggetti DIVERSI, estratti fra tutti
- *                     quelli che hanno la stessa azione (una variante a caso per ciascuno):
- *                     «Chi beve?» → nonno.
- *   varia 'azione'    si sceglie una carta bersaglio; il field mostra lo STESSO soggetto con azioni diverse
- *                     (una variante a caso per ciascuna): «Il nonno cosa fa?» → beve.
+ * Ogni immagine del set con `ruolo` ('soggetto' | 'complemento') appartiene alla voce identificata dalla sua `label`
+ * normalizzata (trim + minuscolo): tutte le immagini con lo stesso ruolo e la stessa etichetta sono VARIANTI di quella voce.
  *
- * Lo stimolo registrato è la coppia azione + soggetto: «beve · nonno».
+ * Durante la partita si mostrano 2 flashcard affiancate (sinistra: soggetto, destra: complemento).
+ * Ad ogni turno si può randomizzare solo il soggetto, solo il complemento, oppure entrambi:
+ * la randomizzazione estrae in modo equo sia tra tutte le voci della categoria che tra tutte le varianti di quella voce.
+ *
+ * I punteggi si prendono separatamente per `soggetto` e `complemento` (2 misure / sottoattività nel Programma).
  * Le modalità del vecchio disegno (`chi_lo_fa`, `cosa_fa`) restano come alias di `chi_cosa`.
  */
 (function (radice, fabbrica) {
@@ -25,204 +23,218 @@
 
   var MODO = 'chi_cosa';
   var LEGACY = { chi_lo_fa: MODO, cosa_fa: MODO };
+  var RUOLI = ['soggetto', 'complemento'];
+  var MISURE_DEFAULT = [
+    { id: 'soggetto', nome: 'Soggetto' },
+    { id: 'complemento', nome: 'Complemento' }
+  ];
+
   /** Le modalità della vecchia versione, che ora sono la stessa «Chi fa cosa». */
   function modoCanonico(m) { return LEGACY[m] || m; }
   /** È «Chi fa cosa» (anche con il nome vecchio)? */
   function eAzioneSoggetto(engine) { return engine === MODO || !!LEGACY[engine]; }
-  var VARIA = ['soggetto', 'azione'];
-  function variaValida(v) { return v === 'azione' ? 'azione' : 'soggetto'; }
 
   function pulisci(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
   function norm(s) { return pulisci(s).toLowerCase(); }
-  /** L'azione/complemento di un'immagine: il campo `azione` se c'è, altrimenti l'etichetta. */
-  function azioneDi(it) {
+
+  function ruoloDi(it) {
     if (!it) return '';
-    var a = pulisci(it.azione);
-    return a || pulisci(it.label != null ? it.label : it.l);
+    var r = norm(it.ruolo);
+    if (r === 'soggetto') return 'soggetto';
+    if (r === 'complemento' || r === 'azione') return 'complemento';
+    return '';
   }
-  function soggettoDi(it) { return pulisci(it && it.soggetto); }
+
+  function nomeDi(it) {
+    if (!it) return '';
+    return pulisci(it.label != null ? it.label : it.l);
+  }
+
   /** L'immagine si può giocare? (c'è un'immagine e non è nascosta) */
   function giocabile(it) { return !!(it && it.url && !it.hidden); }
-  /** La chiave della carta (coppia soggetto + azione): le immagini con la stessa sono varianti. */
-  function chiaveCarta(it) { return norm(soggettoDi(it)) + '|' + norm(azioneDi(it)); }
-
-  /** Il testo che identifica lo stimolo nei dati: «beve · nonno» (senza soggetto: solo l'azione). */
-  function etichetta(it) {
-    var a = azioneDi(it), s = soggettoDi(it);
-    return s ? a + ' · ' + s : a;
-  }
 
   function mescola(a, rnd) {
     var v = a.slice(), r = rnd || Math.random;
-    for (var i = v.length - 1; i > 0; i--) { var j = Math.floor(r() * (i + 1)); var t = v[i]; v[i] = v[j]; v[j] = t; }
+    for (var i = v.length - 1; i > 0; i--) {
+      var j = Math.floor(r() * (i + 1));
+      var t = v[i]; v[i] = v[j]; v[j] = t;
+    }
     return v;
   }
-  function a_caso(a, rnd) { return a[Math.floor((rnd || Math.random)() * a.length)]; }
 
   /**
-   * Organizza le immagini giocabili in carte, soggetti e azioni.
-   *   carte:    [{ key, soggetto, azione, varianti: [item…] }]
-   *   soggetti: [{ key, nome, carte: [carta…] }]   (le azioni di quel soggetto)
-   *   azioni:   [{ key, nome, carte: [carta…] }]   (i soggetti che fanno quell'azione)
-   *   senzaSoggetto / senzaAzione: immagini giocabili escluse perché incomplete
+   * Organizza le immagini giocabili nelle 2 categorie (soggetti e complementi), raggruppando le varianti.
+   * Restituisce:
+   *   {
+   *     soggetti: [{ key, nome, varianti: [item…] }],
+   *     complementi: [{ key, nome, varianti: [item…] }],
+   *     senzaRuolo: n, senzaNome: n, immagini: n,
+   *     immaginiSoggetti: n, immaginiComplementi: n
+   *   }
    */
   function costruisci(items) {
     var tutte = (items || []).filter(giocabile);
-    var info = { carte: [], soggetti: [], azioni: [], senzaSoggetto: 0, senzaAzione: 0, immagini: tutte.length, _c: {}, _s: {}, _a: {} };
+    var info = {
+      soggetti: [], complementi: [],
+      senzaRuolo: 0, senzaNome: 0,
+      immagini: tutte.length, immaginiSoggetti: 0, immaginiComplementi: 0,
+      _s: {}, _c: {}
+    };
     tutte.forEach(function (it) {
-      var s = soggettoDi(it), a = azioneDi(it);
-      if (!s) info.senzaSoggetto++;
-      if (!a) info.senzaAzione++;
-      if (!s || !a) return;
-      var k = chiaveCarta(it), ks = norm(s), ka = norm(a);
-      var c = info._c[k];
-      if (!c) {
-        c = info._c[k] = { key: k, soggetto: s, azione: a, varianti: [] };
-        info.carte.push(c);
-        var S = info._s[ks]; if (!S) { S = info._s[ks] = { key: ks, nome: s, carte: [] }; info.soggetti.push(S); }
-        var A = info._a[ka]; if (!A) { A = info._a[ka] = { key: ka, nome: a, carte: [] }; info.azioni.push(A); }
-        S.carte.push(c); A.carte.push(c);
+      var r = ruoloDi(it);
+      var nome = nomeDi(it);
+      if (!r) { info.senzaRuolo++; return; }
+      if (!nome) { info.senzaNome++; return; }
+      var k = norm(nome);
+      var mappa = r === 'soggetto' ? info._s : info._c;
+      var lista = r === 'soggetto' ? info.soggetti : info.complementi;
+      if (r === 'soggetto') info.immaginiSoggetti++;
+      else info.immaginiComplementi++;
+      var voce = mappa[k];
+      if (!voce) {
+        voce = mappa[k] = { key: k, nome: nome, ruolo: r, varianti: [] };
+        lista.push(voce);
       }
-      c.varianti.push(it);
+      voce.varianti.push(it);
     });
     return info;
   }
 
-  /**
-   * Le carte che si possono usare come bersaglio.
-   *   varia 'soggetto': tutte, se ci sono almeno 2 soggetti diversi.
-   *   varia 'azione':   quelle di soggetti con almeno 2 azioni diverse.
-   */
-  function bersagli(info, varia) {
-    if (variaValida(varia) === 'azione') return info.carte.filter(function (c) { return info._s[norm(c.soggetto)].carte.length >= 2; });
-    return info.soggetti.length >= 2 ? info.carte.slice() : [];
+  function giocabileInfo(info) {
+    return !!(info && info.soggetti.length >= 1 && info.complementi.length >= 1);
   }
 
-  /** La chiave di un bersaglio: serve a non ripetere lo stesso due volte di fila. */
-  function chiaveBersaglio(c) { return c.key; }
-
-  /**
-   * Il mazzo dei bersagli: ogni giro li contiene tutti, mescolati; mai lo stesso due volte di fila,
-   * neanche fra un giro e l'altro (mazzo.ultimo può essere impostato da fuori, per cambiare la dimensione
-   * che varia senza ripetere). mazzo: { coda: [], ultimo: chiave|null, giro: n }.
-   */
+  /** Mazzo shuffle-bag: ogni giro contiene tutti gli elementi una volta sola; mai lo stesso due volte di fila (se len > 1). */
   function nuovoMazzo() { return { coda: [], ultimo: null, giro: 0 }; }
-  function estrai(mazzo, tutti, rnd) {
-    if (!tutti || !tutti.length) return null;
+
+  function estraiDaMazzo(mazzo, lista, chiaveFn, rnd) {
+    if (!lista || !lista.length) return null;
+    if (lista.length === 1) {
+      var solo = lista[0];
+      mazzo.ultimo = chiaveFn(solo);
+      if (mazzo.giro === 0) mazzo.giro = 1;
+      return solo;
+    }
+    var validi = {};
+    lista.forEach(function (el) { validi[chiaveFn(el)] = true; });
+    mazzo.coda = mazzo.coda.filter(function (el) { return validi[chiaveFn(el)]; });
     if (!mazzo.coda.length) {
-      var c = mescola(tutti, rnd);
-      if (c.length > 1 && mazzo.ultimo != null && chiaveBersaglio(c[0]) === mazzo.ultimo) {
-        var k = c.findIndex(function (b) { return chiaveBersaglio(b) !== mazzo.ultimo; });
+      var c = mescola(lista, rnd);
+      if (mazzo.ultimo != null && chiaveFn(c[0]) === mazzo.ultimo) {
+        var k = c.findIndex(function (x) { return chiaveFn(x) !== mazzo.ultimo; });
         if (k > 0) { var t = c[0]; c[0] = c[k]; c[k] = t; }
       }
-      mazzo.coda = c; mazzo.giro++;
+      mazzo.coda = c;
+      mazzo.giro++;
     }
     var b = mazzo.coda.shift();
-    if (tutti.length > 1 && mazzo.ultimo != null && chiaveBersaglio(b) === mazzo.ultimo) {
-      if (mazzo.coda.length) { var altro = mazzo.coda.shift(); mazzo.coda.push(b); b = altro; }
-      else {
-        // l'ultimo rimasto del giro è proprio quello appena uscito (cambio di dimensione): ne esce un altro, questo resta in coda
-        var diversi = tutti.filter(function (x) { return chiaveBersaglio(x) !== mazzo.ultimo; });
-        mazzo.coda.unshift(b); b = a_caso(diversi, rnd);
-      }
+    if (mazzo.ultimo != null && chiaveFn(b) === mazzo.ultimo && mazzo.coda.length) {
+      var altro = mazzo.coda.shift();
+      mazzo.coda.push(b);
+      b = altro;
     }
-    mazzo.ultimo = chiaveBersaglio(b);
+    mazzo.ultimo = chiaveFn(b);
     return b;
   }
 
-  /**
-   * Il turno per una carta bersaglio: il bersaglio (una variante a caso) più gli altri del field.
-   *   varia 'soggetto': altri soggetti con la STESSA azione; se nessuno la fa, soggetti diversi con qualsiasi azione (fallback: true).
-   *   varia 'azione':   lo stesso soggetto con azioni diverse.
-   * n: il «Field» scelto (0 = tutte le carte disponibili; con più carte di quelle disponibili si mostrano
-   * quelle disponibili, minimo 2). Mai due carte con lo stesso soggetto (o la stessa azione) sulla dimensione che varia.
-   * Restituisce { varia, carta, bers, campo: [item…], fallback, dom }.
-   */
-  function turno(info, varia, carta, n, rnd) {
-    varia = variaValida(varia);
-    var fallback = false, altre;
-    if (varia === 'azione') {
-      altre = info._s[norm(carta.soggetto)].carte.filter(function (c) { return c !== carta; });
-    } else {
-      altre = info._a[norm(carta.azione)].carte.filter(function (c) { return c !== carta; });
-      if (!altre.length) {
-        fallback = true;
-        altre = [];
-        info.soggetti.forEach(function (S) {
-          if (S.key === norm(carta.soggetto)) return;
-          altre.push(a_caso(S.carte, rnd)); // un soggetto una volta sola, con una delle sue azioni a caso
-        });
-      }
-    }
-    altre = mescola(altre, rnd);
-    var max = n > 0 ? Math.min(n, altre.length + 1) : altre.length + 1;
-    max = Math.max(2, max);
-    var bers = a_caso(carta.varianti, rnd);
-    var campo = [bers].concat(altre.slice(0, max - 1).map(function (c) { return a_caso(c.varianti, rnd); }));
-    return { varia: varia, carta: carta, bers: bers, campo: mescola(campo, rnd), fallback: fallback, dom: domanda(varia, carta, fallback) };
+  function nuovoStato(info, rnd) {
+    var st = {
+      info: info,
+      mazzoSogg: nuovoMazzo(),
+      mazzoComp: nuovoMazzo(),
+      varSogg: {},
+      varComp: {},
+      sogg: null,
+      comp: null
+    };
+    if (giocabileInfo(info)) estraiEntrambi(st, rnd);
+    return st;
   }
 
-  /** Se l'azione è scritta all'infinito in una parola sola («bere»), la domanda cambia: «Chi lo fa: bere?» */
-  function eInfinito(a) { return /^[^\s]+(are|ere|ire|rre)$/i.test(pulisci(a)); }
+  function _chiaveVoce(v) { return v.key; }
+  function _chiaveVariante(it) { return String(it._varId || it.url || '') + '|' + norm(nomeDi(it)); }
 
-  /** La domanda per chi somministra e la risposta attesa. */
-  function domanda(varia, carta, fallback) {
-    var a = carta.azione, s = carta.soggetto;
-    if (variaValida(varia) === 'azione') {
-      return { titolo: 'Chi fa cosa', varia: 'azione', domanda: '«' + s + '» cosa fa?', risposta: a, azione: a, soggetto: s, nota: '' };
-    }
+  function estraiLato(stato, lato, rnd) {
+    if (!stato || !stato.info) return null;
+    var isSogg = lato === 'soggetto';
+    var lista = isSogg ? stato.info.soggetti : stato.info.complementi;
+    if (!lista || !lista.length) return null;
+    var mazzoCat = isSogg ? stato.mazzoSogg : stato.mazzoComp;
+    var mazziVar = isSogg ? stato.varSogg : stato.varComp;
+    var voce = estraiDaMazzo(mazzoCat, lista, _chiaveVoce, rnd);
+    if (!voce || !voce.varianti.length) return null;
+    var mVar = mazziVar[voce.key] || (mazziVar[voce.key] = nuovoMazzo());
+    // Assicura chiave univoca anche se due varianti condividessero lo stesso url in test/dati particolari
+    var variantiConIdx = voce.varianti.map(function (it, idx) { return { it: it, idx: idx }; });
+    var estratto = estraiDaMazzo(mVar, variantiConIdx, function (x) { return String(x.idx) + '|' + _chiaveVariante(x.it); }, rnd);
+    var res = {
+      voce: voce,
+      item: estratto.it,
+      varIdx: estratto.idx,
+      varTot: voce.varianti.length
+    };
+    if (isSogg) stato.sogg = res;
+    else stato.comp = res;
+    return res;
+  }
+
+  function estraiEntrambi(stato, rnd) {
     return {
-      titolo: 'Chi fa cosa', varia: 'soggetto',
-      domanda: eInfinito(a) ? 'Chi lo fa: «' + a + '»?' : 'Chi ' + a + '?',
-      risposta: s, azione: a, soggetto: s,
-      nota: fallback ? 'Nessun altro soggetto ha questa azione: le altre carte mostrano soggetti con azioni diverse.' : ''
+      sogg: estraiLato(stato, 'soggetto', rnd),
+      comp: estraiLato(stato, 'complemento', rnd)
     };
   }
 
-  /** Gli avvisi per chi somministra: che cosa manca o è escluso, per la dimensione che varia ('' se niente). */
-  function avvisi(info, varia) {
-    varia = variaValida(varia);
-    var l = [], nomi = function (x) { var n = x.map(function (y) { return y.nome; }); return n.length > 4 ? n.slice(0, 4).join(', ') + '…' : n.join(', '); };
-    if (info.senzaSoggetto > 0) l.push(info.senzaSoggetto + (info.senzaSoggetto === 1 ? ' immagine senza soggetto esclusa' : ' immagini senza soggetto escluse') + ' (assegnalo nell\'editor del set)');
-    if (info.senzaAzione > 0) l.push(info.senzaAzione + (info.senzaAzione === 1 ? ' immagine senza azione esclusa' : ' immagini senza azione escluse') + ' (manca l\'etichetta o l\'azione)');
-    if (varia === 'azione') {
-      var poche = info.soggetti.filter(function (S) { return S.carte.length < 2; });
-      if (poche.length) l.push((poche.length === 1 ? '1 soggetto ha' : poche.length + ' soggetti hanno') + ' una sola azione e ' + (poche.length === 1 ? 'non si usa' : 'non si usano') + ' in «Varia azione» (' + nomi(poche) + ')');
-    } else {
-      var sole = info.azioni.filter(function (A) { return A.carte.length < 2; });
-      if (info.soggetti.length >= 2 && sole.length) l.push((sole.length === 1 ? '1 azione ha' : sole.length + ' azioni hanno') + ' un solo soggetto (' + nomi(sole) + '): le altre carte mostrano soggetti con azioni diverse');
+  function avvisi(info) {
+    var l = [];
+    if (!info) return l;
+    if (info.senzaRuolo > 0) {
+      l.push(info.senzaRuolo + (info.senzaRuolo === 1 ? ' immagine non è assegnata a Soggetti o Complementi' : ' immagini non sono assegnate a Soggetti o Complementi'));
+    }
+    if (info.senzaNome > 0) {
+      l.push(info.senzaNome + (info.senzaNome === 1 ? ' immagine è senza nome' : ' immagini sono senza nome'));
     }
     return l;
   }
 
-  /** Perché non si può giocare con questa dimensione (testo per la schermata vuota). */
-  function perche(info, varia) {
-    if (!info.carte.length) return 'Servono immagini con il <b>soggetto</b> (nonno, mamma…) e l\'<b>azione</b> (beve, mangia la mela…): si assegnano nell\'editor del set.';
-    if (variaValida(varia) === 'azione') return 'Con «Varia azione» serve almeno un soggetto con <b>2 azioni diverse</b> (es. il nonno che beve e il nonno che mangia).';
-    return 'Con «Varia soggetto» servono almeno <b>2 soggetti diversi</b> (es. nonno e mamma).';
+  function perche(info) {
+    if (!info || (!info.soggetti.length && !info.complementi.length)) {
+      return 'Servono immagini divise in <b>Soggetti</b> (es. nonno, bimbo) e <b>Azioni / Complementi</b> (es. bicchiere, palla): si preparano nell\'editor del set.';
+    }
+    if (!info.soggetti.length) {
+      return 'Manca almeno un <b>Soggetto</b> con immagine visibile nella sezione sinistra del set.';
+    }
+    if (!info.complementi.length) {
+      return 'Manca almeno un’<b>Azione / Complemento</b> con immagine visibile nella sezione destra del set.';
+    }
+    return '';
   }
 
   /**
-   * Il dettaglio di una seduta a partire dai turni giocati.
-   *   turni:     [{ chiave, label, azione, soggetto, varia?, setId?, setName?, setCat? }]
-   *   risultati: { chiave: true | 'prompt' | false }
-   *   ordine:    gli id dei set nell'ordine scelto (per l'elenco per set)
-   * Restituisce { v, p, x, tot, itemDetails, setBreakdown } (setBreakdown con tutti i set coinvolti).
+   * Riepilogo separato per uno dei due lati ('soggetto' | 'complemento').
+   *   prove: [{ chiave, lato, result: true | 'prompt' | false, soggetto, complemento, label, setId?, setName?, setCat? }]
    */
-  function riepilogo(turni, risultati, ordine) {
+  function riepilogoLato(prove, lato, ordine) {
     var v = 0, p = 0, x = 0, itemDetails = [], perSet = {}, visti = [];
-    (turni || []).forEach(function (t) {
-      var r = (risultati || {})[t.chiave];
+    (prove || []).forEach(function (pr) {
+      if (!pr || pr.lato !== lato) return;
+      var r = pr.result;
       if (r !== true && r !== 'prompt' && r !== false) return;
       if (r === true) v++; else if (r === 'prompt') p++; else x++;
-      var d = { label: t.label, result: r };
-      if (t.azione) d.azione = t.azione;
-      if (t.soggetto) d.soggetto = t.soggetto;
-      if (t.varia) d.varia = t.varia;
-      if (t.setId) {
-        d.setId = t.setId; d.setName = t.setName || '';
-        if (!perSet[t.setId]) { perSet[t.setId] = { setId: t.setId, setName: t.setName || '', setCat: t.setCat || '', correct: 0, prompts: 0, incorrect: 0, total: 0, percentage: 0 }; visti.push(t.setId); }
-        var s = perSet[t.setId];
+      var d = {
+        label: pr.label || (pr.soggetto && pr.complemento ? pr.soggetto + ' · ' + pr.complemento : (pr.soggetto || pr.complemento || '')),
+        result: r,
+        lato: lato
+      };
+      if (pr.soggetto) d.soggetto = pr.soggetto;
+      if (pr.complemento) d.complemento = pr.complemento;
+      if (pr.setId) {
+        d.setId = pr.setId; d.setName = pr.setName || '';
+        if (!perSet[pr.setId]) {
+          perSet[pr.setId] = { setId: pr.setId, setName: pr.setName || '', setCat: pr.setCat || '', correct: 0, prompts: 0, incorrect: 0, total: 0, percentage: 0 };
+          visti.push(pr.setId);
+        }
+        var s = perSet[pr.setId];
         if (r === true) s.correct++; else if (r === 'prompt') s.prompts++; else s.incorrect++;
         s.total++;
       }
@@ -230,59 +242,71 @@
     });
     var seq = (ordine || []).filter(function (i) { return perSet[i]; }).concat(visti.filter(function (i) { return (ordine || []).indexOf(i) < 0; }));
     var setBreakdown = seq.map(function (i) { var s = perSet[i]; s.percentage = s.total ? Math.round(s.correct / s.total * 100) : 0; return s; });
-    return { v: v, p: p, x: x, tot: v + p + x, itemDetails: itemDetails, setBreakdown: setBreakdown };
+    var tot = v + p + x;
+    return {
+      lato: lato, v: v, p: p, x: x, tot: tot,
+      pct: tot ? Math.round(v / tot * 100) : 0,
+      itemDetails: itemDetails, setBreakdown: setBreakdown
+    };
   }
 
-  /** Il nome della dimensione che variava, per le schermate e i grafici. */
-  function nomeVaria(v) { return variaValida(v) === 'azione' ? 'Varia azione' : 'Varia soggetto'; }
+  function riepilogo(prove, ordine) {
+    var sogg = riepilogoLato(prove, 'soggetto', ordine);
+    var comp = riepilogoLato(prove, 'complemento', ordine);
+    var v = sogg.v + comp.v, p = sogg.p + comp.p, x = sogg.x + comp.x, tot = v + p + x;
+    return {
+      soggetto: sogg,
+      complemento: comp,
+      totale: { v: v, p: p, x: x, tot: tot, pct: tot ? Math.round(v / tot * 100) : 0 }
+    };
+  }
 
   /**
-   * L'organizzazione per l'EDITOR del set: tutte le immagini (anche senza url o nascoste), per indice.
-   *   soggetti: [{ key, nome, azioni: [{ key, nome, idx: [indici] }], n }]  (quelli senza soggetto in testa, con nome '')
-   *   mancanti: { senzaSoggetto, senzaAzione, azioniUnSoggetto: [nomi], soggettiUnaAzione: [nomi] }
+   * Organizzazione per l'EDITOR del set (include tutte le immagini, anche senza url o nascoste).
+   *   soggetti:    [{ key, nome, idx: [indici] }]
+   *   complementi: [{ key, nome, idx: [indici] }]
+   *   senzaRuolo:  [indici]
+   *   conteggi:    { nSoggetti, imgSoggetti, nComplementi, imgComplementi, nSenzaRuolo }
    */
   function organizza(items) {
-    var soggetti = [], mS = {};
-    var mancanti = { senzaSoggetto: 0, senzaAzione: 0, azioniUnSoggetto: [], soggettiUnaAzione: [] };
+    var soggetti = [], complementi = [], senzaRuolo = [];
+    var mS = {}, mC = {};
+    var imgSoggetti = 0, imgComplementi = 0;
     (items || []).forEach(function (it, i) {
-      var s = soggettoDi(it), a = azioneDi(it), ks = norm(s);
-      if (!s) mancanti.senzaSoggetto++;
-      if (!a) mancanti.senzaAzione++;
-      var S = mS[ks];
-      if (!S) { S = mS[ks] = { key: ks, nome: s, azioni: [], _a: {}, n: 0 }; soggetti.push(S); }
-      var ka = norm(a), A = S._a[ka];
-      if (!A) { A = S._a[ka] = { key: ka, nome: a, idx: [] }; S.azioni.push(A); }
-      A.idx.push(i); S.n++;
+      var r = ruoloDi(it);
+      if (!r) { senzaRuolo.push(i); return; }
+      var nome = nomeDi(it);
+      var k = norm(nome);
+      var mappa = r === 'soggetto' ? mS : mC;
+      var lista = r === 'soggetto' ? soggetti : complementi;
+      if (r === 'soggetto') imgSoggetti++; else imgComplementi++;
+      var V = mappa[k];
+      if (!V) { V = mappa[k] = { key: k, nome: nome, idx: [] }; lista.push(V); }
+      V.idx.push(i);
     });
-    soggetti.sort(function (x, y) { return (x.key === '' ? -1 : 0) - (y.key === '' ? -1 : 0); }); // senza soggetto in testa (ordine stabile per il resto)
-    var perAzione = {};
-    soggetti.forEach(function (S) {
-      if (S.key !== '') {
-        var buone = S.azioni.filter(function (A) { return A.key !== ''; });
-        if (buone.length === 1) mancanti.soggettiUnaAzione.push(S.nome);
-        buone.forEach(function (A) { (perAzione[A.key] = perAzione[A.key] || { nome: A.nome, n: 0 }).n++; });
+    return {
+      soggetti: soggetti,
+      complementi: complementi,
+      senzaRuolo: senzaRuolo,
+      conteggi: {
+        nSoggetti: soggetti.length,
+        imgSoggetti: imgSoggetti,
+        nComplementi: complementi.length,
+        imgComplementi: imgComplementi,
+        nSenzaRuolo: senzaRuolo.length
       }
-      delete S._a;
-    });
-    Object.keys(perAzione).forEach(function (k) { if (perAzione[k].n === 1) mancanti.azioniUnSoggetto.push(perAzione[k].nome); });
-    return { soggetti: soggetti, mancanti: mancanti };
-  }
-
-  /** I soggetti già usati in un elenco di immagini (per i suggerimenti dell'editor), dal più usato. */
-  function soggettiUsati(items) { return usati(items, soggettoDi); }
-  /** Le azioni già usate (etichette o campo azione), dalla più usata. */
-  function azioniUsate(items) { return usati(items, azioneDi); }
-  function usati(items, f) {
-    var n = {}, nomi = {};
-    (items || []).forEach(function (i) { var s = f(i); if (s) { var k = norm(s); n[k] = (n[k] || 0) + 1; if (!nomi[k]) nomi[k] = s; } });
-    return Object.keys(n).sort(function (a, b) { return n[b] - n[a] || (nomi[a] < nomi[b] ? -1 : 1); }).map(function (k) { return nomi[k]; });
+    };
   }
 
   return {
-    MODO: MODO, LEGACY: LEGACY, VARIA: VARIA, modoCanonico: modoCanonico, eAzioneSoggetto: eAzioneSoggetto, variaValida: variaValida, nomeVaria: nomeVaria,
-    norm: norm, azioneDi: azioneDi, soggettoDi: soggettoDi, chiaveCarta: chiaveCarta, etichetta: etichetta, giocabile: giocabile,
-    costruisci: costruisci, bersagli: bersagli, chiaveBersaglio: chiaveBersaglio, nuovoMazzo: nuovoMazzo, estrai: estrai, turno: turno,
-    domanda: domanda, avvisi: avvisi, perche: perche, riepilogo: riepilogo, organizza: organizza,
-    soggettiUsati: soggettiUsati, azioniUsate: azioniUsate, mescola: mescola
+    MODO: MODO, LEGACY: LEGACY, RUOLI: RUOLI, MISURE_DEFAULT: MISURE_DEFAULT,
+    modoCanonico: modoCanonico, eAzioneSoggetto: eAzioneSoggetto,
+    norm: norm, ruoloDi: ruoloDi, nomeDi: nomeDi, giocabile: giocabile, mescola: mescola,
+    costruisci: costruisci, giocabileInfo: giocabileInfo,
+    nuovoMazzo: nuovoMazzo, estraiDaMazzo: estraiDaMazzo,
+    nuovoStato: nuovoStato, estraiLato: estraiLato, estraiEntrambi: estraiEntrambi,
+    avvisi: avvisi, perche: perche,
+    riepilogoLato: riepilogoLato, riepilogo: riepilogo,
+    organizza: organizza
   };
 });

@@ -329,6 +329,7 @@
                 salva: async (dataUrl, c) => {
                     const origine = items[c.base];
                     const nuovo = { label: origine.label || '', url: null, hidden: false };
+                    if (origine.ruolo) nuovo.ruolo = origine.ruolo;
                     if (origine.azione) nuovo.azione = origine.azione;
                     if (origine.soggetto) nuovo.soggetto = origine.soggetto;
                     const compressa = await compressDataUrl(dataUrl, getEditingImageQuality());
