@@ -341,9 +341,23 @@
     }
     Auth_creaSessione = (g) => chiamaUnaVolta('sessione.crea', {}, nuovoRid(), 45000, g);
     async function chiamaUnaVolta(azione, dati, rid, attesaMax, tokenFisso, opzMisura) {
-        const url = cfgApp().custodeUrl;
+        const cfg = cfgApp();
+        const url = cfg.custodeUrl;
         if (!url) throw new ErroreCustode('non-configurato', 'Il custode non è configurato (tice-config.js).');
+        const fallback = (cfg.custodeFallbackUrl && cfg.custodeFallbackUrl !== url) ? cfg.custodeFallbackUrl : '';
         const token = tokenFisso || await Auth.token();
+        const attesaPrincipale = fallback ? Math.min(attesaMax || 45000, 45000) : attesaMax;
+        try {
+            return await _chiamaUrl(url, azione, dati, rid, attesaPrincipale, token, opzMisura);
+        } catch (e) {
+            // Fallback automatico (solo su errori di rete/timeout/5xx, mai su permessi o regole cliniche)
+            if (fallback && (e instanceof ErroreRete)) {
+                return await _chiamaUrl(fallback, azione, dati, rid, attesaMax, token, opzMisura);
+            }
+            throw e;
+        }
+    }
+    async function _chiamaUrl(url, azione, dati, rid, attesaMax, token, opzMisura) {
         // Apps Script chiude ogni esecuzione dopo 6 minuti: oltre non arriva piu' niente
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => ctrl.abort(), attesaMax || 330000) : null;

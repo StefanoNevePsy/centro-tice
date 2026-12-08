@@ -1,0 +1,16 @@
+name = "centro-tice-custode"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "black-nucleus-510308-f9"
+PROPRIETARIO = "neve.stefano@centrotice.it"
+GOOGLE_CLIENT_ID = "838795760240-hhjuro8tq34mdekktjobo3399k2sufll.apps.googleusercontent.com"
+APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwDP70o6VK6VkPJX6hfhhFFGSpTK-hrav0Mu-XwkZ701CEerg1eH9mUVpUTnPAKrWnH4g/exec"
+
+# I segreti NON vanno scritti qui: si impostano con `npx wrangler secret put <NOME>`:
+#   CARTELLA_RADICE            (ID cartella Drive: stesso valore di CARTELLA_RADICE in Apps Script)
+#   GOOGLE_OAUTH_CLIENT_ID
+#   GOOGLE_OAUTH_CLIENT_SECRET
+#   GOOGLE_OAUTH_REFRESH_TOKEN
+#   SESSIONE_SEGRETO           (opzionale ma consigliato: stesso valore di SESSIONE_SEGRETO in Apps Script)
