@@ -3,10 +3,10 @@
 // Nessuno dei due valori è segreto. Lasciati vuoti, l'app funziona solo sul
 // dispositivo, come l'app personale.
 window.TICE_CONFIG = Object.assign({
-  // Indirizzo principale del custode (Cloudflare Worker o Apps Script /exec)
-  custodeUrl: 'https://script.google.com/macros/s/AKfycbwDP70o6VK6VkPJX6hfhhFFGSpTK-hrav0Mu-XwkZ701CEerg1eH9mUVpUTnPAKrWnH4g/exec',
-  // Rete di sicurezza automatica: se custodeUrl punta al Worker Cloudflare e fallisce, ripiega qui (Apps Script)
-  custodeFallbackUrl: '',
+  // Indirizzo principale del custode (Cloudflare Worker veloce + Drive API v3)
+  custodeUrl: 'https://centro-tice-custode.centrotice.workers.dev',
+  // Rete di sicurezza automatica: se il Worker Cloudflare fallisce, ripiega subito su Apps Script
+  custodeFallbackUrl: 'https://script.google.com/macros/s/AKfycbwDP70o6VK6VkPJX6hfhhFFGSpTK-hrav0Mu-XwkZ701CEerg1eH9mUVpUTnPAKrWnH4g/exec',
   // Client ID OAuth di tipo "Applicazione web" (Google Cloud): termina con .apps.googleusercontent.com
   googleClientId: '838795760240-hhjuro8tq34mdekktjobo3399k2sufll.apps.googleusercontent.com',
   // App desktop (Mac, Windows): client OAuth di tipo "App desktop". Per le app
