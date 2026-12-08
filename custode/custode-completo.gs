@@ -446,7 +446,31 @@ function archivioDrive_() {
   // lettura lenta potrebbe rimettere in cache la versione vecchia di un file
   // appena salvato da un'altra persona.
   var inLock = false;
-  function testoDrive(p) { var f = file(p); return f ? D(function () { return f.getBlob().getDataAsString('UTF-8'); }) : null; }
+  function apiIdNoto(p) {
+    var m = memoria['f:' + p];
+    if (m === null) return null;
+    if (m && typeof m.getId === 'function') return m.getId();
+    return cache.get(chiaveF(p)) || null;
+  }
+  function testoDrive(p) {
+    if (apiAbilitata()) {
+      var id = apiIdNoto(p);
+      if (id) {
+        try {
+          var res = D(function () {
+            return UrlFetchApp.fetch(API_DRIVE + '/files/' + encodeURIComponent(id) + '?alt=media&supportsAllDrives=true', {
+              headers: { Authorization: 'Bearer ' + apiToken() }, muteHttpExceptions: true
+            });
+          });
+          var code = apiControllaErrore(res);
+          if (code >= 200 && code < 300) return res.getContentText('UTF-8');
+          if (code === 404) cache.remove(chiaveF(p));
+        } catch (e) { /* fallback su DriveApp */ }
+      }
+    }
+    var f = file(p);
+    return f ? D(function () { return f.getBlob().getDataAsString('UTF-8'); }) : null;
+  }
   function testoDaDrive(p) {
     if (inRitardo(p)) return testoDrive(p);   // copia indietro: non va in cache
     if (inLock || !daTenere(p)) { var t = testoDrive(p); if (inLock) inCache(p, t); return t; }
@@ -459,6 +483,61 @@ function archivioDrive_() {
 
   // nuovo: il file non esiste ancora (una versione precedente col suo numero): niente ricerca per nome
   function scriviTesto(percorso, contenuto, mime, nuovo) {
+    var tipo = mime || 'application/json';
+    if (apiAbilitata()) {
+      try {
+        var id = (nuovo && !cache.get(chiaveF(percorso))) ? null : apiIdNoto(percorso);
+        if (!id && !nuovo) {
+          var fEs = file(percorso);
+          if (fEs) id = fEs.getId();
+        }
+        if (id) {
+          var resU = D(function () {
+            return UrlFetchApp.fetch(API_UPLOAD + '/files/' + encodeURIComponent(id) + '?uploadType=media&supportsAllDrives=true', {
+              method: 'patch',
+              contentType: tipo,
+              headers: { Authorization: 'Bearer ' + apiToken() },
+              payload: contenuto,
+              muteHttpExceptions: true
+            });
+          });
+          var codeU = apiControllaErrore(resU);
+          if (codeU >= 200 && codeU < 300) {
+            inCache(percorso, contenuto);
+            return;
+          }
+        } else {
+          var partiApi = percorso.split('/'), nomeApi = partiApi.pop();
+          var dirId = apiCartellaId(partiApi.join('/'), true);
+          if (dirId) {
+            var boundary = 'tice_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+            var corpo = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'
+              + JSON.stringify({ name: nomeApi, parents: [dirId] })
+              + '\r\n--' + boundary + '\r\nContent-Type: ' + tipo + '; charset=UTF-8\r\n\r\n'
+              + contenuto + '\r\n--' + boundary + '--';
+            var resC = D(function () {
+              return UrlFetchApp.fetch(API_UPLOAD + '/files?uploadType=multipart&fields=id&supportsAllDrives=true', {
+                method: 'post',
+                contentType: 'multipart/related; boundary=' + boundary,
+                headers: { Authorization: 'Bearer ' + apiToken() },
+                payload: corpo,
+                muteHttpExceptions: true
+              });
+            });
+            var codeC = apiControllaErrore(resC);
+            if (codeC >= 200 && codeC < 300) {
+              var creato = JSON.parse(resC.getContentText('UTF-8') || '{}');
+              if (creato && creato.id) {
+                cache.put(chiaveF(percorso), creato.id, 21600);
+                delete memoria['f:' + percorso];
+                inCache(percorso, contenuto);
+                return;
+              }
+            }
+          }
+        }
+      } catch (e) { /* fallback su DriveApp */ }
+    }
     var f = (nuovo && !cache.get(chiaveF(percorso))) ? null : file(percorso);
     if (f) {
       D(function () { return f.setContent(contenuto); });
@@ -476,6 +555,29 @@ function archivioDrive_() {
 
   // Elimina davvero (nel cestino di Drive: recuperabile per 30 giorni)
   function eliminaSubito(percorso) {
+    if (apiAbilitata()) {
+      var id = apiIdNoto(percorso);
+      if (id) {
+        try {
+          var resD = D(function () {
+            return UrlFetchApp.fetch(API_DRIVE + '/files/' + encodeURIComponent(id) + '?supportsAllDrives=true', {
+              method: 'patch',
+              contentType: 'application/json; charset=UTF-8',
+              headers: { Authorization: 'Bearer ' + apiToken() },
+              payload: JSON.stringify({ trashed: true }),
+              muteHttpExceptions: true
+            });
+          });
+          var codeD = apiControllaErrore(resD);
+          if ((codeD >= 200 && codeD < 300) || codeD === 404) {
+            cache.remove(chiaveF(percorso));
+            memoria['f:' + percorso] = null;
+            inCache(percorso, null);
+            return;
+          }
+        } catch (e) { /* fallback su DriveApp */ }
+      }
+    }
     var f = file(percorso);
     if (!f) return;
     D(function () { return f.setTrashed(true); });

@@ -957,24 +957,47 @@
     }
 
     // Raccoglie le immagini/audio già salvati nei set locali (per evitare di riscaricarli)
+    // Cache in memoria per set (chiave: firma leggera del set), così i set non modificati non ricalcolano SHA-256
+    const _cacheHashSet = {};
+    function firmaSetLocale(s) {
+        const items = (s && s.items) || [];
+        let len = 0;
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (it && typeof it.url === 'string') len += it.url.length;
+            if (it && typeof it.maskedUrl === 'string') len += it.maskedUrl.length;
+        }
+        return [items.length, len, (s && s.coverImage ? s.coverImage.length : 0), (s && s.centro ? s.centro.versione : 0), (s && s.date) || ''].join(':');
+    }
     async function raccogliImmaginiLocali() {
         const mappa = {};
         const RE = /^data:((?:image\/(?:png|jpeg|webp|gif))|(?:audio\/(?:mpeg|mp4|webm|ogg|wav|x-m4a)));base64,(.+)$/;
-        async function visita(v) {
-            if (typeof v === 'string') {
-                if (v.indexOf('data:') !== 0) return;
-                const m = RE.exec(v);
-                if (!m) return;
-                try {
-                    const hs = await sha256(m[2]);
-                    if (!mappa[hs]) mappa[hs] = v;
-                } catch (e) { /* ignora */ }
-                return;
+        for (const s of setLocali()) {
+            const sid = String((s && s.id) || ''), firma = firmaSetLocale(s);
+            const cached = sid && _cacheHashSet[sid];
+            if (cached && cached.firma === firma) {
+                Object.assign(mappa, cached.mappa);
+                continue;
             }
-            if (Array.isArray(v)) { for (const x of v) await visita(x); return; }
-            if (v && typeof v === 'object') { for (const k of Object.keys(v)) await visita(v[k]); }
+            const loc = {};
+            async function visita(v) {
+                if (typeof v === 'string') {
+                    if (v.indexOf('data:') !== 0) return;
+                    const m = RE.exec(v);
+                    if (!m) return;
+                    try {
+                        const hs = await sha256(m[2]);
+                        if (!loc[hs]) loc[hs] = v;
+                    } catch (e) { /* ignora */ }
+                    return;
+                }
+                if (Array.isArray(v)) { for (const x of v) await visita(x); return; }
+                if (v && typeof v === 'object') { for (const k of Object.keys(v)) await visita(v[k]); }
+            }
+            await visita(s);
+            if (sid) _cacheHashSet[sid] = { firma, mappa: loc };
+            Object.assign(mappa, loc);
         }
-        for (const s of setLocali()) await visita(s);
         return mappa;
     }
     function driveApiKey() {
