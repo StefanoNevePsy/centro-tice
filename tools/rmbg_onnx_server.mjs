@@ -11,7 +11,7 @@
  *   RMBG_HOST      default 127.0.0.1
  *   RMBG_PORT      default 7865
  *   RMBG_IDLE_MIN  minuti di inattività prima di liberare la memoria (default 10, 0 = mai)
- *   RMBG_PROVIDER  opzionale: 'cpu' o 'coreml' (default 'cpu' multi-thread su M-series)
+ *   RMBG_PROVIDER  opzionale: 'webgpu', 'cpu' o 'coreml' (default 'webgpu' FP16 su Mac, 'cpu' per INT8)
  *   RMBG_CERT      percorso cert.pem (per HTTPS locale con Safari PWA)
  *   RMBG_KEY       percorso key.pem
  */
@@ -38,9 +38,9 @@ const INPUT_SIZE = 1024;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
 const PREFERRED_ONNX = [
-    'model_quantized.onnx',
     'model_fp16.onnx',
     'model.onnx',
+    'model_quantized.onnx',
     'model_int8.onnx',
     'model_uint8.onnx',
     'model_bnb4.onnx',
@@ -70,11 +70,18 @@ function resolveModelPath(target) {
 }
 
 function defaultProviderFor(modelPath) {
-    if (FORCED_PROVIDER === 'coreml' || FORCED_PROVIDER === 'cpu') return FORCED_PROVIDER;
+    if (FORCED_PROVIDER === 'webgpu' || FORCED_PROVIDER === 'coreml' || FORCED_PROVIDER === 'cpu') {
+        return FORCED_PROVIDER;
+    }
     const base = path.basename(modelPath || '').toLowerCase();
     if (/quantized|int8|uint8|q4|bnb4/.test(base)) return 'cpu';
-    return 'cpu';
+    return process.platform === 'darwin' ? 'webgpu' : 'cpu';
 }
+
+const WEBGPU_SPLIT_NODES = [
+    '/model/decoder/Split',
+    ...Array.from({ length: 80 }, (_, i) => `/model/decoder/Split_${i}`)
+];
 
 // ======================= WORKER THREAD (ONNX + Sharp) =======================
 if (!isMainThread) {
@@ -94,31 +101,37 @@ if (!isMainThread) {
         }
 
         const preferred = defaultProviderFor(_modelPath);
-        const providers = (process.platform === 'darwin' && preferred === 'coreml')
-            ? [['coreml'], ['cpu']]
-            : [['cpu']];
+        const providerConfigs = preferred === 'webgpu'
+            ? [
+                {
+                    name: 'webgpu',
+                    eps: [{ name: 'webgpu', preferredLayout: 'NHWC', forceCpuNodeNames: WEBGPU_SPLIT_NODES }, 'cpu']
+                },
+                { name: 'cpu', eps: ['cpu'] }
+            ]
+            : (process.platform === 'darwin' && preferred === 'coreml')
+                ? [{ name: 'coreml', eps: ['coreml'] }, { name: 'cpu', eps: ['cpu'] }]
+                : [{ name: 'cpu', eps: ['cpu'] }];
         const threads = Math.min(4, Math.max(1, os.cpus().length));
 
         let lastErr = null;
-        for (const ep of providers) {
+        for (const cfg of providerConfigs) {
             try {
-                console.log(`[rmbg-onnx] carico ${path.basename(_modelPath)} su ${ep[0]} (${threads} thread)...`);
+                console.log(`[rmbg-onnx] carico ${path.basename(_modelPath)} su ${cfg.name}...`);
                 const opts = {
-                    executionProviders: ep,
+                    executionProviders: cfg.eps,
                     graphOptimizationLevel: 'all',
-                    logSeverityLevel: 3
+                    logSeverityLevel: 3,
+                    intraOpNumThreads: threads,
+                    interOpNumThreads: 1
                 };
-                if (ep[0] === 'cpu') {
-                    opts.intraOpNumThreads = threads;
-                    opts.interOpNumThreads = 1;
-                }
                 _session = await ort.InferenceSession.create(_modelPath, opts);
-                _provider = ep[0];
+                _provider = cfg.name;
                 console.log(`[rmbg-onnx] pronto su ${_provider}.`);
                 return _session;
             } catch (err) {
                 lastErr = err;
-                console.warn(`[rmbg-onnx] fallback da ${ep[0]}:`, err && err.message ? err.message : err);
+                console.warn(`[rmbg-onnx] fallback da ${cfg.name}:`, err && err.message ? err.message : err);
             }
         }
         throw lastErr || new Error('Impossibile creare InferenceSession ONNX.');
@@ -391,7 +404,9 @@ if (!isMainThread) {
                 loaded: _loaded,
                 busy: _busy > 0,
                 device: _provider,
-                gpu: _provider === 'coreml' ? 'Apple Silicon (CoreML)' : null,
+                gpu: _provider === 'webgpu'
+                    ? 'Apple Silicon (Metal/WebGPU)'
+                    : (_provider === 'coreml' ? 'Apple Silicon (CoreML)' : null),
                 idle_minutes: IDLE_MIN
             });
             return;
