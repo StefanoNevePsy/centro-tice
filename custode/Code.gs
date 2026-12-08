@@ -755,31 +755,40 @@ function archivioDrive_() {
       try {
         var dirId = apiCartellaId(cartellaPercorso, true);
         if (!dirId) return null;
-        var tok = apiToken(), out = {};
-        for (var i = 0; i < lista.length; i += 15) {
-          var blocco = lista.slice(i, i + 15);
-          var reqs = blocco.map(function (it) {
-            return {
-              url: API_UPLOAD + '/files?uploadType=resumable&supportsAllDrives=true',
-              method: 'post',
-              contentType: 'application/json; charset=UTF-8',
-              headers: {
-                Authorization: 'Bearer ' + tok,
-                Origin: origine,
-                'X-Upload-Content-Type': it.mime
-              },
-              payload: JSON.stringify({ name: it.nome, parents: [dirId] }),
-              muteHttpExceptions: true
-            };
-          });
-          var resps = D(function () { return UrlFetchApp.fetchAll(reqs); });
-          for (var j = 0; j < blocco.length; j++) {
-            var r = resps[j], code = apiControllaErrore(r);
-            if (code >= 200 && code < 300) {
-              var loc = apiHeader(r.getHeaders(), 'location');
-              if (loc) out[blocco[j].nome] = loc;
-            } else if (apiFallita) return null;
+        var tok = apiToken(), out = {}, pendenti = lista.slice();
+        for (var tentativo = 0; tentativo < 3 && pendenti.length; tentativo++) {
+          if (tentativo > 0) Utilities.sleep(1200 * tentativo);
+          var daRiprovare = [];
+          for (var i = 0; i < pendenti.length; i += 10) {
+            var blocco = pendenti.slice(i, i + 10);
+            var reqs = blocco.map(function (it) {
+              return {
+                url: API_UPLOAD + '/files?uploadType=resumable&supportsAllDrives=true',
+                method: 'post',
+                contentType: 'application/json; charset=UTF-8',
+                headers: {
+                  Authorization: 'Bearer ' + tok,
+                  Origin: origine,
+                  'X-Upload-Content-Type': it.mime
+                },
+                payload: JSON.stringify({ name: it.nome, parents: [dirId] }),
+                muteHttpExceptions: true
+              };
+            });
+            var resps = D(function () { return UrlFetchApp.fetchAll(reqs); });
+            for (var j = 0; j < blocco.length; j++) {
+              var r = resps[j], code = apiControllaErrore(r);
+              if (code >= 200 && code < 300) {
+                var loc = apiHeader(r.getHeaders(), 'location');
+                if (loc) out[blocco[j].nome] = loc;
+              } else if (apiFallita) {
+                return null;
+              } else if (code === 429 || (code >= 500 && code < 600) || code === 403) {
+                daRiprovare.push(blocco[j]);
+              }
+            }
           }
+          pendenti = daRiprovare;
         }
         return Object.keys(out).length ? out : null;
       } catch (e) { return null; }

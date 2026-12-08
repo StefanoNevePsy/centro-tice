@@ -1351,8 +1351,9 @@ var QT = (function () {
       var lista = listaV(d.file, 40, 'file');
       var origine = testoV(d.origine, 300, true, 'origine');
       if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(origine)) throw err('richiesta-non-valida', 'origine non valida.');
+      var giaVerificate = d.giaVerificate === true;
       var visti = {}, daCaricare = [], giaPresenti = [];
-      preparaImmagini(Math.max(4, lista.length));
+      if (!giaVerificate) preparaImmagini(Math.max(4, lista.length));
       lista.forEach(function (f) {
         oggettoV(f, 'file');
         var h = idV(f.hash, RE.hash, 'hash');
@@ -1360,7 +1361,7 @@ var QT = (function () {
         if (!EST[mime]) throw err('richiesta-non-valida', 'File ' + h.slice(0, 8) + ': solo immagini PNG/JPEG/WebP/GIF o audio.');
         if (visti[h]) return;
         visti[h] = true;
-        if (immagineEsiste(h)) { giaPresenti.push(h); return; }
+        if (!giaVerificate && immagineEsiste(h)) { giaPresenti.push(h); return; }
         daCaricare.push({ hash: h, nome: h + '.' + EST[mime], mime: mime });
       });
       if (!daCaricare.length) return { urls: {}, giaPresenti: giaPresenti };

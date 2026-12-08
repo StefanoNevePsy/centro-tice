@@ -761,31 +761,40 @@ function archivioDrive_() {
       try {
         var dirId = apiCartellaId(cartellaPercorso, true);
         if (!dirId) return null;
-        var tok = apiToken(), out = {};
-        for (var i = 0; i < lista.length; i += 15) {
-          var blocco = lista.slice(i, i + 15);
-          var reqs = blocco.map(function (it) {
-            return {
-              url: API_UPLOAD + '/files?uploadType=resumable&supportsAllDrives=true',
-              method: 'post',
-              contentType: 'application/json; charset=UTF-8',
-              headers: {
-                Authorization: 'Bearer ' + tok,
-                Origin: origine,
-                'X-Upload-Content-Type': it.mime
-              },
-              payload: JSON.stringify({ name: it.nome, parents: [dirId] }),
-              muteHttpExceptions: true
-            };
-          });
-          var resps = D(function () { return UrlFetchApp.fetchAll(reqs); });
-          for (var j = 0; j < blocco.length; j++) {
-            var r = resps[j], code = apiControllaErrore(r);
-            if (code >= 200 && code < 300) {
-              var loc = apiHeader(r.getHeaders(), 'location');
-              if (loc) out[blocco[j].nome] = loc;
-            } else if (apiFallita) return null;
+        var tok = apiToken(), out = {}, pendenti = lista.slice();
+        for (var tentativo = 0; tentativo < 3 && pendenti.length; tentativo++) {
+          if (tentativo > 0) Utilities.sleep(1200 * tentativo);
+          var daRiprovare = [];
+          for (var i = 0; i < pendenti.length; i += 10) {
+            var blocco = pendenti.slice(i, i + 10);
+            var reqs = blocco.map(function (it) {
+              return {
+                url: API_UPLOAD + '/files?uploadType=resumable&supportsAllDrives=true',
+                method: 'post',
+                contentType: 'application/json; charset=UTF-8',
+                headers: {
+                  Authorization: 'Bearer ' + tok,
+                  Origin: origine,
+                  'X-Upload-Content-Type': it.mime
+                },
+                payload: JSON.stringify({ name: it.nome, parents: [dirId] }),
+                muteHttpExceptions: true
+              };
+            });
+            var resps = D(function () { return UrlFetchApp.fetchAll(reqs); });
+            for (var j = 0; j < blocco.length; j++) {
+              var r = resps[j], code = apiControllaErrore(r);
+              if (code >= 200 && code < 300) {
+                var loc = apiHeader(r.getHeaders(), 'location');
+                if (loc) out[blocco[j].nome] = loc;
+              } else if (apiFallita) {
+                return null;
+              } else if (code === 429 || (code >= 500 && code < 600) || code === 403) {
+                daRiprovare.push(blocco[j]);
+              }
+            }
           }
+          pendenti = daRiprovare;
         }
         return Object.keys(out).length ? out : null;
       } catch (e) { return null; }
@@ -2329,8 +2338,9 @@ var QT = (function () {
       var lista = listaV(d.file, 40, 'file');
       var origine = testoV(d.origine, 300, true, 'origine');
       if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(origine)) throw err('richiesta-non-valida', 'origine non valida.');
+      var giaVerificate = d.giaVerificate === true;
       var visti = {}, daCaricare = [], giaPresenti = [];
-      preparaImmagini(Math.max(4, lista.length));
+      if (!giaVerificate) preparaImmagini(Math.max(4, lista.length));
       lista.forEach(function (f) {
         oggettoV(f, 'file');
         var h = idV(f.hash, RE.hash, 'hash');
@@ -2338,7 +2348,7 @@ var QT = (function () {
         if (!EST[mime]) throw err('richiesta-non-valida', 'File ' + h.slice(0, 8) + ': solo immagini PNG/JPEG/WebP/GIF o audio.');
         if (visti[h]) return;
         visti[h] = true;
-        if (immagineEsiste(h)) { giaPresenti.push(h); return; }
+        if (!giaVerificate && immagineEsiste(h)) { giaPresenti.push(h); return; }
         daCaricare.push({ hash: h, nome: h + '.' + EST[mime], mime: mime });
       });
       if (!daCaricare.length) return { urls: {}, giaPresenti: giaPresenti };

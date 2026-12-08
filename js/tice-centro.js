@@ -1029,19 +1029,31 @@
             return 'data:' + mime + ';base64,' + bytesToB64(bytes);
         } catch (e) { return null; }
     }
-    // Carica direttamente su Google Drive usando l'URL resumable generato dal custode
+    // Carica direttamente su Google Drive usando l'URL resumable generato dal custode (timeout 25 s + 1 retry)
     async function uploadDirettoDrive(uploadUrl, dataUrl) {
         const m = /^data:([^;]+);base64,(.+)$/.exec(String(dataUrl || ''));
         if (!m || !uploadUrl) return false;
-        try {
-            const bytes = C.daB64(m[2]);
-            const res = await fetch(uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': m[1] },
-                body: bytes
-            });
-            return res.ok;
-        } catch (e) { return false; }
+        const bytes = C.daB64(m[2]);
+        for (let tent = 0; tent < 2; tent++) {
+            if (tent > 0) await new Promise((r) => setTimeout(r, 1000));
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const tm = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+            try {
+                const res = await fetch(uploadUrl, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': m[1] },
+                    body: bytes,
+                    signal: ctrl ? ctrl.signal : undefined
+                });
+                if (res.ok) return true;
+                if (res.status !== 429 && res.status < 500) return false;
+            } catch (e) {
+                /* retry su errore di rete o timeout */
+            } finally {
+                if (tm) clearTimeout(tm);
+            }
+        }
+        return false;
     }
     async function eseguiPool(elementi, concorrenza, fn) {
         let i = 0;
@@ -1211,20 +1223,34 @@
             const nonCaricate = {};
             let inviati = 0;
             let daInviare = mancanti.slice();
-            // 2a. Tentativo upload diretto su Drive (URL resumable da custode + PUT binario parallelo dal browser)
+            // 2a. Tentativo upload diretto su Drive (prefetch lotto successivo + PUT parallelo)
             if (daInviare.length && typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')) {
                 try {
                     const falliteDiretto = [];
                     const RE_MIME = /^data:([^;]+);base64,/;
+                    const lotti = [];
                     for (let i = 0; i < daInviare.length; i += 25) {
                         const lottoDir = daInviare.slice(i, i + 25).map((h) => {
                             const m = RE_MIME.exec(file[h] || '');
                             return m ? { hash: h, mime: m[1] } : null;
                         }).filter(Boolean);
-                        if (!lottoDir.length) continue;
-                        const prep = await chiamaM('materiali.preparaUpload', { file: lottoDir, origine: location.origin });
+                        if (lottoDir.length) lotti.push(lottoDir);
+                    }
+                    const chiamaPrep = (lottoDir) => chiamaM('materiali.preparaUpload', {
+                        file: lottoDir,
+                        origine: location.origin,
+                        giaVerificate: true
+                    });
+                    let prepProm = lotti.length ? chiamaPrep(lotti[0]) : null;
+                    for (let k = 0; k < lotti.length; k++) {
+                        const lottoDir = lotti[k];
+                        if (k === 0) lavoro('Preparazione caricamento diretto…');
+                        const prep = await prepProm;
                         const urls = (prep && prep.urls) || {};
                         const presenti = new Set((prep && prep.giaPresenti) || []);
+                        const soloFallback = Boolean(prep && prep.fallback && !Object.keys(urls).length);
+                        const nextProm = (!soloFallback && k + 1 < lotti.length) ? chiamaPrep(lotti[k + 1]) : null;
+                        if (nextProm) nextProm.catch(() => {});
                         const conUrl = lottoDir.filter((x) => urls[x.hash]);
                         await eseguiPool(conUrl, 5, async (x) => {
                             const okUp = await uploadDirettoDrive(urls[x.hash], file[x.hash]);
@@ -1239,10 +1265,13 @@
                             if (presenti.has(x.hash)) { inviati++; return; }
                             if (!urls[x.hash]) falliteDiretto.push(x.hash);
                         });
-                        if (prep && prep.fallback && !Object.keys(urls).length) {
-                            falliteDiretto.push(...daInviare.slice(i + 25));
+                        if (soloFallback) {
+                            for (let r = k + 1; r < lotti.length; r++) {
+                                lotti[r].forEach((x) => falliteDiretto.push(x.hash));
+                            }
                             break;
                         }
+                        prepProm = nextProm;
                     }
                     daInviare = falliteDiretto;
                 } catch (e) {
@@ -1267,7 +1296,7 @@
                 }
             };
             if (daInviare.length) {
-                if (inviati === 0) lavoro(`Caricamento immagini 0 di ${mancanti.length}…`);
+                lavoro(`Caricamento immagini (modalità classica) ${inviati} di ${mancanti.length}…`);
                 let lotto = [], peso = 0;
                 for (const hs of daInviare) {
                     if (lotto.length && (lotto.length >= 20 || peso + file[hs].length > 6e6)) { await invia(lotto); lotto = []; peso = 0; }
