@@ -16,7 +16,7 @@
   // ---------------------------------------------------------------------------------------------
   function errore(tipo, messaggio) { const e = new Error(messaggio); e.tipo = tipo; return e; }
   const tronca = (s, n) => String(s == null ? '' : s).slice(0, n);
-  const nuovoSeme = () => 1 + Math.floor(Math.random() * 4294967293); // mai 0: per FLUX.1 Schnell 0 vuol dire «a caso»
+  const nuovoSeme = () => 1 + Math.floor(Math.random() * 2147483646); // mai 0 e entro int32: compatibile con tutti i modelli NVIDIA
 
   // ---------------------------------------------------------------------------------------------
   // NVIDIA  (https://ai.api.nvidia.com/v1/genai/<org>/<modello>, Bearer, risposta {artifacts:[{base64,finishReason,seed}]})
@@ -26,7 +26,7 @@
   const NVIDIA_BASE = 'https://ai.api.nvidia.com/v1/genai/';
   const NVIDIA_MODELLI = [
     { id: 'black-forest-labs/flux.2-klein-4b', famiglia: 'klein', verificato: true, ruolo: 'veloce', riferimento: false, etichetta: 'FLUX.2 Klein 4B — consigliato (veloce, ~3 s)' },
-    { id: 'black-forest-labs/flux.3-image-klein', famiglia: 'klein3', verificato: true, ruolo: 'qualita', riferimento: false, etichetta: 'FLUX.3 Image Klein — consigliato (qualità, più lento)' },
+    { id: 'black-forest-labs/flux-3-image-klein', famiglia: 'klein3', verificato: true, ruolo: 'qualita', riferimento: false, etichetta: 'FLUX.3 Image Klein — consigliato (qualità, più lento)' },
     { id: 'black-forest-labs/flux.1-schnell', famiglia: 'schnell', verificato: true, ruolo: null, riferimento: false, etichetta: 'FLUX.1 Schnell — veloce' },
     { id: 'black-forest-labs/flux.1-dev', famiglia: 'dev', verificato: true, ruolo: null, riferimento: false, etichetta: 'FLUX.1 Dev — alta qualità, lento (~1 min)' },
     // nell'indice ma da confermare con la chiave: compaiono solo se «Aggiorna» li trova attivi
@@ -41,9 +41,10 @@
   ];
   // non più nell'indice di NVIDIA: dove passa chi li aveva scelti
   const NVIDIA_RITIRATI = {
-    'black-forest-labs/flux.2-dev': 'black-forest-labs/flux.3-image-klein',
-    'black-forest-labs/flux.2-klein-9b': 'black-forest-labs/flux.3-image-klein',
-    'stabilityai/stable-diffusion-3.5-large': 'black-forest-labs/flux.3-image-klein',
+    'black-forest-labs/flux.3-image-klein': 'black-forest-labs/flux-3-image-klein',
+    'black-forest-labs/flux.2-dev': 'black-forest-labs/flux-3-image-klein',
+    'black-forest-labs/flux.2-klein-9b': 'black-forest-labs/flux-3-image-klein',
+    'stabilityai/stable-diffusion-3.5-large': 'black-forest-labs/flux-3-image-klein',
     'black-forest-labs/flux.1-kontext-dev': 'black-forest-labs/flux.2-klein-4b',
     'black-forest-labs/flux.1-kontext-pro': 'black-forest-labs/flux.2-klein-4b'
   };

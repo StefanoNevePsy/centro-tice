@@ -17,12 +17,12 @@ const B64_PNG = 'iVBORw0KGgo' + Buffer.from('finta png').toString('base64');
 const memoria = (init) => { const d = Object.assign({}, init); return { getItem: (k) => (k in d ? d[k] : null), setItem: (k, v) => { d[k] = String(v); }, removeItem: (k) => { delete d[k]; }, _d: d }; };
 
 // ---- NVIDIA: catalogo e richieste ------------------------------------------------------------
-prova('catalogo NVIDIA: i modelli ritirati non ci sono più, flux.3-image-klein sì; veloce = klein-4b, qualità = flux.3', () => {
+prova('catalogo NVIDIA: i modelli ritirati non ci sono più, flux-3-image-klein sì; veloce = klein-4b, qualità = flux-3', () => {
   const ids = A.NVIDIA_MODELLI.map((m) => m.id);
   ['black-forest-labs/flux.2-dev', 'black-forest-labs/flux.2-klein-9b', 'stabilityai/stable-diffusion-3.5-large'].forEach((r) => { assert.ok(!ids.includes(r), r); assert.ok(A.NVIDIA_RITIRATI[r], r); assert.ok(A.modelloNvidia(A.NVIDIA_RITIRATI[r]), 'destinazione esistente'); });
-  assert.ok(ids.includes('black-forest-labs/flux.3-image-klein'));
+  assert.ok(ids.includes('black-forest-labs/flux-3-image-klein'));
   assert.strictEqual(A.NVIDIA_MODELLI.find((m) => m.ruolo === 'veloce').id, 'black-forest-labs/flux.2-klein-4b');
-  assert.strictEqual(A.NVIDIA_MODELLI.find((m) => m.ruolo === 'qualita').id, 'black-forest-labs/flux.3-image-klein');
+  assert.strictEqual(A.NVIDIA_MODELLI.find((m) => m.ruolo === 'qualita').id, 'black-forest-labs/flux-3-image-klein');
   assert.ok(A.NVIDIA_MODELLI.every((m) => m.riferimento === false), 'NVIDIA: nessun riferimento');
   assert.strictEqual(A.NVIDIA_PREDEFINITO, 'black-forest-labs/flux.2-klein-4b');
 });
@@ -39,8 +39,8 @@ prova('NVIDIA flux.2-klein-4b: mode «Image Generation» (non «Image Editing»)
   assert.deepStrictEqual(c, { prompt: 'a dog', mode: 'Image Generation', width: 1024, height: 1024, seed: 5, steps: 4, cfg_scale: 0, samples: 1 });
   assert.ok(!('image' in c) && !/Editing/.test(c.mode));
 });
-prova('NVIDIA flux.3-image-klein: prompt ≤ 2000, steps 50, cfg_scale 3.5', () => {
-  const c = A.nvidiaCorpo('black-forest-labs/flux.3-image-klein', 'p'.repeat(2500), { seed: 9 });
+prova('NVIDIA flux-3-image-klein: prompt ≤ 2000, steps 50, cfg_scale 3.5', () => {
+  const c = A.nvidiaCorpo('black-forest-labs/flux-3-image-klein', 'p'.repeat(2500), { seed: 9 });
   assert.strictEqual(c.prompt.length, 2000); assert.strictEqual(c.steps, 50); assert.strictEqual(c.cfg_scale, 3.5); assert.strictEqual(c.mode, 'Image Generation'); assert.strictEqual(c.samples, 1); assert.strictEqual(c.width, 1024);
   assert.ok(c.cfg_scale > 1 && c.cfg_scale <= 20);
 });
@@ -72,7 +72,7 @@ prova('NVIDIA errori: 401/403 chiave, 402 credito, 404 modello, 422 parametri, 4
   assert.strictEqual(t(401).tipo, 'chiave'); assert.strictEqual(t(403).tipo, 'chiave'); assert.ok(/Chiave NVIDIA non valida/.test(t(401).message));
   assert.strictEqual(t(402).tipo, 'quota'); assert.ok(/Credito NVIDIA finito/.test(t(402).message));
   assert.strictEqual(t(404).tipo, 'modello');
-  assert.ok(/flux\.3-image-klein/.test(t(404, 'black-forest-labs/flux.2-dev').message), 'un modello ritirato dice dove passare');
+  assert.ok(/flux-3-image-klein/.test(t(404, 'black-forest-labs/flux.2-dev').message), 'un modello ritirato dice dove passare');
   assert.strictEqual(t(422).tipo, 'altro'); assert.ok(/422/.test(t(422).message));
   assert.strictEqual(t(429).tipo, 'limite'); assert.ok(/40 al minuto/.test(t(429).message));
   assert.strictEqual(t(503).tipo, 'server');
@@ -128,11 +128,11 @@ prova('Cloudflare errori: quota (402, 429+testo, 4006), chiave (401/403), limite
 prova('migrazione: un modello NVIDIA ritirato passa a uno esistente e si ricorda il vecchio; i validi restano', () => {
   const m = memoria({ nvidia_image_model: 'black-forest-labs/flux.2-dev', cloudflare_model: '@cf/black-forest-labs/flux-2-klein-9b' });
   const r = A.migraPreferenze(m);
-  assert.deepStrictEqual(r.nvidia, { da: 'black-forest-labs/flux.2-dev', a: 'black-forest-labs/flux.3-image-klein' });
-  assert.strictEqual(m.getItem('nvidia_image_model'), 'black-forest-labs/flux.3-image-klein'); assert.strictEqual(m.getItem('nvidia_image_model_migrato'), 'black-forest-labs/flux.2-dev');
+  assert.deepStrictEqual(r.nvidia, { da: 'black-forest-labs/flux.2-dev', a: 'black-forest-labs/flux-3-image-klein' });
+  assert.strictEqual(m.getItem('nvidia_image_model'), 'black-forest-labs/flux-3-image-klein'); assert.strictEqual(m.getItem('nvidia_image_model_migrato'), 'black-forest-labs/flux.2-dev');
   assert.strictEqual(r.cloudflare, null); assert.strictEqual(m.getItem('cloudflare_model'), '@cf/black-forest-labs/flux-2-klein-9b');
   const k = memoria({ nvidia_image_model: 'black-forest-labs/flux.2-klein-9b' }); A.migraPreferenze(k);
-  assert.strictEqual(k.getItem('nvidia_image_model'), 'black-forest-labs/flux.3-image-klein');
+  assert.strictEqual(k.getItem('nvidia_image_model'), 'black-forest-labs/flux-3-image-klein');
   const ok1 = memoria({ nvidia_image_model: 'black-forest-labs/flux.1-schnell' }); assert.strictEqual(A.migraPreferenze(ok1).nvidia, null); assert.strictEqual(ok1.getItem('nvidia_image_model'), 'black-forest-labs/flux.1-schnell');
   const cf = memoria({ cloudflare_model: '@cf/vecchio/inesistente' }); assert.ok(A.migraPreferenze(cf).cloudflare); assert.strictEqual(cf.getItem('cloudflare_model'), A.CLOUDFLARE_PREDEFINITO);
   assert.deepStrictEqual(A.migraPreferenze(memoria({})), { nvidia: null, cloudflare: null });
@@ -252,7 +252,7 @@ const ev = (sb, codice) => vm.runInContext(codice, sb);
 
 prova('nvidia.js: ogni modello chiama il suo endpoint con il suo corpo e legge artifacts[0].base64', async () => {
   const sb = ambiente({ nvidia_api_key: 'nvapi-PROVA' });
-  for (const id of ['black-forest-labs/flux.2-klein-4b', 'black-forest-labs/flux.3-image-klein', 'black-forest-labs/flux.1-schnell', 'black-forest-labs/flux.1-dev']) {
+  for (const id of ['black-forest-labs/flux.2-klein-4b', 'black-forest-labs/flux-3-image-klein', 'black-forest-labs/flux.1-schnell', 'black-forest-labs/flux.1-dev']) {
     sb.risposte.push({ stato: 200, json: { artifacts: [{ base64: B64_JPEG, finishReason: 'SUCCESS', seed: 1 }] } });
     const url = await ev(sb, `generateNvidiaImage('a cat', null, { model: ${JSON.stringify(id)} })`);
     const c = sb.chiamate[sb.chiamate.length - 1];
@@ -265,10 +265,10 @@ prova('nvidia.js: ogni modello chiama il suo endpoint con il suo corpo e legge a
 });
 prova('nvidia.js: la preferenza di un modello ritirato migra; elenco senza i ritirati; errori con il tipo giusto', async () => {
   const sb = ambiente({ nvidia_api_key: 'k', nvidia_image_model: 'black-forest-labs/flux.2-dev', nvidia_img_custom: JSON.stringify(['black-forest-labs/flux.2-klein-9b', 'qwen/qwen-image']) });
-  assert.strictEqual(ev(sb, 'getNvidiaImageModel()'), 'black-forest-labs/flux.3-image-klein');
-  assert.strictEqual(sb.localStorage.getItem('nvidia_image_model'), 'black-forest-labs/flux.3-image-klein');
+  assert.strictEqual(ev(sb, 'getNvidiaImageModel()'), 'black-forest-labs/flux-3-image-klein');
+  assert.strictEqual(sb.localStorage.getItem('nvidia_image_model'), 'black-forest-labs/flux-3-image-klein');
   const ids = ev(sb, 'getNvidiaAvailableImageModels().map(m => m.id)');
-  assert.ok(ids.includes('black-forest-labs/flux.3-image-klein') && ids.includes('black-forest-labs/flux.2-klein-4b') && !ids.includes('black-forest-labs/flux.2-dev') && !ids.includes('black-forest-labs/flux.2-klein-9b') && ids.includes('qwen/qwen-image'), ids.join());
+  assert.ok(ids.includes('black-forest-labs/flux-3-image-klein') && ids.includes('black-forest-labs/flux.2-klein-4b') && !ids.includes('black-forest-labs/flux.2-dev') && !ids.includes('black-forest-labs/flux.2-klein-9b') && ids.includes('qwen/qwen-image'), ids.join());
   // una cache dell'elenco vecchia (v2) non deve riportare i ritirati
   const sb2 = ambiente({ nvidia_img_available_v2: JSON.stringify({ ts: 1, ids: ['black-forest-labs/flux.2-dev'] }) });
   assert.ok(!ev(sb2, 'getNvidiaAvailableImageModels().map(m => m.id)').includes('black-forest-labs/flux.2-dev'));

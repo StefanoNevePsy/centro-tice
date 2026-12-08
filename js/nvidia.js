@@ -119,7 +119,7 @@ function _nvCustomModels() {
     catch (e) { return []; }
 }
 function _nvAvailableCache() {
-    try { return JSON.parse(localStorage.getItem('nvidia_img_available_v3') || 'null'); }
+    try { return JSON.parse(localStorage.getItem('nvidia_img_available_v4') || 'null'); }
     catch (e) { return null; }
 }
 
@@ -178,7 +178,7 @@ window.refreshNvidiaImageModels = async function (manual) {
         const results = await Promise.all(slugs.map(async id => ({ id, ok: await _nvProbeModel(id) })));
         if (results.every(r => r.ok === null)) throw new Error('verifica non riuscita (configura o aggiorna il Cloudflare Worker in Impostazioni > API, oppure usa l\'app Android)');
         const ids = results.filter(r => r.ok === true).map(r => r.id);
-        localStorage.setItem('nvidia_img_available_v3', JSON.stringify({ ts: Date.now(), ids }));
+        localStorage.setItem('nvidia_img_available_v4', JSON.stringify({ ts: Date.now(), ids }));
         populateNvidiaImageSelect();
         if (status) status.textContent = `${ids.length} modelli attivi sul catalogo NVIDIA · aggiornato ${new Date().toLocaleTimeString('it-IT', Orario.opzioniOra())}`;
     } catch (e) {

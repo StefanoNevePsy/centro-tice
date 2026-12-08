@@ -1362,10 +1362,10 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     await p.evaluate(() => localStorage.setItem('nvidia_api_key', 'nvapi-prova'));
     await vApri(() => p.evaluate(() => variantiAIRiga(2)));
     ok(await p.locator('#vai-motore option').count() === 2, 'varianti AI: con una chiave NVIDIA compare anche NVIDIA');
-    await vImp(2, 'nvidia', 'black-forest-labs/flux.3-image-klein');
+    await vImp(2, 'nvidia', 'black-forest-labs/flux-3-image-klein');
     ok(await p.locator('#vai-rif').isDisabled() && /non accetta/.test(await p.locator('#vai-rif-testo').innerText()), 'varianti AI: NVIDIA non offre il riferimento e la finestra lo spiega');
     await p.click('#vai-avvia'); await vFine('2 varianti aggiunte su 2');
-    ok(vRete.nv.length === 2 && vRete.nv.every((c) => c.url === 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.3-image-klein' && c.auth === 'Bearer nvapi-prova' && c.corpo.steps === 50 && c.corpo.cfg_scale === 3.5 && c.corpo.mode === 'Image Generation' && /^an elderly man mangia la mela/.test(c.corpo.prompt)), 'varianti AI: NVIDIA FLUX.3 chiamato con il suo endpoint, steps 50, cfg 3.5, testo della carta');
+    ok(vRete.nv.length === 2 && vRete.nv.every((c) => c.url === 'https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux-3-image-klein' && c.auth === 'Bearer nvapi-prova' && c.corpo.steps === 50 && c.corpo.cfg_scale === 3.5 && c.corpo.mode === 'Image Generation' && /^an elderly man mangia la mela/.test(c.corpo.prompt)), 'varianti AI: NVIDIA FLUX.3 chiamato con il suo endpoint, steps 50, cfg 3.5, testo della carta');
     ok(new Set(vRete.nv.map((c) => c.corpo.seed)).size === 2 && new Set(vRete.nv.map((c) => c.corpo.prompt)).size === 2, 'varianti AI: semi e descrizioni diversi a ogni richiesta');
     await p.click('#vai-chiudi');
 
@@ -1423,7 +1423,7 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
 
     // 8) preferenze vecchie: modelli ritirati migrano a uno esistente; le impostazioni mostrano i modelli attuali
     const vMigr = await p.evaluate(() => { localStorage.setItem('nvidia_image_model', 'black-forest-labs/flux.2-dev'); localStorage.removeItem('nvidia_image_model_migrato'); const m = getNvidiaImageModel(); return { m, vecchio: localStorage.getItem('nvidia_image_model_migrato'), elenco: getNvidiaAvailableImageModels().map((x) => x.id) }; });
-    ok(vMigr.m === 'black-forest-labs/flux.3-image-klein' && vMigr.vecchio === 'black-forest-labs/flux.2-dev' && !vMigr.elenco.some((x) => /flux\.2-dev|klein-9b|3\.5-large/.test(x)) && vMigr.elenco.includes('black-forest-labs/flux.3-image-klein'), 'impostazioni NVIDIA: FLUX.2 Dev (ritirato) migra a FLUX.3 Image Klein e i ritirati non sono più nell\'elenco');
+    ok(vMigr.m === 'black-forest-labs/flux-3-image-klein' && vMigr.vecchio === 'black-forest-labs/flux.2-dev' && !vMigr.elenco.some((x) => /flux\.2-dev|klein-9b|3\.5-large/.test(x)) && vMigr.elenco.includes('black-forest-labs/flux-3-image-klein'), 'impostazioni NVIDIA: FLUX.2 Dev (ritirato) migra a FLUX.3 Image Klein e i ritirati non sono più nell\'elenco');
     await p.evaluate(() => { try { closeEditor(); } catch (e) { /* già chiuso */ } });
     await p.evaluate(() => { openSettings(); switchSettingsTab('images'); });
     await attesa(300);

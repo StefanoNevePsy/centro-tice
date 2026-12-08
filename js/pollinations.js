@@ -299,9 +299,15 @@ async function generateCloudflareImage(prompt, style, opts) {
 }
 
 // --- APPLE MAC LOCALE (ImageCreator / Image Playground tramite tools/Avvia Apple Immagini Mac.command) ---
-const APPLE_IMAGE_DEFAULT_URL = 'http://127.0.0.1:8766';
+const APPLE_IMAGE_DEFAULT_URL = 'https://127.0.0.1:8766';
 function getAppleImageServerUrl() {
-    try { return (localStorage.getItem('apple_image_server_url') || '').trim(); } catch (e) { return ''; }
+    try {
+        const u = (localStorage.getItem('apple_image_server_url') || '').trim();
+        if (u === 'http://127.0.0.1:8766' || u === 'http://localhost:8766') {
+            return APPLE_IMAGE_DEFAULT_URL;
+        }
+        return u;
+    } catch (e) { return ''; }
 }
 function saveAppleImageServerUrl(url) {
     try {

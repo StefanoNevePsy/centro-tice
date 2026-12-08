@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Security
 import AppKit
 import ImagePlayground
 
@@ -101,6 +102,22 @@ func sendAndClose(_ conn: NWConnection, _ data: Data) {
     })
 }
 
+func loadP12Identity(path: String, password: String) -> SecIdentity? {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+        return nil
+    }
+    var items: CFArray?
+    let options: NSDictionary = [kSecImportExportPassphrase as String: password]
+    let status = SecPKCS12Import(data as CFData, options, &items)
+    guard status == errSecSuccess,
+          let array = items as? [[String: Any]],
+          let first = array.first,
+          let identityRef = first[kSecImportItemIdentity as String] else {
+        return nil
+    }
+    return (identityRef as! SecIdentity)
+}
+
 @available(macOS 15.4, *)
 func handleRequest(method: String, path: String, body: Data) async -> Data {
     if method == "OPTIONS" {
@@ -183,14 +200,37 @@ if let idx = CommandLine.arguments.firstIndex(of: "--port"), idx + 1 < CommandLi
     portNum = p
 }
 
-let params = NWParameters.tcp
+var p12Path: String? = nil
+if let idx = CommandLine.arguments.firstIndex(of: "--p12"), idx + 1 < CommandLine.arguments.count {
+    p12Path = CommandLine.arguments[idx + 1]
+}
+var p12Pass = "tice"
+if let idx = CommandLine.arguments.firstIndex(of: "--p12-pass"), idx + 1 < CommandLine.arguments.count {
+    p12Pass = CommandLine.arguments[idx + 1]
+}
+
+var params = NWParameters.tcp
+var useTls = false
+if let p12 = p12Path, !p12.isEmpty {
+    guard let identity = loadP12Identity(path: p12, password: p12Pass),
+          let secIdentity = sec_identity_create(identity) else {
+        fputs("Errore: impossibile caricare il certificato PKCS12 da \(p12)\n", stderr)
+        exit(1)
+    }
+    let tlsOptions = NWProtocolTLS.Options()
+    sec_protocol_options_set_local_identity(tlsOptions.securityProtocolOptions, secIdentity)
+    params = NWParameters(tls: tlsOptions)
+    useTls = true
+}
+
 let port = NWEndpoint.Port(rawValue: portNum)!
 let listener = try NWListener(using: params, on: port)
 
 listener.stateUpdateHandler = { st in
     switch st {
     case .ready:
-        print("Apple ImageCreator server attivo su http://127.0.0.1:\(portNum)")
+        let scheme = useTls ? "https" : "http"
+        print("Apple ImageCreator server attivo su \(scheme)://127.0.0.1:\(portNum)")
         fflush(stdout)
     case .failed(let err):
         fputs("Errore listener: \(err)\n", stderr)
