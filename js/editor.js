@@ -31,6 +31,7 @@ window.editSet = async (id) => {
     state._editingVariant = 0; // Always start editing the base variant
     state._editingCoverImage = set.coverImage || null;
     state._coverPasteActive = false;
+    state._ccPasteTarget = null;
     document.getElementById('edit-set-name').value = set.name;
     const edHead = document.querySelector('#modal-editor > .modal-header h2');
     if (edHead) edHead.textContent = set.name || 'Modifica Set';
@@ -506,6 +507,10 @@ window.ccAssegnaTuttiSenzaRuolo = (ruolo) => {
 window.ccRinominaVoce = (indici, nuovoNome) => {
     const nome = String(nuovoNome || '').replace(/\s+/g, ' ').trim();
     if (!nome) { renderEditorList(); return; }
+    const oldItem = (indici || []).map(i => state.editingItems[i]).find(Boolean);
+    if (oldItem && ccIsPasteTarget(oldItem.label, oldItem.ruolo)) {
+        state._ccPasteTarget.nome = nome;
+    }
     (indici || []).forEach(i => {
         if (state.editingItems[i]) state.editingItems[i].label = nome;
     });
@@ -514,6 +519,10 @@ window.ccRinominaVoce = (indici, nuovoNome) => {
 
 window.ccSpostaVoce = (indici, nuovoRuolo) => {
     const r = nuovoRuolo === 'complemento' ? 'complemento' : 'soggetto';
+    const oldItem = (indici || []).map(i => state.editingItems[i]).find(Boolean);
+    if (oldItem && ccIsPasteTarget(oldItem.label, oldItem.ruolo)) {
+        state._ccPasteTarget.ruolo = r;
+    }
     (indici || []).forEach(i => {
         if (state.editingItems[i]) state.editingItems[i].ruolo = r;
     });
@@ -526,10 +535,53 @@ window.ccEliminaVoce = async (indici, nomeVoce) => {
         const ok = await themedConfirm(`Eliminare «${nomeVoce}» e tutte le sue ${indici.length} varianti?`);
         if (!ok) return;
     }
+    const oldItem = (indici || []).map(i => state.editingItems[i]).find(Boolean);
+    if (oldItem && ccIsPasteTarget(oldItem.label, oldItem.ruolo)) {
+        state._ccPasteTarget = null;
+    }
     const setIdx = new Set(indici);
     state.editingItems = state.editingItems.filter((_, i) => !setIdx.has(i));
     state.activeEditorIndex = null;
     renderEditorList();
+};
+
+function ccNormNome(nome) {
+    const Z = window.TiceAzioni;
+    return Z ? Z.norm(nome) : String(nome || '').trim().toLowerCase();
+}
+
+function ccIsPasteTarget(nome, ruolo) {
+    const t = state._ccPasteTarget;
+    return !!(t && t.ruolo === ruolo && ccNormNome(t.nome) === ccNormNome(nome));
+}
+
+window.ccAttivaIncollaVariante = (nome, ruolo) => {
+    const wasCover = !!state._coverPasteActive;
+    state._coverPasteActive = false;
+    if (wasCover && typeof renderEditorCover === 'function') renderEditorCover();
+    state.activeEditorIndex = null;
+    state._ccPasteTarget = { nome: String(nome || ''), ruolo: ruolo === 'complemento' ? 'complemento' : 'soggetto' };
+    renderEditorList();
+};
+
+window.ccIncollaVariante = async (nome, ruolo) => {
+    ccAttivaIncollaVariante(nome, ruolo);
+    if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') return;
+    try {
+        const clipItems = await navigator.clipboard.read();
+        const blobs = [];
+        for (const ci of clipItems) {
+            const imgType = (ci.types || []).find(t => t && t.indexOf('image/') === 0);
+            if (imgType) {
+                blobs.push(await ci.getType(imgType));
+            }
+        }
+        if (blobs.length) {
+            await ccAggiungiFilesAVoce(nome, ruolo, blobs);
+        }
+    } catch (e) {
+        // Il browser non consente lettura clipboard diretta sul click: resta armata per Ctrl+V / Cmd+V
+    }
 };
 
 window.ccCaricaVariantiFile = (nome, ruolo) => {
@@ -657,6 +709,7 @@ function chiCosaEditorListHtml() {
         const varIndici = indici.slice(1);
         const main = imgDi(mainIdx, nome);
         const mainSel = state.activeEditorIndex === mainIdx;
+        const isPasteOn = ccIsPasteTarget(nome, ruolo);
 
         const mainHtml = `<div class="cf-ed-main ${mainSel ? 'selected' : ''} ${main.it.hidden ? 'is-hidden' : ''}" id="ed-row-${mainIdx}" onclick="setActiveItem(${mainIdx}); event.stopPropagation();" title="Immagine principale (clicca per selezionare e usare Ctrl+V)">
             <span class="cf-ed-main-tag">Principale</span>
@@ -708,15 +761,24 @@ function chiCosaEditorListHtml() {
             </div>
             <div class="cf-ed-body">
                 ${mainHtml}
-                <div class="cf-ed-vars">
+                <div class="cf-ed-vars ${isPasteOn ? 'paste-armed' : ''}">
                     <div class="cf-ed-vars-head">
                         <span>Varianti (${varIndici.length})</span>
-                        <button type="button" class="cf-ed-vars-multi" onclick="ccCaricaVariantiFile('${jsAttr(nome)}', '${ruolo}')" title="Carica una o più foto come varianti">
-                            <i class="fa-solid fa-images"></i> + Foto
-                        </button>
+                        <span class="cf-ed-vars-acts">
+                            <button type="button" class="cf-ed-vars-multi cf-ed-vars-paste ${isPasteOn ? 'active' : ''}" onclick="ccIncollaVariante('${jsAttr(nome)}', '${ruolo}'); event.stopPropagation();" title="Incolla subito dagli appunti o arma per Cmd+V / Ctrl+V">
+                                <i class="fa-solid fa-paste"></i> ${isPasteOn ? 'Pronto &middot; &#8984;V' : 'Incolla'}
+                            </button>
+                            <button type="button" class="cf-ed-vars-multi" onclick="ccCaricaVariantiFile('${jsAttr(nome)}', '${ruolo}')" title="Carica una o più foto come varianti">
+                                <i class="fa-solid fa-images"></i> + Foto
+                            </button>
+                        </span>
                     </div>
                     <div class="cf-ed-vars-grid">
                         ${varsHtml}
+                        <button type="button" class="cf-ed-var-add cf-ed-var-paste ${isPasteOn ? 'active' : ''}" onclick="ccIncollaVariante('${jsAttr(nome)}', '${ruolo}'); event.stopPropagation();" title="Clicca per incollare dagli appunti o arma Cmd+V / Ctrl+V">
+                            <i class="fa-solid fa-paste"></i>
+                            <span>${isPasteOn ? 'Pronto &middot; &#8984;V' : 'Incolla'}</span>
+                        </button>
                         <button type="button" class="cf-ed-var-add" onclick="ccCaricaVariantiFile('${jsAttr(nome)}', '${ruolo}')" title="Carica o trascina qui più foto per aggiungere varianti">
                             <i class="fa-solid fa-plus"></i>
                             <span>Variante</span>
@@ -1187,6 +1249,8 @@ window.bulkAddItems = () => {
 };
 
 window.closeEditor = () => {
+    state._ccPasteTarget = null;
+    state._coverPasteActive = false;
     document.getElementById('modal-editor').classList.remove('open');
     document.getElementById('modal-library').classList.add('open');
 };
@@ -1198,7 +1262,9 @@ window.toggleItemVisibility = (idx) => {
 
 window.setActiveItem = (index) => {
     if (state._coverPasteActive) { state._coverPasteActive = false; renderEditorCover(); }
-    if (state.activeEditorIndex === index) return; // skip re-render if already active
+    const hadCcPaste = !!state._ccPasteTarget;
+    state._ccPasteTarget = null;
+    if (state.activeEditorIndex === index && !hadCcPaste) return; // skip re-render if already active
     state.activeEditorIndex = index;
     renderEditorList();
 };
@@ -1471,7 +1537,9 @@ window.renderEditorCover = renderEditorCover;
 // Ctrl+V doesn't land on an item image instead).
 window.focusSetCover = () => {
     state._coverPasteActive = true;
-    if (state.activeEditorIndex !== null && state.activeEditorIndex !== undefined) {
+    const hadCcPaste = !!state._ccPasteTarget;
+    state._ccPasteTarget = null;
+    if ((state.activeEditorIndex !== null && state.activeEditorIndex !== undefined) || hadCcPaste) {
         state.activeEditorIndex = null;
         renderEditorList();
     }
@@ -1556,6 +1624,25 @@ async function handlePaste(e) {
                 r.readAsDataURL(it.getAsFile());
                 return;
             }
+        }
+    }
+
+    // Chi fa cosa variant paste (appends clipboard images as new variants of the armed voice)
+    if (state._ccPasteTarget) {
+        const clip = e.clipboardData || (e.originalEvent && e.originalEvent.clipboardData);
+        const vItems = (clip && clip.items) || [];
+        const imgFiles = [];
+        for (const it of vItems) {
+            if (it.type && it.type.indexOf('image') === 0) {
+                const f = it.getAsFile();
+                if (f) imgFiles.push(f);
+            }
+        }
+        if (imgFiles.length) {
+            e.preventDefault();
+            const target = state._ccPasteTarget;
+            await ccAggiungiFilesAVoce(target.nome, target.ruolo, imgFiles);
+            return;
         }
     }
 
