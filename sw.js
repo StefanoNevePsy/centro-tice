@@ -68,6 +68,7 @@ self.addEventListener('fetch', (e) => {
     if (CDN.some((p) => req.url.indexOf(p) === 0)) e.respondWith(copiaEAggiorna(req));
     return;   // accesso Google, custode, servizi esterni: sempre dalla rete
   }
+  if (url.pathname.endsWith('/version.json')) return; // mai in cache: controllo versione live su GitHub
   if (SVILUPPO) { e.respondWith(primaRete(req, CACHE)); return; }
   // La pagina: dalla copia della versione installata (l'aggiornamento lo propone l'app)
   const radice = new URL('./', self.location).pathname;

@@ -62,7 +62,7 @@ const APP_VERSIONE = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)
     (function giro(dir, rel) {
         fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => {
             const r = rel ? rel + '/' + e.name : e.name;
-            if (e.name.startsWith('.') || r === 'sw.js' || r === 'models' || r.endsWith('.md')) return;
+            if (e.name.startsWith('.') || r === 'sw.js' || r === 'version.json' || r === 'models' || r.endsWith('.md')) return;
             if (e.isDirectory()) giro(path.join(dir, e.name), r); else file.push('./' + r);
         });
     })(dest, '');
@@ -72,6 +72,11 @@ const APP_VERSIONE = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)
         .replace("'__VERSIONE__'", JSON.stringify(versione))
         .replace('/*__FILE__*/[]', JSON.stringify(file));
     fs.writeFileSync(sw, testo);
+    fs.writeFileSync(path.join(dest, 'version.json'), JSON.stringify({
+        versione,
+        commit: _appCommit,
+        buildAt: new Date().toISOString()
+    }, null, 2));
     const idx = path.join(dest, 'index.html');
     if (fs.existsSync(idx)) {
         fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8').replace(/__APP_VERSIONE__/g, versione));
@@ -106,7 +111,7 @@ const APP_VERSIONE = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12)
         "connect-src 'self' data: blob:" + (custode ? ' ' + custode : '') +
             " https://script.google.com https://script.googleusercontent.com https://accounts.google.com https://oauth2.googleapis.com https://www.googleapis.com" +
             " https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com" +
-            " https://generativelanguage.googleapis.com https://*.nvidia.com" +
+            " https://generativelanguage.googleapis.com https://*.nvidia.com https://gen.pollinations.ai https://*.pollinations.ai" +
             " https://pixabay.com https://api.openverse.org https://api.arasaac.org https://static.arasaac.org" +
             " https://huggingface.co https://*.huggingface.co https://*.hf.co https://cdn.jsdelivr.net" +
             " https://*.workers.dev https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app" +

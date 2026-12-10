@@ -71,5 +71,87 @@
             return r && r.outcome === 'accepted';
         }
     };
+
+    window.forzaAggiornamentoApp = async (versioneOnline) => {
+        const statoEl = document.getElementById('app-update-status');
+        if (statoEl) statoEl.textContent = 'Aggiornamento forzato in corso...';
+        try {
+            if ('caches' in window) {
+                const chiavi = await caches.keys();
+                await Promise.all(chiavi.filter((k) => k.indexOf('tice-app-') === 0).map((k) => caches.delete(k)));
+            }
+            if ('serviceWorker' in navigator) {
+                const regs = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(regs.map((r) => r.unregister()));
+            }
+        } catch (e) {
+            console.warn('forzaAggiornamentoApp', e);
+        }
+        const q = versioneOnline ? '?_v=' + encodeURIComponent(versioneOnline) : '?_v=' + Date.now();
+        location.replace(location.pathname + q);
+    };
+
+    window.controllaAggiornamentiApp = async () => {
+        const badge = document.getElementById('app-version-badge');
+        const locale = badge ? badge.textContent.trim() : '';
+        const statoEl = document.getElementById('app-update-status');
+        const scrivi = (testo, colore, conForza, versioneOnline) => {
+            if (!statoEl) { alert(testo); return; }
+            statoEl.textContent = '';
+            statoEl.style.color = colore || 'var(--text-secondary)';
+            const span = document.createElement('span');
+            span.textContent = testo + ' ';
+            statoEl.appendChild(span);
+            if (conForza) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-primary';
+                btn.style.cssText = 'padding:3px 9px; font-size:0.72rem; margin-left:4px;';
+                btn.textContent = 'Forza aggiornamento adesso';
+                btn.onclick = () => window.forzaAggiornamentoApp(versioneOnline);
+                statoEl.appendChild(btn);
+            }
+        };
+
+        scrivi('Controllo versione su GitHub...', 'var(--text-secondary)', false);
+
+        if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+            navigator.serviceWorker.getRegistration().then((reg) => {
+                if (reg) reg.update().catch(() => {});
+            }).catch(() => {});
+        }
+
+        let online = '';
+        try {
+            const resp = await fetch('./version.json?_=' + Date.now(), { cache: 'no-store' });
+            if (resp.ok) {
+                const data = await resp.json();
+                online = String((data && data.versione) || '').trim();
+            }
+        } catch (_) { /* ripiego su index.html */ }
+
+        if (!online) {
+            try {
+                const respIdx = await fetch('./index.html?_=' + Date.now(), { cache: 'no-store' });
+                if (respIdx.ok) {
+                    const html = await respIdx.text();
+                    const m = /id="app-version-badge"[^>]*>([^<]+)</.exec(html);
+                    if (m && m[1]) online = m[1].trim();
+                }
+            } catch (_) { /* offline o errore rete */ }
+        }
+
+        if (!online) {
+            scrivi('Impossibile verificare la versione online (offline o rete bloccata). Versione attuale: ' + (locale || 'sconosciuta') + '.', 'var(--warning-color)', false);
+            return;
+        }
+
+        if (online === locale) {
+            scrivi('Aggiornata: versione attuale ' + locale + ' = online su GitHub (' + online + ').', 'var(--success-color)', false);
+        } else {
+            scrivi('Nuova versione su GitHub! Attuale: ' + (locale || 'sconosciuta') + ' → Online: ' + online + '.', 'var(--warning-color)', true, online);
+        }
+    };
+
     if (document.readyState === 'complete') registra(); else window.addEventListener('load', registra);
 })();
