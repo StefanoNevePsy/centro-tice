@@ -294,6 +294,12 @@ window.openSettings = () => {
     const cfModelInput = document.getElementById('cloudflare-model');
     if (cfModelInput && typeof getCloudflareModel === 'function') cfModelInput.value = getCloudflareModel();
 
+    const pollKeyInput = document.getElementById('pollinations-api-key');
+    if (pollKeyInput && typeof getPollinationsApiKey === 'function') pollKeyInput.value = getPollinationsApiKey();
+    if (typeof populatePollinationsModelSelect === 'function') populatePollinationsModelSelect();
+    const pollModelInput = document.getElementById('pollinations-model');
+    if (pollModelInput && typeof getPollinationsModel === 'function') pollModelInput.value = getPollinationsModel();
+
     const whiteBgCb = document.getElementById('pixabay-white-bg');
     if (whiteBgCb && typeof getPixabayWhiteBg === 'function') whiteBgCb.checked = getPixabayWhiteBg();
 
@@ -336,6 +342,11 @@ window.saveAllSettings = () => {
     if (cfToken !== undefined && typeof setCloudflareAuthToken === 'function') setCloudflareAuthToken(cfToken);
     const cfModel = document.getElementById('cloudflare-model')?.value;
     if (cfModel && typeof setCloudflareModel === 'function') setCloudflareModel(cfModel);
+
+    const pollKey = document.getElementById('pollinations-api-key')?.value?.trim();
+    if (pollKey !== undefined && typeof setPollinationsApiKey === 'function') setPollinationsApiKey(pollKey);
+    const pollModel = document.getElementById('pollinations-model')?.value;
+    if (pollModel && typeof setPollinationsModel === 'function') setPollinationsModel(pollModel);
 
     // Theme is saved live on selection
 

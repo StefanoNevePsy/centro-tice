@@ -298,6 +298,84 @@ async function generateCloudflareImage(prompt, style, opts) {
     return r.dataUrl;
 }
 
+// --- POLLINATIONS.AI (Z-Image Turbo, FLUX.2 Klein, ecc., CORS aperto, chiave su enter.pollinations.ai) ---
+function getPollinationsApiKey() {
+    return (localStorage.getItem('pollinations_api_key') || '').trim();
+}
+
+function setPollinationsApiKey(key) {
+    localStorage.setItem('pollinations_api_key', (key || '').trim());
+}
+
+const POLLINATIONS_DEFAULT_MODEL = ImmaginiAI.POLLINATIONS_PREDEFINITO;
+const POLLINATIONS_MODELS = ImmaginiAI.POLLINATIONS_MODELLI.map(m => ({ value: m.id, label: m.etichetta, ruolo: m.ruolo }));
+
+function _pollModelOptionsHtml(cur) {
+    return POLLINATIONS_MODELS.map(m => `<option value="${m.value}"${m.value === cur ? ' selected' : ''}>${m.label}</option>`).join('');
+}
+
+function _pollModelSelectHtml(id) {
+    const cur = getPollinationsModel();
+    return `<select id="${id}" onchange="setPollinationsModel(this.value)" style="width:100%; padding:8px 10px; border-radius:8px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.82rem; margin-bottom:10px; cursor:pointer;">
+        ${_pollModelOptionsHtml(cur)}
+    </select>`;
+}
+
+window.populatePollinationsModelSelect = function () {
+    const sel = document.getElementById('pollinations-model');
+    if (sel) sel.innerHTML = _pollModelOptionsHtml(getPollinationsModel());
+};
+
+function getPollinationsModel() {
+    try { ImmaginiAI.migraPreferenze(localStorage); } catch (e) { /* niente */ }
+    return localStorage.getItem('pollinations_model') || POLLINATIONS_DEFAULT_MODEL;
+}
+
+function setPollinationsModel(model) {
+    localStorage.setItem('pollinations_model', (model || POLLINATIONS_DEFAULT_MODEL).trim());
+}
+
+async function generatePollinationsImage(prompt, style, opts) {
+    opts = opts || {};
+    const apiKey = getPollinationsApiKey();
+    if (!apiKey) throw ImmaginiAI.errore('chiave', 'API Key Pollinations non configurata. Vai in Impostazioni > Immagini.');
+
+    const parts = [prompt, 'isolated on pure white background, centered, studio lighting, no shadow, single subject'];
+    if (style) {
+        const s = POLL_STYLES.find(st => st.id === style);
+        if (s) parts.push(s.prompt);
+    }
+    const fullPrompt = parts.join(', ');
+
+    const model = opts.model || getPollinationsModel();
+    const rq = ImmaginiAI.pollinationsRichiesta(model, fullPrompt, apiKey, { seed: opts.seed });
+
+    let response;
+    try {
+        response = await fetch(rq.url, { method: rq.metodo, headers: rq.intestazioni, body: JSON.stringify(rq.corpo) });
+    } catch (e) {
+        throw ImmaginiAI.errore('rete', 'Impossibile contattare Pollinations.ai: controlla la connessione Internet.');
+    }
+
+    if (!response.ok) {
+        let errMsg = '';
+        try {
+            const errData = await response.json();
+            errMsg = (errData && errData.error && (errData.error.message || errData.error)) || JSON.stringify(errData);
+        } catch (_) {
+            errMsg = await response.text().catch(() => '');
+        }
+        throw ImmaginiAI.pollinationsErrore(response.status, String(errMsg));
+    }
+
+    const dati = await response.json();
+    if (dati && dati.data && dati.data[0] && dati.data[0].url && !dati.data[0].b64_json) {
+        return await fetchPixabayAsDataUrl(dati.data[0].url);
+    }
+    return ImmaginiAI.pollinationsRisposta(dati);
+}
+window.generatePollinationsImage = generatePollinationsImage;
+
 // --- APPLE MAC LOCALE (ImageCreator / Image Playground tramite tools/Avvia Apple Immagini Mac.command) ---
 const APPLE_IMAGE_DEFAULT_URL = 'https://127.0.0.1:8766';
 function getAppleImageServerUrl() {
@@ -471,6 +549,7 @@ window.openPollinationsGenerator = (itemIndex) => {
 
     const hasPixabay = !!getPixabayApiKey();
     const hasCloudflare = !!getCloudflareWorkerUrl();
+    const hasPollinations = !!getPollinationsApiKey();
     const hasGeminiKey = typeof getGeminiApiKey === 'function' && !!getGeminiApiKey();
     const hasNvidiaKey = typeof getNvidiaApiKey === 'function' && !!getNvidiaApiKey();
     const hasAppleUrl = !!getAppleImageServerUrl();
@@ -495,6 +574,9 @@ window.openPollinationsGenerator = (itemIndex) => {
                 </button>
                 <button class="img-src-tab ${_imgGenTab === 'cloudflare' ? 'active' : ''}" onclick="switchImgGenTab('cloudflare', ${itemIndex})" style="padding:6px 12px; border:none; border-radius:8px 8px 0 0; background:${_imgGenTab === 'cloudflare' ? 'rgba(99,102,241,0.2)' : 'transparent'}; color:${_imgGenTab === 'cloudflare' ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-size:0.8rem; font-weight:600;">
                     <i class="fa-solid fa-cloud"></i> Cloudflare ${!hasCloudflare ? '<span style="font-size:0.6rem; opacity:0.5;">(no url)</span>' : ''}
+                </button>
+                <button class="img-src-tab ${_imgGenTab === 'pollinations' ? 'active' : ''}" onclick="switchImgGenTab('pollinations', ${itemIndex})" style="padding:6px 12px; border:none; border-radius:8px 8px 0 0; background:${_imgGenTab === 'pollinations' ? 'rgba(99,102,241,0.2)' : 'transparent'}; color:${_imgGenTab === 'pollinations' ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-size:0.8rem; font-weight:600;">
+                    <i class="fa-solid fa-seedling"></i> Pollinations ${!hasPollinations ? '<span style="font-size:0.6rem; opacity:0.5;">(no key)</span>' : ''}
                 </button>
                 <button class="img-src-tab ${_imgGenTab === 'gemini' ? 'active' : ''}" onclick="switchImgGenTab('gemini', ${itemIndex})" style="padding:6px 12px; border:none; border-radius:8px 8px 0 0; background:${_imgGenTab === 'gemini' ? 'rgba(99,102,241,0.2)' : 'transparent'}; color:${_imgGenTab === 'gemini' ? 'var(--accent-color)' : 'var(--text-secondary)'}; cursor:pointer; font-size:0.8rem; font-weight:600;">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> Gemini ${!hasGeminiKey ? '<span style="font-size:0.6rem; opacity:0.5;">(no key)</span>' : ''}
@@ -574,6 +656,36 @@ window.openPollinationsGenerator = (itemIndex) => {
 
                 <label style="font-size:0.8rem; color:#aaa;">Stile</label>
                 <div id="cloudflare-styles" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+                    ${POLL_STYLES.map(s => `
+                        <div class="poll-style-btn" data-style-id="${s.id}" onclick="selectPollStyle(this)"
+                             style="border-color:${s.color}40;">
+                            <i class="fa-solid ${s.icon}" style="color:${s.color};"></i> ${s.label}
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+
+            <!-- Pollinations tab -->
+            <div id="img-tab-pollinations" style="${_imgGenTab !== 'pollinations' ? 'display:none;' : ''}">
+                <div style="background:rgba(244,114,182,0.1); border:1px solid rgba(244,114,182,0.3); border-radius:10px; padding:6px 10px; margin-bottom:10px; font-size:0.75rem; color:#f9a8d4;">
+                    <i class="fa-solid fa-seedling"></i> Pollinations.ai &mdash; Z-Image Turbo e altri modelli (gratis senza carta con chiave da <b>enter.pollinations.ai</b>).
+                </div>
+                <label style="font-size:0.8rem; color:#aaa;">Modello</label>
+                ${_pollModelSelectHtml('pollinations-model-single')}
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <label style="font-size:0.8rem; color:#aaa;">Prompt</label>
+                    <button onclick="pollPreviewTranslation()" title="Traduci il prompt in inglese per correggerlo" style="background:none; border:none; color:var(--accent-color); font-size:0.72rem; cursor:pointer; padding:2px 4px;">
+                        <i class="fa-solid fa-language"></i> Traduci/correggi
+                    </button>
+                </div>
+                <textarea id="pollinations-prompt" rows="2" style="width:100%; padding:10px; border-radius:10px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.95rem; resize:vertical; font-family:inherit; margin-bottom:6px;">${escapeHtml(item.label)}</textarea>
+                <label style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:#aaa; margin-bottom:10px; cursor:pointer;">
+                    <input type="checkbox" id="pollinations-autotranslate" checked style="width:15px; height:15px; accent-color:var(--accent-color);">
+                    Traduci automaticamente in inglese prima di generare
+                </label>
+
+                <label style="font-size:0.8rem; color:#aaa;">Stile</label>
+                <div id="pollinations-styles" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
                     ${POLL_STYLES.map(s => `
                         <div class="poll-style-btn" data-style-id="${s.id}" onclick="selectPollStyle(this)"
                              style="border-color:${s.color}40;">
@@ -699,7 +811,7 @@ window.openPollinationsGenerator = (itemIndex) => {
 
 window.switchImgGenTab = (tab, itemIndex) => {
     _imgGenTab = tab;
-    ['pixabay', 'arasaac', 'openverse', 'cloudflare', 'gemini', 'nvidia', 'apple'].forEach(t => {
+    ['pixabay', 'arasaac', 'openverse', 'cloudflare', 'pollinations', 'gemini', 'nvidia', 'apple'].forEach(t => {
         const el = document.getElementById('img-tab-' + t);
         if (el) el.style.display = t === tab ? '' : 'none';
     });
@@ -914,23 +1026,25 @@ window.selectArasaacImage = async (itemIndex, resultIndex) => {
 
 // Translate the current prompt into English and put it back in the textarea
 // so the clinician can correct it before generating. Disables auto-translate.
-window.cfPreviewTranslation = async () => {
-    const promptEl = document.getElementById('cloudflare-prompt');
+async function _previewPromptTranslation(promptId, autoTranslateId, iconSelector) {
+    const promptEl = document.getElementById(promptId);
     const prompt = promptEl?.value?.trim();
     if (!prompt) { alert('Inserisci un prompt da tradurre.'); return; }
-    const btnSpinTarget = document.querySelector('#img-tab-cloudflare .fa-language');
+    const btnSpinTarget = document.querySelector(iconSelector);
     if (btnSpinTarget) btnSpinTarget.classList.add('fa-spin');
     try {
         const translated = await translateSingleLabel(prompt);
         promptEl.value = translated;
-        const cb = document.getElementById('cf-autotranslate');
+        const cb = document.getElementById(autoTranslateId);
         if (cb) cb.checked = false; // what you see is now what gets sent
     } catch (e) {
         alert('Traduzione fallita: ' + e.message);
     } finally {
         if (btnSpinTarget) btnSpinTarget.classList.remove('fa-spin');
     }
-};
+}
+window.cfPreviewTranslation = () => _previewPromptTranslation('cloudflare-prompt', 'cf-autotranslate', '#img-tab-cloudflare .fa-language');
+window.pollPreviewTranslation = () => _previewPromptTranslation('pollinations-prompt', 'pollinations-autotranslate', '#img-tab-pollinations .fa-language');
 
 window.checkAppleServerBtn = async () => {
     const inp = document.getElementById('apple-server-url');
@@ -953,10 +1067,11 @@ window.runImageGeneration = async (itemIndex) => {
     const isGemini = tab === 'gemini';
     const isNvidia = tab === 'nvidia';
     const isApple = tab === 'apple';
-    const promptEl = document.getElementById(isGemini ? 'gemini-prompt' : isNvidia ? 'nvidia-prompt' : isApple ? 'apple-prompt' : 'cloudflare-prompt');
+    const isPoll = tab === 'pollinations';
+    const promptEl = document.getElementById(isGemini ? 'gemini-prompt' : isNvidia ? 'nvidia-prompt' : isApple ? 'apple-prompt' : isPoll ? 'pollinations-prompt' : 'cloudflare-prompt');
     const prompt = promptEl?.value?.trim();
     if (!prompt) { alert('Inserisci un prompt.'); return; }
-    const autoTranslate = document.getElementById(isGemini ? 'gemini-autotranslate' : isNvidia ? 'nvidia-autotranslate' : isApple ? 'apple-autotranslate' : 'cf-autotranslate')?.checked !== false;
+    const autoTranslate = document.getElementById(isGemini ? 'gemini-autotranslate' : isNvidia ? 'nvidia-autotranslate' : isApple ? 'apple-autotranslate' : isPoll ? 'pollinations-autotranslate' : 'cf-autotranslate')?.checked !== false;
     if (isApple) {
         const inp = document.getElementById('apple-server-url');
         if (inp) saveAppleImageServerUrl(inp.value);
@@ -977,7 +1092,7 @@ window.runImageGeneration = async (itemIndex) => {
 
     try {
         const finalPrompt = autoTranslate ? await translateSingleLabel(prompt) : prompt;
-        document.getElementById('poll-status-text').textContent = `Generazione in corso (${isGemini ? 'Nano Banana 2 Lite' : isNvidia ? 'NVIDIA' : isApple ? 'Apple Mac' : 'Cloudflare Flux'})...`;
+        document.getElementById('poll-status-text').textContent = `Generazione in corso (${isGemini ? 'Nano Banana 2 Lite' : isNvidia ? 'NVIDIA' : isApple ? 'Apple Mac' : isPoll ? 'Pollinations' : 'Cloudflare Flux'})...`;
 
         const imageUrl = isGemini
             ? await generateGeminiImage(finalPrompt, _pollSelectedStyle)
@@ -985,7 +1100,9 @@ window.runImageGeneration = async (itemIndex) => {
                 ? await generateNvidiaImage(finalPrompt, _pollSelectedStyle)
                 : isApple
                     ? await generateAppleImage(finalPrompt, _pollSelectedStyle)
-                    : await generateCloudflareImage(finalPrompt, _pollSelectedStyle);
+                    : isPoll
+                        ? await generatePollinationsImage(finalPrompt, _pollSelectedStyle)
+                        : await generateCloudflareImage(finalPrompt, _pollSelectedStyle);
         _pollLastImageUrl = imageUrl;
 
         document.getElementById('poll-preview-img').src = imageUrl;
@@ -1056,9 +1173,12 @@ window.openBulkPollinations = () => {
 
     const hasPixabay = !!getPixabayApiKey();
     const hasCloudflare = !!getCloudflareWorkerUrl();
+    const hasPollinations = !!getPollinationsApiKey();
     const hasGeminiKey = typeof getGeminiApiKey === 'function' && !!getGeminiApiKey();
     const hasNvidiaKey = typeof getNvidiaApiKey === 'function' && !!getNvidiaApiKey();
     const hasAppleUrl = !!getAppleImageServerUrl();
+    const bulkDefaultEngine = hasCloudflare ? 'cloudflare' : hasPollinations ? 'pollinations' : hasGeminiKey ? 'gemini' : hasNvidiaKey ? 'nvidia' : hasPixabay ? 'pixabay' : 'arasaac';
+    const bulkUsesStyles = bulkDefaultEngine === 'cloudflare' || bulkDefaultEngine === 'pollinations' || bulkDefaultEngine === 'gemini' || bulkDefaultEngine === 'nvidia';
 
     modal.innerHTML = `
         <div style="width:100%; max-width:500px; background:var(--modal-bg); border-radius:16px; border:1px solid var(--glass-border); padding:24px; max-height:90vh; overflow-y:auto;">
@@ -1069,18 +1189,24 @@ window.openBulkPollinations = () => {
 
             <label style="font-size:0.8rem; color:#aaa;">Sorgente immagini</label>
             <div style="display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap;">
-                ${hasCloudflare ? `<button class="btn btn-ghost bulk-engine-btn selected" data-engine="cloudflare" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-cloud"></i> Cloudflare Flux</button>` : ''}
-                ${hasGeminiKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare ? 'selected' : ''}" data-engine="gemini" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Gratis con i crediti di prova Google (~8.800 immagini). Vedi guida in Impostazioni > API."><i class="fa-solid fa-wand-magic-sparkles"></i> Nano Banana</button>` : ''}
-                ${hasNvidiaKey ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="nvidia" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="NVIDIA build.nvidia.com — gratis, ~40 immagini/min. Modello scelto in Impostazioni > API (consigliati: FLUX.2 Klein 4B veloce, FLUX.3 Image Klein qualità)."><i class="fa-solid fa-microchip"></i> NVIDIA</button>` : ''}
+                ${hasCloudflare ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'cloudflare' ? 'selected' : ''}" data-engine="cloudflare" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-cloud"></i> Cloudflare Flux</button>` : ''}
+                ${hasPollinations ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'pollinations' ? 'selected' : ''}" data-engine="pollinations" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-seedling"></i> Pollinations</button>` : ''}
+                ${hasGeminiKey ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'gemini' ? 'selected' : ''}" data-engine="gemini" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Gratis con i crediti di prova Google (~8.800 immagini). Vedi guida in Impostazioni > API."><i class="fa-solid fa-wand-magic-sparkles"></i> Nano Banana</button>` : ''}
+                ${hasNvidiaKey ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'nvidia' ? 'selected' : ''}" data-engine="nvidia" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="NVIDIA build.nvidia.com — gratis, ~40 immagini/min. Modello scelto in Impostazioni > API (consigliati: FLUX.2 Klein 4B veloce, FLUX.3 Image Klein qualità)."><i class="fa-solid fa-microchip"></i> NVIDIA</button>` : ''}
                 ${hasAppleUrl ? `<button class="btn btn-ghost bulk-engine-btn" data-engine="apple" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Apple ImageCreator locale su Mac"><i class="fa-brands fa-apple"></i> Apple Mac</button>` : ''}
-                ${hasPixabay ? `<button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasGeminiKey ? 'selected' : ''}" data-engine="pixabay" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-search"></i> Pixabay</button>` : ''}
-                <button class="btn btn-ghost bulk-engine-btn ${!hasCloudflare && !hasPixabay ? 'selected' : ''}" data-engine="arasaac" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-icons"></i> ARASAAC</button>
+                ${hasPixabay ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'pixabay' ? 'selected' : ''}" data-engine="pixabay" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-search"></i> Pixabay</button>` : ''}
+                <button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'arasaac' ? 'selected' : ''}" data-engine="arasaac" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-icons"></i> ARASAAC</button>
                 <button class="btn btn-ghost bulk-engine-btn" data-engine="openverse" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-images"></i> Openverse</button>
             </div>
 
-            <div id="bulk-cf-model-section" style="${hasCloudflare ? '' : 'display:none;'}">
+            <div id="bulk-cf-model-section" style="${bulkDefaultEngine === 'cloudflare' ? '' : 'display:none;'}">
                 <label style="font-size:0.8rem; color:#aaa;">Modello Cloudflare</label>
                 ${_cfModelSelectHtml('cf-model-bulk')}
+            </div>
+
+            <div id="bulk-poll-model-section" style="${bulkDefaultEngine === 'pollinations' ? '' : 'display:none;'}">
+                <label style="font-size:0.8rem; color:#aaa;">Modello Pollinations</label>
+                ${_pollModelSelectHtml('poll-model-bulk')}
             </div>
 
             <label style="font-size:0.8rem; color:#aaa;">Quali item?</label>
@@ -1093,7 +1219,7 @@ window.openBulkPollinations = () => {
                 </button>
             </div>
 
-            <div id="bulk-styles-section" style="${hasCloudflare ? '' : 'display:none;'}">
+            <div id="bulk-styles-section" style="${bulkUsesStyles ? '' : 'display:none;'}">
                 <label style="font-size:0.8rem; color:#aaa;">Stili da randomizzare <span style="opacity:0.5;">(per generazione AI)</span></label>
                 <div id="bulk-poll-styles" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:16px;">
                     ${POLL_STYLES.map(s => {
@@ -1142,9 +1268,12 @@ window.selectBulkEngine = (el) => {
     el.classList.add('selected');
     const engine = el.dataset.engine;
     const isCf = engine === 'cloudflare';
-    const usesStyles = isCf || engine === 'gemini' || engine === 'nvidia' || engine === 'apple'; // AI generators use style prompts
+    const isPoll = engine === 'pollinations';
+    const usesStyles = isCf || isPoll || engine === 'gemini' || engine === 'nvidia' || engine === 'apple'; // AI generators use style prompts
     const cfSection = document.getElementById('bulk-cf-model-section');
     if (cfSection) cfSection.style.display = isCf ? '' : 'none';
+    const pollSection = document.getElementById('bulk-poll-model-section');
+    if (pollSection) pollSection.style.display = isPoll ? '' : 'none';
     const stylesSection = document.getElementById('bulk-styles-section');
     if (stylesSection) stylesSection.style.display = usesStyles ? '' : 'none';
 };
@@ -1165,7 +1294,7 @@ window.runBulkPollGeneration = async () => {
     const engine = document.querySelector('.bulk-engine-btn.selected')?.dataset?.engine || (getCloudflareWorkerUrl() ? 'cloudflare' : 'pixabay');
 
     const selectedStyles = [];
-    if (engine === 'cloudflare' || engine === 'gemini' || engine === 'nvidia' || engine === 'apple') {
+    if (engine === 'cloudflare' || engine === 'pollinations' || engine === 'gemini' || engine === 'nvidia' || engine === 'apple') {
         document.querySelectorAll('#bulk-poll-styles .poll-style-btn.selected').forEach(btn => {
             selectedStyles.push(btn.dataset.styleId);
         });
@@ -1246,6 +1375,8 @@ window.runBulkPollGeneration = async () => {
                 } else {
                     throw new Error('Nessun pittogramma');
                 }
+            } else if (engine === 'pollinations') {
+                imageUrl = await generatePollinationsImage(translatedLabel, randomStyle);
             } else if (engine === 'gemini') {
                 imageUrl = await generateGeminiImage(translatedLabel, randomStyle);
             } else if (engine === 'nvidia') {

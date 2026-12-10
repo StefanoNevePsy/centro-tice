@@ -170,14 +170,67 @@
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Pollinations.ai (https://gen.pollinations.ai/v1/images/generations, Bearer sk_/pk_, CORS aperto)
+  // Risposta OpenAI-compatibile: { data: [{ b64_json }] } (o { image }). Modello predefinito: Z-Image Turbo.
+  // ---------------------------------------------------------------------------------------------
+  const POLLINATIONS_BASE = 'https://gen.pollinations.ai/v1/images/generations';
+  const POLLINATIONS_MODELLI = [
+    { id: 'tongyi-mai/z-image-turbo', ruolo: 'veloce', riferimento: false, etichetta: 'Z-Image Turbo — consigliato (veloce, nitido, ~0,004 pollen)' },
+    { id: 'black-forest-labs/flux.2-klein-4b', ruolo: 'qualita', riferimento: false, etichetta: 'FLUX.2 Klein 4B — consigliato (qualità, ~0,005 pollen)' },
+    { id: 'black-forest-labs/flux.1-schnell', ruolo: null, riferimento: false, etichetta: 'FLUX.1 Schnell — economico (~0,002 pollen)' },
+    { id: 'black-forest-labs/flux.1.1-pro', ruolo: null, riferimento: false, etichetta: 'FLUX 1.1 Pro — alta qualità (~0,03 pollen)' }
+  ];
+  const POLLINATIONS_PREDEFINITO = 'tongyi-mai/z-image-turbo';
+  const modelloPollinations = (id) => POLLINATIONS_MODELLI.find((m) => m.id === id) || null;
+
+  function pollinationsCorpo(id, prompt, o) {
+    o = o || {};
+    const w = o.width || 1024, h = o.height || 1024;
+    const seed = o.seed != null ? o.seed : nuovoSeme();
+    return {
+      model: id || POLLINATIONS_PREDEFINITO,
+      prompt: tronca(prompt, 4000),
+      size: w + 'x' + h,
+      n: 1,
+      seed,
+      response_format: 'b64_json'
+    };
+  }
+  function pollinationsRichiesta(id, prompt, chiave, o) {
+    return {
+      url: POLLINATIONS_BASE,
+      metodo: 'POST',
+      intestazioni: { 'Authorization': 'Bearer ' + chiave, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      corpo: pollinationsCorpo(id, prompt, o)
+    };
+  }
+  function pollinationsErrore(stato, dettaglio) {
+    const d = tronca(dettaglio, 300);
+    if (stato === 401 || stato === 403) return errore('chiave', 'Chiave Pollinations non valida o mancante: controllala in Impostazioni > Immagini.');
+    if (stato === 402 || /insufficient.*pollen|pollen.*exhausted|balance|quota|payment required/i.test(d)) return errore('quota', 'Credito Pollen esaurito su Pollinations: ricarica o attendi il rinnovo su enter.pollinations.ai.');
+    if (stato === 429) return errore('limite', 'Troppe richieste a Pollinations: aspetta un momento e riprova.');
+    if (stato === 404 || /model.*not found|unknown model|invalid model/i.test(d)) return errore('modello', 'Il modello scelto non è disponibile su Pollinations: scegline un altro nelle Impostazioni.');
+    if (/nsfw|safety|content.*filter|moderat|policy/i.test(d)) return errore('filtro', 'Pollinations ha bloccato l\'immagine con il suo filtro: cambia un po\' la descrizione.');
+    if (stato >= 500) return errore('server', 'Pollinations non risponde in questo momento (' + stato + '): riprova tra poco.');
+    return errore('altro', 'Errore Pollinations (' + stato + '): ' + d);
+  }
+  function pollinationsRisposta(dati) {
+    if (dati && dati.error) throw pollinationsErrore(500, typeof dati.error === 'string' ? dati.error : (dati.error.message || JSON.stringify(dati.error)));
+    const b64 = (dati && dati.data && dati.data[0] && dati.data[0].b64_json) || (dati && dati.image);
+    if (!b64 || typeof b64 !== 'string') throw errore('altro', 'Risposta Pollinations senza immagine.');
+    return b64.startsWith('data:') ? b64 : 'data:' + mimeDa(b64) + ';base64,' + b64;
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Preferenze salvate: i modelli ritirati passano a uno esistente. `mem` ha getItem/setItem (localStorage).
   // ---------------------------------------------------------------------------------------------
   function migraPreferenze(mem) {
-    const out = { nvidia: null, cloudflare: null };
-    let n = null, c = null;
-    try { n = mem.getItem('nvidia_image_model'); c = mem.getItem('cloudflare_model'); } catch (e) { return out; }
+    const out = { nvidia: null, cloudflare: null, pollinations: null };
+    let n = null, c = null, p = null;
+    try { n = mem.getItem('nvidia_image_model'); c = mem.getItem('cloudflare_model'); p = mem.getItem('pollinations_model'); } catch (e) { return out; }
     if (n && NVIDIA_RITIRATI[n]) { out.nvidia = { da: n, a: NVIDIA_RITIRATI[n] }; try { mem.setItem('nvidia_image_model', NVIDIA_RITIRATI[n]); mem.setItem('nvidia_image_model_migrato', n); } catch (e) { /* niente */ } }
     if (c && !modelloCloudflare(c)) { out.cloudflare = { da: c, a: CLOUDFLARE_PREDEFINITO }; try { mem.setItem('cloudflare_model', CLOUDFLARE_PREDEFINITO); } catch (e) { /* niente */ } }
+    if (p && !modelloPollinations(p)) { out.pollinations = { da: p, a: POLLINATIONS_PREDEFINITO }; try { mem.setItem('pollinations_model', POLLINATIONS_PREDEFINITO); } catch (e) { /* niente */ } }
     return out;
   }
   // gli slug personalizzati ritirati si tolgono dall'elenco dell'utente
@@ -358,6 +411,7 @@
     errore, nuovoSeme, soloBase64, mimeDa,
     NVIDIA_BASE, NVIDIA_MODELLI, NVIDIA_RITIRATI, NVIDIA_PREDEFINITO, modelloNvidia, nvidiaCorpo, nvidiaRichiesta, nvidiaRisposta, nvidiaErrore,
     CLOUDFLARE_MODELLI, CLOUDFLARE_PREDEFINITO, modelloCloudflare, cloudflareCorpo, cloudflareRichiesta, cloudflareRisposta, cloudflareErrore,
+    POLLINATIONS_BASE, POLLINATIONS_MODELLI, POLLINATIONS_PREDEFINITO, modelloPollinations, pollinationsCorpo, pollinationsRichiesta, pollinationsRisposta, pollinationsErrore,
     migraPreferenze, ripulisciPersonalizzati,
     VARIAZIONI, testoVariazione, testoCarta, tipoConcetto, personaDi, descriviConcetto, descrizioniConcetto, promptDescrizioni, pianifica, eseguiVarianti, limitaN
   };

@@ -124,6 +124,35 @@ prova('Cloudflare errori: quota (402, 429+testo, 4006), chiave (401/403), limite
   assert.strictEqual(A.cloudflareErrore(500, 'boh').tipo, 'server');
 });
 
+// ---- Pollinations.ai -------------------------------------------------------------------------------
+prova('catalogo Pollinations: predefinito Z-Image Turbo, modelli mappati, senza riferimento', () => {
+  assert.strictEqual(A.POLLINATIONS_PREDEFINITO, 'tongyi-mai/z-image-turbo');
+  assert.strictEqual(A.POLLINATIONS_MODELLI.find((m) => m.ruolo === 'veloce').id, 'tongyi-mai/z-image-turbo');
+  assert.strictEqual(A.POLLINATIONS_MODELLI.find((m) => m.ruolo === 'qualita').id, 'black-forest-labs/flux.2-klein-4b');
+  assert.ok(A.POLLINATIONS_MODELLI.every((m) => m.riferimento === false));
+  assert.ok(A.modelloPollinations('tongyi-mai/z-image-turbo'));
+  assert.strictEqual(A.modelloPollinations('inesistente'), null);
+});
+prova('Pollinations richiesta/risposta/errori: URL, Bearer, b64_json, data URI, errori tipizzati', () => {
+  const rq = A.pollinationsRichiesta('tongyi-mai/z-image-turbo', 'a cat', 'sk_prova', { seed: 12, width: 512, height: 512 });
+  assert.strictEqual(rq.url, 'https://gen.pollinations.ai/v1/images/generations');
+  assert.strictEqual(rq.metodo, 'POST');
+  assert.strictEqual(rq.intestazioni.Authorization, 'Bearer sk_prova');
+  assert.deepStrictEqual(rq.corpo, { model: 'tongyi-mai/z-image-turbo', prompt: 'a cat', size: '512x512', n: 1, seed: 12, response_format: 'b64_json' });
+  assert.strictEqual(A.pollinationsCorpo('tongyi-mai/z-image-turbo', 'p'.repeat(5000)).prompt.length, 4000);
+  assert.strictEqual(A.pollinationsRisposta({ data: [{ b64_json: B64_JPEG }] }), 'data:image/jpeg;base64,' + B64_JPEG);
+  assert.strictEqual(A.pollinationsRisposta({ data: [{ b64_json: 'data:image/png;base64,' + B64_PNG }] }), 'data:image/png;base64,' + B64_PNG);
+  assert.throws(() => A.pollinationsRisposta({}), /senza immagine/);
+  let e = null; try { A.pollinationsRisposta({ error: { message: 'Insufficient pollen balance' } }); } catch (x) { e = x; }
+  assert.ok(e && e.tipo === 'quota');
+  assert.strictEqual(A.pollinationsErrore(401, 'Unauthorized').tipo, 'chiave');
+  assert.strictEqual(A.pollinationsErrore(402, 'Payment required').tipo, 'quota');
+  assert.strictEqual(A.pollinationsErrore(429, 'Too many').tipo, 'limite');
+  assert.strictEqual(A.pollinationsErrore(404, 'Model not found').tipo, 'modello');
+  assert.strictEqual(A.pollinationsErrore(400, 'NSFW content filter').tipo, 'filtro');
+  assert.strictEqual(A.pollinationsErrore(503, 'Down').tipo, 'server');
+});
+
 // ---- Preferenze salvate ----------------------------------------------------------------------------
 prova('migrazione: un modello NVIDIA ritirato passa a uno esistente e si ricorda il vecchio; i validi restano', () => {
   const m = memoria({ nvidia_image_model: 'black-forest-labs/flux.2-dev', cloudflare_model: '@cf/black-forest-labs/flux-2-klein-9b' });
@@ -135,7 +164,8 @@ prova('migrazione: un modello NVIDIA ritirato passa a uno esistente e si ricorda
   assert.strictEqual(k.getItem('nvidia_image_model'), 'black-forest-labs/flux-3-image-klein');
   const ok1 = memoria({ nvidia_image_model: 'black-forest-labs/flux.1-schnell' }); assert.strictEqual(A.migraPreferenze(ok1).nvidia, null); assert.strictEqual(ok1.getItem('nvidia_image_model'), 'black-forest-labs/flux.1-schnell');
   const cf = memoria({ cloudflare_model: '@cf/vecchio/inesistente' }); assert.ok(A.migraPreferenze(cf).cloudflare); assert.strictEqual(cf.getItem('cloudflare_model'), A.CLOUDFLARE_PREDEFINITO);
-  assert.deepStrictEqual(A.migraPreferenze(memoria({})), { nvidia: null, cloudflare: null });
+  const pl = memoria({ pollinations_model: 'vecchio/inesistente' }); assert.ok(A.migraPreferenze(pl).pollinations); assert.strictEqual(pl.getItem('pollinations_model'), A.POLLINATIONS_PREDEFINITO);
+  assert.deepStrictEqual(A.migraPreferenze(memoria({})), { nvidia: null, cloudflare: null, pollinations: null });
   assert.deepStrictEqual(A.ripulisciPersonalizzati(['qwen/qwen-image', 'black-forest-labs/flux.2-dev', 7]), ['qwen/qwen-image']);
 });
 
@@ -300,6 +330,24 @@ prova('pollinations.js: Cloudflare invia JSON al Worker (modello, steps, seed, r
   assert.ok((await tipo(401, { error: 'Unauthorized' })).startsWith('chiave|'));
   assert.ok((await tipo(200, {})).startsWith('altro|Nessuna immagine'));
   await assert.rejects(() => ev(ambiente({}), "generateCloudflareImage('x')"), (e) => e.tipo === 'chiave' && /Worker URL non configurato/.test(e.message));
+});
+prova('pollinations.js: generatePollinationsImage invia Z-Image Turbo con Bearer e gestisce errori', async () => {
+  const sb = ambiente({ pollinations_api_key: 'sk_test_123' });
+  sb.risposte.push({ stato: 200, json: { data: [{ b64_json: B64_PNG }] } });
+  const url = await ev(sb, "generatePollinationsImage('a red apple', 'realistic', { seed: 77 })");
+  const c = sb.chiamate[0];
+  assert.strictEqual(c.url, 'https://gen.pollinations.ai/v1/images/generations');
+  assert.strictEqual(c.intestazioni.Authorization, 'Bearer sk_test_123');
+  assert.strictEqual(c.corpo.model, 'tongyi-mai/z-image-turbo');
+  assert.strictEqual(c.corpo.seed, 77);
+  assert.strictEqual(c.corpo.response_format, 'b64_json');
+  assert.ok(/a red apple, isolated on pure white background/.test(c.corpo.prompt) && /realistic photograph/.test(c.corpo.prompt));
+  assert.ok(url.startsWith('data:image/png;base64,'));
+  sb.risposte.push({ stato: 401, json: { error: { message: 'Invalid API key' } } });
+  await assert.rejects(() => ev(sb, "generatePollinationsImage('x')"), (e) => e.tipo === 'chiave');
+  sb.risposte.push({ stato: 402, json: { error: { message: 'Insufficient pollen' } } });
+  await assert.rejects(() => ev(sb, "generatePollinationsImage('x')"), (e) => e.tipo === 'quota');
+  await assert.rejects(() => ev(ambiente({}), "generatePollinationsImage('x')"), (e) => e.tipo === 'chiave' && /Pollinations non configurata/.test(e.message));
 });
 
 // ---- Il Worker Cloudflare (codice incollato dall'utente), con un binding AI finto --------------------------

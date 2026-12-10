@@ -24,6 +24,7 @@
     function motoriDisponibili() {
         const m = [];
         if (typeof getCloudflareWorkerUrl === 'function' && getCloudflareWorkerUrl()) m.push({ id: 'cloudflare', nome: 'Cloudflare' });
+        if (typeof getPollinationsApiKey === 'function' && getPollinationsApiKey()) m.push({ id: 'pollinations', nome: 'Pollinations (Z-Image)' });
         if (typeof getNvidiaApiKey === 'function' && getNvidiaApiKey()) m.push({ id: 'nvidia', nome: 'NVIDIA' });
         if (typeof getGeminiApiKey === 'function' && getGeminiApiKey()) m.push({ id: 'gemini', nome: 'Gemini (Nano Banana)' });
         if (typeof getAppleImageServerUrl === 'function' && getAppleImageServerUrl()) m.push({ id: 'apple', nome: 'Apple Mac (locale)' });
@@ -33,6 +34,9 @@
         if (motore === 'cloudflare') {
             return A.CLOUDFLARE_MODELLI.map((m) => ({ id: m.value, etichetta: m.etichetta, ruolo: m.ruolo, riferimento: m.riferimento, neuroni: m.neuroni || 0 }));
         }
+        if (motore === 'pollinations') {
+            return A.POLLINATIONS_MODELLI.map((m) => ({ id: m.id, etichetta: m.etichetta, ruolo: m.ruolo, riferimento: !!m.riferimento, neuroni: 0 }));
+        }
         if (motore === 'nvidia') {
             return getNvidiaAvailableImageModels().map((m) => ({ id: m.id, etichetta: m.label, ruolo: m.ruolo || null, riferimento: !!m.riferimento, neuroni: 0 }));
         }
@@ -41,7 +45,7 @@
         }
         return [{ id: 'gemini', etichetta: 'Nano Banana 2 Lite (a pagamento)', ruolo: null, riferimento: false, neuroni: 0 }];
     }
-    const modelloCorrente = (motore) => (motore === 'cloudflare' ? getCloudflareModel() : motore === 'nvidia' ? getNvidiaImageModel() : motore === 'apple' ? 'image-creator' : 'gemini');
+    const modelloCorrente = (motore) => (motore === 'cloudflare' ? getCloudflareModel() : motore === 'pollinations' ? getPollinationsModel() : motore === 'nvidia' ? getNvidiaImageModel() : motore === 'apple' ? 'image-creator' : 'gemini');
 
     // ---- gruppi (una carta ciascuno) -------------------------------------------------------------
     function gruppiDa(indiciPerGruppo) {
@@ -116,7 +120,7 @@
                     ${typeof removeBackground === 'function' ? `<label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--text-primary); cursor:pointer;"><input type="checkbox" id="vai-scontorno" style="width:16px; height:16px; accent-color:var(--accent-color);"> Scontorna dopo</label>` : ''}
                 </div>
                 <p id="vai-stima" style="font-size:0.74rem; color:var(--text-secondary); margin:10px 0 0; min-height:1em;"></p>
-            </div>` : `<p style="color:var(--warning-color); font-size:0.85rem;"><i class="fa-solid fa-triangle-exclamation"></i> Nessun generatore configurato: aggiungi l&rsquo;URL del Worker Cloudflare o una chiave NVIDIA/Gemini in Impostazioni.</p>`}
+            </div>` : `<p style="color:var(--warning-color); font-size:0.85rem;"><i class="fa-solid fa-triangle-exclamation"></i> Nessun generatore configurato: aggiungi l&rsquo;URL del Worker Cloudflare o una chiave Pollinations/NVIDIA/Gemini in Impostazioni.</p>`}
             <div id="vai-avanz" style="display:none; margin-top:12px;">
                 <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:var(--text-primary); margin-bottom:6px;"><span id="vai-avanz-testo">Generazione in corso...</span><span id="vai-avanz-n">0/0</span></div>
                 <div style="width:100%; height:6px; background:rgba(var(--ink-rgb),0.1); border-radius:3px; overflow:hidden;"><div id="vai-barra" style="width:0%; height:100%; background:var(--accent-color); transition:width 0.3s;"></div></div>
@@ -337,6 +341,7 @@
                         if (r.avviso && !avvisoRif) { avvisoRif = r.avviso; riga('var(--warning-color)', 'fa-triangle-exclamation', r.avviso); }
                         return r.dataUrl;
                     }
+                    if (motore === 'pollinations') return generatePollinationsImage(testo, idStile, { model: modello, seed: c.seme });
                     if (motore === 'nvidia') return generateNvidiaImage(testo, idStile, { model: modello, seed: c.seme });
                     if (motore === 'apple') return generateAppleImage(testo, idStile);
                     return generateGeminiImage(testo, idStile);

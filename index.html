@@ -582,6 +582,16 @@
                     <a href="#" onclick="showCloudflareInstructions(); return false;" style="color:var(--accent-color); display:block; margin-top:6px;"><i class="fa-solid fa-circle-info"></i> Come configurare il Worker (10 minuti)</a>
                 </p>
 
+                <h4 style="margin:18px 0 10px; color:#f472b6;"><i class="fa-solid fa-seedling"></i> Pollinations.ai (Z-Image Turbo)</h4>
+                <label class="modal-label">API Key Pollinations <span class="modal-label-sm">(gratuita, senza carta)</span></label>
+                <input type="password" id="pollinations-api-key" placeholder="sk_... oppure pk_...">
+                <label class="modal-label" style="margin-top:10px;">Modello immagine</label>
+                <select id="pollinations-model" onchange="setPollinationsModel(this.value)"></select>
+                <p class="modal-hint">
+                    Genera immagini direttamente dal browser usando <b>Z-Image Turbo</b> e altri modelli tramite crediti Pollen gratuiti.
+                    <a href="https://enter.pollinations.ai/keys" target="_blank" style="color:var(--accent-color); display:block; margin-top:4px;">Ottieni chiave gratuita su enter.pollinations.ai &rarr;</a>
+                </p>
+
                 <h4 style="margin:18px 0 10px; color:#a78bfa;"><i class="fa-solid fa-robot"></i> Scontorno AI</h4>
                 <p class="modal-hint" id="ai-engine-caps" style="margin-bottom:8px;"></p>
                 <label class="modal-label">Motore</label>
