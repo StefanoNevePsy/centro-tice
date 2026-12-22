@@ -84,6 +84,8 @@ const AZIONI_NATIVE = new Set([
   'materiali.rifiuta',
   'modalita.leggi',
   'turni.leggi',
+  'chiaviAi.leggi',
+  'chiaviAi.salva',
   'persone.elenco',
 ]);
 
@@ -1202,6 +1204,32 @@ async function gestisciNativa(richiesta, env) {
     return x
       ? { chiave: d.chiave, version: x.version, busta: x.busta, aggiornato: x.aggiornato, aggiornatoDa: x.aggiornatoDa }
       : { chiave: d.chiave, version: 0, busta: null };
+  }
+
+  if (azione === 'chiaviAi.leggi') {
+    const x = await readJsonFile('_config/chiavi-ai.json', env, tok);
+    return x
+      ? { schema: SCHEMA, version: x.version || 0, busta: x.busta || null, aggiornato: x.aggiornato || null, aggiornatoDa: x.aggiornatoDa || null }
+      : { schema: SCHEMA, version: 0, busta: null };
+  }
+
+  if (azione === 'chiaviAi.salva') {
+    if (!permessi(u).gestisciAccessi) throw new ErroreCustode('vietato', 'Solo gli amministratori possono aggiornare le chiavi AI del centro.');
+    const b = d.busta;
+    if (!b || typeof b !== 'object' || b.v !== 1 || b.alg !== 'A256GCM' || typeof b.kid !== 'string' || !b.kid ||
+        typeof b.iv !== 'string' || !b.iv || typeof b.dati !== 'string' || !b.dati || b.dati.length > 65536) {
+      throw new ErroreCustode('richiesta-non-valida', 'busta non valida o in chiaro.');
+    }
+    const prev = await readJsonFile('_config/chiavi-ai.json', env, tok);
+    const n = {
+      schema: SCHEMA,
+      version: ((prev && prev.version) || 0) + 1,
+      busta: { v: 1, alg: 'A256GCM', kid: b.kid, iv: b.iv, comp: b.comp === 'gzip' ? 'gzip' : 'no', dati: b.dati },
+      aggiornato: new Date().toISOString(),
+      aggiornatoDa: u.email,
+    };
+    await writeJsonFile('_config/chiavi-ai.json', n, env, tok);
+    return { version: n.version, aggiornato: n.aggiornato, aggiornatoDa: n.aggiornatoDa };
   }
 
   if (azione === 'persone.elenco') {

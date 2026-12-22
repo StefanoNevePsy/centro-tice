@@ -354,6 +354,11 @@ window.saveAllSettings = () => {
     const tdTimerCb = document.getElementById('setting-td-timer');
     if (tdTimerCb) localStorage.setItem('td_timer_visible', tdTimerCb.checked ? 'true' : 'false');
 
+    // Sync AI keys encrypted to the center (admins only)
+    if (window.TiceSync && TiceSync.pronto && TiceSync.pronto() && TiceSync.salvaChiaviAi && TiceSync.puo && TiceSync.puo('gestisciAccessi')) {
+        TiceSync.salvaChiaviAi().catch(() => {});
+    }
+
     closeSettings();
 };
 

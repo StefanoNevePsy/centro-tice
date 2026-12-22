@@ -71,6 +71,7 @@ var QT = (function () {
     versione: function (pid, v) { return 'Pazienti/' + pid + '/versioni/v' + ('00000000' + v).slice(-8) + '.json'; },
     indiceMateriali: 'Materiali/indice.json',
     modalita: '_config/modalita.json',
+    chiaviAi: '_config/chiavi-ai.json',
     specchio: '_config/specchio.json',
     turni: function (k, aula) { return aula && aula !== AULA_BASE ? 'Turni/' + aula + '/' + k + '.json' : 'Turni/' + k + '.json'; },
     cartellaImmagini: 'Materiali/immagini',
@@ -190,7 +191,7 @@ var QT = (function () {
     'paziente.crea': true, 'paziente.salva': true, 'paziente.archivia': true, 'paziente.condivisione': true,
     'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.pubblicaMolti': true, 'materiali.elimina': true,
     'materiali.proponi': true, 'materiali.approva': true, 'materiali.rifiuta': true, 'materiali.ripristina': true, 'accessi.salva': true,
-    'modalita.aggiorna': true, 'turni.salva': true, 'paziente.aula': true,
+    'modalita.aggiorna': true, 'turni.salva': true, 'chiaviAi.salva': true, 'paziente.aula': true,
   };
   var RE_RICHIESTA = /^[A-Za-z0-9_-]{8,64}$/;
   var QT_CHIAVE_STATO_REV = 'qt:stato:rev';
@@ -1850,6 +1851,25 @@ var QT = (function () {
         var n = { chiave: k, version: base + 1, busta: b, aggiornato: amb.ora(), aggiornatoDa: u.email };
         A.scriviJSON(P.turni(k, aula), n);
         return { chiave: k, version: n.version, aggiornato: n.aggiornato };
+      });
+    };
+
+    azioni['chiaviAi.leggi'] = function () {
+      var x = A.leggiJSON(P.chiaviAi);
+      return x
+        ? { schema: SCHEMA, version: x.version || 0, busta: x.busta || null, aggiornato: x.aggiornato || null, aggiornatoDa: x.aggiornatoDa || null }
+        : { schema: SCHEMA, version: 0, busta: null };
+    };
+    azioni['chiaviAi.salva'] = function (u, d) {
+      puo(u, 'gestisciAccessi');
+      var cfg = richiediCifratura();
+      var b = bustaV(d.busta, 65536, 'busta');
+      richiediChiaveAttuale(cfg, b);
+      return conLock(function () {
+        var prev = A.leggiJSON(P.chiaviAi);
+        var n = { schema: SCHEMA, version: ((prev && prev.version) || 0) + 1, busta: b, aggiornato: amb.ora(), aggiornatoDa: u.email };
+        A.scriviJSON(P.chiaviAi, n);
+        return { version: n.version, aggiornato: n.aggiornato, aggiornatoDa: n.aggiornatoDa };
       });
     };
 

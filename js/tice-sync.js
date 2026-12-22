@@ -754,12 +754,79 @@
         cambiato('pazienti'); cambiato('stato');
         return true;
     }
+    const CHIAVI_AI_CAMPI = ['gemini_api_key', 'pollinations_api_key', 'nvidia_api_key', 'cloudflare_worker_url', 'cloudflare_auth_token'];
+    const CHIAVI_AI_META = 'tice_chiavi_ai_condivise';
+    const AAD_CHIAVI_AI = 'tice:chiavi-ai';
+    let _chiaviAiCaricateKid = null;
+
+    function leggiChiaviAiLocali() {
+        const out = {};
+        for (const k of CHIAVI_AI_CAMPI) {
+            try {
+                const v = (localStorage.getItem(k) || '').trim();
+                if (v) out[k] = v;
+            } catch (e) { /* ignore */ }
+        }
+        return out;
+    }
+    function pulisciChiaviAiCondivise() {
+        try {
+            const raw = localStorage.getItem(CHIAVI_AI_META);
+            if (!raw) return;
+            const list = JSON.parse(raw);
+            if (Array.isArray(list)) {
+                list.forEach((k) => { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } });
+            }
+            localStorage.removeItem(CHIAVI_AI_META);
+        } catch (e) { /* ignore */ }
+    }
+    async function salvaChiaviAi(mappaOpz) {
+        if (!S.chiave || !S.cfg || !eAdmin()) return null;
+        const mappa = mappaOpz || leggiChiaviAiLocali();
+        const busta = await C.cifra(S.chiave, S.cfg.kid, mappa, AAD_CHIAVI_AI);
+        const r = await chiama('chiaviAi.salva', { busta });
+        try { localStorage.setItem(CHIAVI_AI_META, JSON.stringify(Object.keys(mappa))); } catch (e) { /* ignore */ }
+        return r;
+    }
+    async function caricaChiaviAi(forza) {
+        if (!S.chiave || !S.cfg) return false;
+        if (!forza && _chiaviAiCaricateKid === S.cfg.kid) return true;
+        _chiaviAiCaricateKid = S.cfg.kid;
+        try {
+            const r = await chiama('chiaviAi.leggi', {}, { tentativi: 2 });
+            if (r && r.busta) {
+                const dati = await C.decifra(chiavePer(r.busta), r.busta, AAD_CHIAVI_AI);
+                if (dati && typeof dati === 'object') {
+                    const applicate = [];
+                    for (const k of CHIAVI_AI_CAMPI) {
+                        if (typeof dati[k] === 'string' && dati[k].trim()) {
+                            try { localStorage.setItem(k, dati[k].trim()); applicate.push(k); } catch (e) { /* ignore */ }
+                        }
+                    }
+                    try { localStorage.setItem(CHIAVI_AI_META, JSON.stringify(applicate)); } catch (e) { /* ignore */ }
+                    return true;
+                }
+            } else if (eAdmin()) {
+                const loc = leggiChiaviAiLocali();
+                if (Object.keys(loc).length > 0) {
+                    await salvaChiaviAi(loc);
+                    return true;
+                }
+            }
+        } catch (e) {
+            _chiaviAiCaricateKid = null;
+        }
+        return false;
+    }
+
     async function cancellaDatiCentro() {
         for (const r of await tuttiRec()) { await togliLocale(r.id); await togliRec(r.id); }
         S.condivisi.clear(); S.coda.clear();
         await scriviMeta('coda', []);
         await scriviMeta('io', null);
         persone = []; await scriviMeta('persone', null);
+        pulisciChiaviAiCondivise();
+        _chiaviAiCaricateKid = null;
         await C.dimenticaTutto();
         S.chiave = null; S.chiavi = {}; S.io = null;
     }
@@ -886,7 +953,10 @@
         S.negato = null;
         aggiornaFase();
         if (S.cfg && !S.chiave) { await ottieniChiave(); aggiornaFase(); }
-        if (S.chiave) notificaChiave();
+        if (S.chiave) {
+            notificaChiave();
+            caricaChiaviAi().catch(() => {});
+        }
         else if (S.cfg) C.dispositivo().then((d) => chiama('dispositivo.registra', { id: d.id, nome: nomeDispositivo(), pubblica: d.pubblica })).catch(() => {});
         cambiato('stato');
         if (S.fase === 'pronto' && !senzaSincronizzare) sincronizza();
@@ -1266,7 +1336,7 @@
         avvia, sincronizza, condividi, condivisione, esci,
         info: (pid) => S.info[pid] || null, io: () => S.io,
         conRiservati: () => !!(S.io && (S.io.funzioni || []).indexOf('riservati') >= 0), creaChiave, inserisciChiave, cambiaChiave, mostraFrase, dispositivi, togliDispositivo, consegnaOra,
-        ripristina, versioni, anteprimaVersione, preparaCentro, eAdmin, leggiModalita, aggiornaModalita, leggiTurni, modificaTurni,
+        ripristina, versioni, anteprimaVersione, preparaCentro, eAdmin, leggiModalita, aggiornaModalita, leggiTurni, modificaTurni, salvaChiaviAi, caricaChiaviAi,
         // l'ultima copia dei turni vista su questo dispositivo, subito (senza rete)
         turniRicordati: async (k) => { try { const x = await meta(cacheT(k)); return x && x.dati !== undefined ? x : null; } catch (e) { return null; } }, 
         // il ruolo nell'aula su cui si lavora (senza aule: quello unico)

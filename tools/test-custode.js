@@ -494,6 +494,18 @@ prova('toggle approvaMateriali per persona: disattivabile su tirocinante, attiva
   ok(chiama(PROPRIETARIO, 'accessi.salva', { accessi: acc3, versioneBase: acc2.version }));
   assert.strictEqual(ok(chiama(TIR, 'io')).permessi.pubblicaMateriali, false);
 });
+prova('chiavi AI cifrate: solo admin salva, tutti gli abilitati leggono, busta in chiaro rifiutata', () => {
+  assert.strictEqual(ok(chiama(TIR, 'chiaviAi.leggi')).busta, null);
+  ko(chiama(TIR, 'chiaviAi.salva', { busta: busta({ gemini_api_key: 'segreta' }) }), 'vietato');
+  ko(chiama(PROPRIETARIO, 'chiaviAi.salva', { busta: { gemini_api_key: 'in-chiaro' } }), 'richiesta-non-valida');
+  const kidAtt = ok(chiama(PROPRIETARIO, 'io')).kid;
+  const b = Object.assign({}, busta({ gemini_api_key: 'k1', pollinations_api_key: 'k2' }, 'tice:chiavi-ai'), { kid: kidAtt });
+  const salvato = ok(chiama(PROPRIETARIO, 'chiaviAi.salva', { busta: b }));
+  assert.strictEqual(salvato.version, 1);
+  const lette = ok(chiama(TIR, 'chiaviAi.leggi'));
+  assert.strictEqual(lette.version, 1);
+  assert.deepStrictEqual(lette.busta, b);
+});
 
 console.log('\nReinvii (risposta persa per strada)');
 prova('la stessa pubblicazione rimandata con lo stesso identificativo non va in conflitto', () => {
