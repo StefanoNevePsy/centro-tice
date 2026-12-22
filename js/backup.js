@@ -215,15 +215,18 @@ function sanitizeFilename(str) {
 // a lightweight copy of the set with media replaced by ZIP paths.
 // Uses shallow clones + base64 passed straight to JSZip ({base64:true}) so the
 // large base64 strings are never duplicated or re-decoded by us.
-function _addSetToZip(zip, set) {
-    const setSlug = sanitizeFilename(set.id);
+async function _addSetToZip(zip, set) {
+    const srcSet = (typeof DB !== 'undefined' && DB.materializeSetDataUrls)
+        ? await DB.materializeSetDataUrls(set)
+        : set;
+    const setSlug = sanitizeFilename(srcSet.id);
     const itemImagesFolder = zip.folder('images/items');
     const audioFolder = zip.folder('audio');
 
-    const setClone = { ...set, items: [] };
+    const setClone = { ...srcSet, items: [] };
 
-    for (let i = 0; i < (set.items || []).length; i++) {
-        const item = { ...set.items[i] };
+    for (let i = 0; i < (srcSet.items || []).length; i++) {
+        const item = { ...srcSet.items[i] };
 
         // Extract item image
         if (item.url && item.url.startsWith('data:')) {
@@ -300,7 +303,7 @@ async function buildBackupZip(sets, patients, includeConfig, includeReports = tr
     let prepDone = 0;
     for (const set of sets) {
         showBackupProgress(`Preparazione set: ${set.name || set.id}`, (prepDone / Math.max(1, prepTotal)) * 50);
-        _addSetToZip(zip, set);
+        await _addSetToZip(zip, set);
         prepDone++;
         await _yieldToUI();
     }
@@ -545,7 +548,7 @@ window.exportSingleSet = async (id) => {
 
     // Build a mini ZIP with just this set + its tag images
     const zip = new JSZip();
-    _addSetToZip(zip, set);
+    await _addSetToZip(zip, set);
 
     // Tag images for this set
     if (set.tags && set.tags.length > 0) {

@@ -270,6 +270,9 @@ window.AIEngine = (function () {
         const id = cfg.modelId || m.id;
         const assetName = _assetNameFor(id);
         onStatus && onStatus('Scontorno nativo su NPU/GPU...');
+        if (typeof imageUrl === 'string' && imageUrl.startsWith('blob:') && typeof DB !== 'undefined' && DB.resolveToDataUrl) {
+            try { imageUrl = await DB.resolveToDataUrl(imageUrl); } catch (_) { /* continue */ }
+        }
         let res;
         try {
             res = await P.removeBackground({
@@ -674,6 +677,9 @@ window.AIEngine = (function () {
         if (!P || !P.subjectSegment) return null;
         if (_subjCache && _subjCache.url === imageUrl && _subjCache.w === w && _subjCache.h === h) return _subjCache.val;
         onStatus && onStatus('Segmentazione soggetti (nativa)...');
+        if (typeof imageUrl === 'string' && imageUrl.startsWith('blob:') && typeof DB !== 'undefined' && DB.resolveToDataUrl) {
+            try { imageUrl = await DB.resolveToDataUrl(imageUrl); } catch (_) { /* continue */ }
+        }
         const res = await P.subjectSegment({ image: imageUrl, multiple: true });
         const subjects = [];
         for (const s of (res.subjects || [])) { const dd = await _decodeMaskToUint8(s.mask, w, h); subjects.push({ ...dd, label: 'soggetto' }); }
@@ -824,10 +830,14 @@ window.AIEngine = (function () {
         if (!base) return null;
         try {
             onStatus && onStatus('Scontorno sul PC...');
+            let payloadUrl = imageUrl;
+            if (typeof payloadUrl === 'string' && payloadUrl.startsWith('blob:') && typeof DB !== 'undefined' && DB.resolveToDataUrl) {
+                payloadUrl = await DB.resolveToDataUrl(payloadUrl);
+            }
             const r = await fetch(base + '/mask', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image: imageUrl }),
+                body: JSON.stringify({ image: payloadUrl }),
             });
             if (!r.ok) throw new Error('HTTP ' + r.status);
             const j = await r.json();

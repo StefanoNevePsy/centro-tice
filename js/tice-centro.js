@@ -961,13 +961,30 @@
     const _cacheHashSet = {};
     function firmaSetLocale(s) {
         const items = (s && s.items) || [];
-        let len = 0;
+        let acc = 0;
+        const mix = (str) => {
+            if (typeof str !== 'string') return;
+            acc = (acc + str.length) | 0;
+            // Sample tail too so distinct blob: URLs of identical length invalidate the cache.
+            const step = Math.max(1, (str.length / 8) | 0);
+            for (let k = 0; k < str.length; k += step) {
+                acc = ((acc * 31) + str.charCodeAt(k)) | 0;
+            }
+        };
         for (let i = 0; i < items.length; i++) {
             const it = items[i];
-            if (it && typeof it.url === 'string') len += it.url.length;
-            if (it && typeof it.maskedUrl === 'string') len += it.maskedUrl.length;
+            if (!it) continue;
+            mix(it.url);
+            mix(it.maskedUrl);
+            if (it.variantUrls && typeof it.variantUrls === 'object') {
+                Object.values(it.variantUrls).forEach(mix);
+            }
+            if (it.variantMaskedUrls && typeof it.variantMaskedUrls === 'object') {
+                Object.values(it.variantMaskedUrls).forEach(mix);
+            }
         }
-        return [items.length, len, (s && s.coverImage ? s.coverImage.length : 0), (s && s.centro ? s.centro.versione : 0), (s && s.date) || ''].join(':');
+        mix(s && s.coverImage);
+        return [items.length, acc >>> 0, (s && s.centro ? s.centro.versione : 0), (s && s.date) || ''].join(':');
     }
     async function raccogliImmaginiLocali() {
         const mappa = {};
@@ -982,12 +999,16 @@
             const loc = {};
             async function visita(v) {
                 if (typeof v === 'string') {
-                    if (v.indexOf('data:') !== 0) return;
-                    const m = RE.exec(v);
+                    let sVal = v;
+                    if (sVal.indexOf('blob:') === 0 && typeof DB !== 'undefined' && DB.resolveToDataUrl) {
+                        try { sVal = await DB.resolveToDataUrl(sVal); } catch (e) { return; }
+                    }
+                    if (typeof sVal !== 'string' || sVal.indexOf('data:') !== 0) return;
+                    const m = RE.exec(sVal);
                     if (!m) return;
                     try {
                         const hs = await sha256(m[2]);
-                        if (!loc[hs]) loc[hs] = v;
+                        if (!loc[hs]) loc[hs] = sVal;
                     } catch (e) { /* ignora */ }
                     return;
                 }
@@ -1203,7 +1224,10 @@
                 const locale = scelti[n];
                 lavoro(`Preparazione ${n + 1} di ${scelti.length}…`);
                 try {
-                    const copia = JSON.parse(JSON.stringify(locale));
+                    const mat = (typeof DB !== 'undefined' && DB.materializeSetDataUrls)
+                        ? await DB.materializeSetDataUrls(locale)
+                        : locale;
+                    const copia = JSON.parse(JSON.stringify(mat));
                     const idCentro = (copia.centro && copia.centro.id) || String(copia.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
                     delete copia.centro;
                     copia.id = idCentro;

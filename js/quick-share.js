@@ -227,7 +227,10 @@ window.quickShareSetDirect = async (setId) => {
     try {
         // Build mini ZIP for this set
         const zip = new JSZip();
-        const setClone = JSON.parse(JSON.stringify(set));
+        const srcSet = (typeof DB !== 'undefined' && DB.materializeSetDataUrls)
+            ? await DB.materializeSetDataUrls(set)
+            : set;
+        const setClone = JSON.parse(JSON.stringify(srcSet));
         const setSlug = sanitizeFilename(set.id);
         const itemImagesFolder = zip.folder('images/items');
         const audioFolder = zip.folder('audio');

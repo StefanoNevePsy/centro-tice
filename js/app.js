@@ -65,6 +65,13 @@ window.onload = async () => {
         // --- Listen for shared files (Nearby Share / Quick Share) ---
         _setupSharedFileReceiver();
 
+        // Lazy background migration of legacy base64 sets into IndexedDB Blobs
+        if (typeof DB !== 'undefined' && DB.migrateAllSetsToBlobs) {
+            setTimeout(() => {
+                DB.migrateAllSetsToBlobs().catch(err => console.warn('Migrazione blob immagini:', err));
+            }, 2500);
+        }
+
     } catch (e) { console.error("Init Error", e); }
 };
 

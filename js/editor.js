@@ -1075,7 +1075,7 @@ window.aiBatchScontornoEditor = async () => {
     const items = state.editingItems.filter(i => {
         if (!hasOwnVariantImage(i, v)) return false; // never cut out the borrowed base image
         const u = getItemVariantUrl(i, v);
-        return u && u.startsWith('data:') && !getItemVariantMasked(i, v);
+        return u && (u.startsWith('data:') || u.startsWith('blob:')) && !getItemVariantMasked(i, v);
     });
     if (items.length === 0) {
         alert('Nessuna immagine da scontornare in questa variante (sono già tutte scontornate, o mancano le immagini).');
@@ -1155,7 +1155,7 @@ window.aiBatchHighlightEditor = async () => {
     const items = state.editingItems.filter(i => {
         if (!hasOwnVariantImage(i, hv)) return false; // never edit the borrowed base image
         const u = getItemVariantUrl(i, hv);
-        return u && u.startsWith('data:');
+        return u && (u.startsWith('data:') || u.startsWith('blob:'));
     });
     if (items.length === 0) { alert('Nessuna immagine da evidenziare.'); return; }
     const proceed = (typeof themedConfirm === 'function')

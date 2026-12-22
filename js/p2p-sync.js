@@ -85,7 +85,7 @@ window.openP2PSendSelect = async () => {
     // Pre-compute item sizes once so the estimate doesn't re-stringify the
     // whole (potentially huge) selection on every checkbox toggle.
     const sizes = {};
-    sets.forEach(s => { sizes['set:' + s.id] = JSON.stringify(s).length; });
+    sets.forEach(s => { sizes['set:' + s.id] = (typeof DB !== 'undefined' && DB.estimateSetBytes) ? DB.estimateSetBytes(s) : JSON.stringify(s).length; });
     patients.forEach(p => { sizes['pat:' + p.id] = JSON.stringify(p).length; });
     _p2pSelectData = { sets, patients, sizes };
 
@@ -313,7 +313,10 @@ async function _p2pSendItems(conn, items) {
     let sentBytes = 0;
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        const json = JSON.stringify(it.data);
+        const data = (it.kind === 'set' && typeof DB !== 'undefined' && DB.materializeSetDataUrls)
+            ? await DB.materializeSetDataUrls(it.data)
+            : it.data;
+        const json = JSON.stringify(data);
         let bytes, compressed = false;
         if (typeof pako !== 'undefined') {
             bytes = pako.deflate(json);

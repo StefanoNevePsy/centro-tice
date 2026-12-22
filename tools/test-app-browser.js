@@ -1431,6 +1431,105 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     ok(vOptCf.length === 6 && vOptCf.includes('@cf/black-forest-labs/flux-2-dev') && vOptCf[0] === '@cf/black-forest-labs/flux-1-schnell', 'impostazioni Cloudflare: elenco dal catalogo (6 modelli, con FLUX.2 Dev)');
     await p.evaluate(() => { try { closeSettings(); } catch (e) { /* niente */ } });
     await p.evaluate(() => { localStorage.removeItem('nvidia_api_key'); localStorage.removeItem('cloudflare_worker_url'); localStorage.removeItem('cloudflare_auth_token'); localStorage.removeItem('nvidia_image_model'); });
+
+    // --- IndexedDB Blob media storage (v6) ---
+    const blobRes = await p.evaluate(async () => {
+      const makeDataUrl = (mime, fill) => {
+        const c = document.createElement('canvas');
+        c.width = 16; c.height = 16;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = fill;
+        ctx.fillRect(0, 0, 16, 16);
+        return c.toDataURL(mime, 0.88);
+      };
+      const pngUrl = makeDataUrl('image/png', '#cc3311');
+      const webpUrl = makeDataUrl('image/webp', '#1177aa');
+      const db = await DB.open();
+      const countMedia = () => new Promise((res, rej) => {
+        const r = db.transaction('media', 'readonly').objectStore('media').count();
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+      const mediaBefore = await countMedia();
+      const setId = '__blob_test_set__';
+      const legacyId = '__blob_legacy_set__';
+      await DB.saveSet({
+        id: setId,
+        name: 'Test Blob',
+        items: [{
+          label: 'Rosso',
+          url: pngUrl,
+          maskedUrl: webpUrl,
+          variantUrls: { 1: pngUrl }
+        }],
+        coverImage: webpUrl
+      });
+      const rawSet = await new Promise((res, rej) => {
+        const r = db.transaction('sets', 'readonly').objectStore('sets').get(setId);
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+      const mediaCount1 = await countMedia();
+      const mediaSample = await new Promise((res, rej) => {
+        const r = db.transaction('media', 'readonly').objectStore('media').getAll();
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+      const allBlobsReal = mediaSample.length > 0 && mediaSample.every(m => m.blob instanceof Blob);
+
+      // Hydrated read returns blob: URLs loadable in <img>
+      const loaded = await DB.getSet(setId);
+      const isBlobUrl = loaded && loaded.items[0].url.startsWith('blob:') && loaded.items[0].maskedUrl.startsWith('blob:') && loaded.coverImage.startsWith('blob:');
+      const imgWidth = await new Promise((res) => {
+        const im = new Image();
+        im.onload = () => res(im.naturalWidth);
+        im.onerror = () => res(0);
+        im.src = loaded.items[0].url;
+      });
+
+      // Re-saving hydrated set must not duplicate blobs
+      await DB.saveSet(loaded);
+      const mediaCount2 = await countMedia();
+
+      // Materialize restores identical data: URLs
+      const mat = await DB.materializeSetDataUrls(loaded);
+      const matOk = mat.items[0].url === pngUrl && mat.items[0].maskedUrl === webpUrl && mat.coverImage === webpUrl && mat.items[0].variantUrls[1] === pngUrl;
+
+      // Legacy set written directly with data: URL is migrated
+      await new Promise((res, rej) => {
+        const tx = db.transaction('sets', 'readwrite');
+        tx.objectStore('sets').put({ id: legacyId, name: 'Legacy', items: [{ label: 'Verde', url: makeDataUrl('image/png', '#22aa44') }] });
+        tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error);
+      });
+      const mig = await DB.migrateAllSetsToBlobs();
+      const rawLegacy = await new Promise((res, rej) => {
+        const r = db.transaction('sets', 'readonly').objectStore('sets').get(legacyId);
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      });
+      const legacyMigrated = mig.migratedSets >= 1 && rawLegacy.items[0].url.startsWith('idb-blob://');
+
+      // Delete sets and prune orphan blobs
+      await DB.deleteSet(setId);
+      await DB.deleteSet(legacyId);
+      const pruned = await DB.pruneUnusedMedia();
+      const mediaCountAfter = await countMedia();
+
+      return {
+        refsOk: rawSet.items[0].url.startsWith('idb-blob://') && rawSet.items[0].maskedUrl.startsWith('idb-blob://') && rawSet.coverImage.startsWith('idb-blob://') && rawSet.items[0].variantUrls[1].startsWith('idb-blob://'),
+        dedupOk: (mediaCount1 - mediaBefore) === 2 && mediaCount2 === mediaCount1,
+        allBlobsReal,
+        isBlobUrl,
+        imgWidth,
+        matOk,
+        legacyMigrated,
+        prunedOk: mediaCountAfter === mediaBefore,
+        mediaBefore, mediaCount1, mediaCount2, pruned, mediaCountAfter
+      };
+    });
+    ok(blobRes.refsOk && blobRes.allBlobsReal, 'DB Blob v6: set salvato con idb-blob:// e Blob reali in media');
+    ok(blobRes.dedupOk, `DB Blob v6: deduplica e ri-salvataggio senza duplicati (${blobRes.mediaCount1} -> ${blobRes.mediaCount2})`);
+    ok(blobRes.isBlobUrl && blobRes.imgWidth === 16, `DB Blob v6: getSet restituisce blob: caricabili in <img> (${blobRes.imgWidth}px)`);
+    ok(blobRes.matOk, 'DB Blob v6: materializeSetDataUrls ricostruisce i data: URL identici');
+    ok(blobRes.legacyMigrated, 'DB Blob v6: migrateAllSetsToBlobs converte set legacy data:');
+    ok(blobRes.prunedOk, `DB Blob v6: deleteSet + pruneUnusedMedia rimuove i blob orfani (rimasti: ${blobRes.mediaCountAfter})`);
+
     await p.setViewportSize({ width: 1100, height: 900 }); await attesa(300);
     ok(errori.length === 0, 'nessun errore di pagina' + (errori.length ? ': ' + errori.join(' | ') : ''));
   } catch (e) { falliti++; console.log('  ✗ interrotta: ' + (process.env.TICE_DEBUG ? (e.message || e) : (e.message || e).split('\n')[0]) + (errori.length ? ' · errori di pagina: ' + errori.join(' | ') : '')); }
