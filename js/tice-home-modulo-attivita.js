@@ -108,13 +108,22 @@
     // Il gioco scelto nel modulo dell'attività va sull'attività (vuoto = dal vivo / su carta: toglie il gioco)
     function applicaGiocoAtt(att, r, p) {
         if (r.g_modo == null) return;
-        if (!r.g_modo) { delete att.mode; delete att.opzioniGioco; return; }
+        if (!r.g_modo) { delete att.mode; delete att.opzioniGioco; delete att.giocoCon; return; }
         att.mode = r.g_modo;
         if (P.eSenzaSet(r.g_modo)) {
             let o = {};
             try { o = JSON.parse(r.g_opz || '{}'); } catch (e) { o = {}; }
             att.opzioniGioco = P.normalizzaOpzioni(r.g_modo, o);
         } else delete att.opzioniGioco;
+        if (typeof r.g_con === 'string') {
+            const viste = new Set();
+            const con = r.g_con.split(',').map((s) => s.trim()).filter((id) => {
+                if (!id || id === att.id || viste.has(id)) return false;
+                viste.add(id);
+                return true;
+            });
+            if (con.length) att.giocoCon = con; else delete att.giocoCon;
+        }
         assicuraMisureChiCosa(att, p);
     }
     // Foglio per collegare un target a un gioco senza set: il gioco e i suoi parametri.
@@ -555,6 +564,22 @@
         const archivio = setArchivio(), modiG = modiDi(archivio);
         if (a.mode && !modiG.includes(a.mode) && !P.eSenzaSet(a.mode)) modiG.unshift(a.mode);
         const coll = att ? statoCollegamenti(att) : null;
+        const gConAttuali = Array.isArray(a.giocoCon) ? a.giocoCon.filter((id) => id && (!att || id !== att.id)) : [];
+        const gConSet = new Set(gConAttuali);
+        const paroleSimili = (n1, n2) => {
+            const tok = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+            const t1 = new Set(tok(n1));
+            return tok(n2).some((w) => t1.has(w));
+        };
+        const altreAttGioco = ((P.programma(p).attivita) || [])
+            .filter((x) => x && (!att || x.id !== att.id) && x.stato !== 'terminato' && !x.archiviata)
+            .map((x) => ({
+                x,
+                peso: gConSet.has(x.id) ? 4
+                    : (paroleSimili(a.nome, x.nome) ? 2 : 0) + (a.modalita && x.modalita === a.modalita ? 1 : 0)
+            }))
+            .sort((u, v) => (v.peso - u.peso) || String(u.x.nome || '').localeCompare(String(v.x.nome || ''), 'it'))
+            .map((u) => u.x);
         const rigaTargetEsistente = (t) => {
             const passi = P.passiDi(t);
             return h`<div class="ma-tg-row" data-tg-id="${t.id}">
@@ -648,6 +673,18 @@
                     </div>
                     <label class="campo"><span>Gioco dell'attività</span>${sceltaGiocoAtt('g_modo', modiG, a.mode || '', 'Dal vivo / su carta (nessun gioco)')}</label>
                     <div data-g-campi hidden></div><input type="hidden" name="g_opz">
+                    ${altreAttGioco.length ? h`<details class="ta-nuova" data-g-con-box ${a.mode ? '' : grezzo('hidden')} ${gConAttuali.length ? grezzo('open') : ''} style="margin-top:8px">
+                        <summary><b>${icona('layer-group')} Punteggia insieme ad altre attività</b> <span class="sotto piccolo" data-g-con-cnt>${gConAttuali.length ? `${gConAttuali.length} ${gConAttuali.length === 1 ? 'collegata' : 'collegate'}` : 'facoltativo'}</span></summary>
+                        <input type="hidden" name="g_con" value="${gConAttuali.join(',')}">
+                        <div class="opzioni" style="max-height:180px;overflow-y:auto;margin-top:6px">
+                            ${altreAttGioco.map((x) => {
+                                const tc = P.targetCorrente(x);
+                                return h`<label class="opzione"><input type="checkbox" class="ma-gcon-cb" value="${x.id}" ${gConSet.has(x.id) ? grezzo('checked') : ''}>
+                                    <span class="corpo">${x.nome}<small>${[tc && tc.target ? tc.target.testo : '', x.area || ''].filter(Boolean).join(' · ')}</small></span></label>`;
+                            })}
+                        </div>
+                        <span class="sotto piccolo">Aprendo questo gioco compaiono i tasti di punteggio di tutte le attività collegate insieme.</span>
+                    </details>` : ''}
                     ${!archivio.length ? h`<p class="sotto piccolo">${icona('circle-info')} L'archivio dei set è vuoto: crea o scarica un set dai giochi per poterlo legare ai target.</p>` : ''}
                     ${archivio.length && att ? h`<div class="ma-gioco-act"><button type="button" class="bt piccolo" data-g-collega ${coll.tot ? '' : grezzo('disabled')}>${icona('link')} Collega i target ai set…</button>
                         <span class="sotto piccolo">${coll.tot ? 'Abbina ogni target a uno o più set dell\'archivio.' : 'Aggiungi prima dei target.'}</span></div>` : ''}
@@ -724,7 +761,20 @@
                 const aggSwitchGioco = () => {
                     const conGioco = !!(gSel && gSel.value);
                     el.querySelectorAll('[data-g-switch]').forEach((b) => b.classList.toggle('on', b.dataset.gSwitch === (conGioco ? 'app' : 'vivo')));
+                    const gConBox = el.querySelector('[data-g-con-box]');
+                    if (gConBox) gConBox.hidden = !conGioco;
                 };
+                const gConBox = el.querySelector('[data-g-con-box]');
+                if (gConBox) {
+                    const gConInput = gConBox.querySelector('[name=g_con]');
+                    const gConCnt = gConBox.querySelector('[data-g-con-cnt]');
+                    gConBox.addEventListener('change', (e) => {
+                        if (!e.target.classList.contains('ma-gcon-cb')) return;
+                        const scelti = [...gConBox.querySelectorAll('.ma-gcon-cb:checked')].map((cb) => cb.value);
+                        if (gConInput) gConInput.value = scelti.join(',');
+                        if (gConCnt) gConCnt.textContent = scelti.length ? `${scelti.length} ${scelti.length === 1 ? 'collegata' : 'collegate'}` : 'facoltativo';
+                    });
+                }
                 if (gSel) {
                     gSel.addEventListener('change', aggSwitchGioco);
                     el.querySelectorAll('[data-g-switch]').forEach((b) => b.addEventListener('click', () => {

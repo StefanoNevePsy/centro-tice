@@ -54,7 +54,7 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
   - Azioni `'nuova-att'`, `'mod-att'` (salva modifiche attività + modifiche inline target via `X.applicaModificheTarget` + aggiunta target/TA + gioco via `X.applicaGiocoAtt`), `'collega-set'`, `'menu-target'`, `'stampa-griglie'`.
 - **Modulo Attività e Target**: `js/tice-home-modulo-attivita.js`
   - `moduloAttivita`: barra di salto rapido (`.ma-nav-salto`), sezioni seamless (*1 · Che attività è*, *2 · Target e materiale* con modifica inline dei target esistenti + riordino ↑/↓ + modifica passi TA + box *Supporto digitale* `[data-ma-gioco]` con switch rapido `[data-g-switch]` *Dal vivo / su carta* | *Con gioco dell'app*, *3 · Presa dati e criterio*), sezioni collassabili `<details class="ma-coll">` per *Opzioni avanzate* (Field, sottoattività, condizioni ✓/P/✗, descrizione/suggerimenti, cronometro, mantenimento) e *Stato*.
-  - `applicaModificheTarget(att, r)`, `applicaGiocoAtt(att, r)` (permette anche di scollegare il gioco tornando a «Dal vivo / su carta»), `targetDaAggiungere(r)` (numerati, a mano, TA), `creaAttivitaDaModulo`, `abbinaSet`, `moduloTarget`.
+  - `applicaModificheTarget(att, r)`, `applicaGiocoAtt(att, r)` (permette anche di scollegare il gioco tornando a «Dal vivo / su carta» e di configurare `att.giocoCon` tramite `data-g-con-box`), `targetDaAggiungere(r)` (numerati, a mano, TA), `creaAttivitaDaModulo`, `abbinaSet`, `moduloTarget`.
 - **Salvataggio seduta**: `js/tice-home-salvataggio.js` (`salvaSeduta` aggiorna `t.inizio` anche se si salva una seduta di un giorno precedente a `t.inizio`).
 - **Date e spostamenti**: `js/tice-data.js` (`quando`, `spostaVoce`, `spostaGiornata`).
 - **Grafici**:
