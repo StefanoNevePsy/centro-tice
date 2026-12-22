@@ -65,6 +65,13 @@ window.onload = async () => {
         // --- Listen for shared files (Nearby Share / Quick Share) ---
         _setupSharedFileReceiver();
 
+        // One-time lazy background conversion of existing PNG set images to WebP
+        if (typeof window.migrateSetPngsToWebp === 'function') {
+            setTimeout(() => {
+                window.migrateSetPngsToWebp().catch(err => console.warn('Migrazione PNG→WebP:', err));
+            }, 3500);
+        }
+
     } catch (e) { console.error("Init Error", e); }
 };
 
