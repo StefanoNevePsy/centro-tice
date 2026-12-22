@@ -2016,6 +2016,48 @@ input[type="text"] { width: 100%; padding: 10px; background: rgba(var(--shade-rg
     box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18);
 }
 .lib-folder-card.is-dragging, .lib-card.is-dragging { opacity: 0.45; }
+.lib-card.is-selected {
+    border-color: var(--accent-color) !important;
+    background: rgba(var(--accent-rgb), 0.08);
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.25);
+}
+.lib-select-chk {
+    position: absolute; top: 8px; left: 8px; z-index: 4;
+    width: 26px; height: 26px; border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.85); background: rgba(0, 0, 0, 0.42);
+    color: #fff; font-size: 0.7rem; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 140ms, background-color 140ms, transform 120ms;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+.lib-card:hover .lib-select-chk,
+.lib-card.is-selected .lib-select-chk,
+#lib-list.has-lib-selection .lib-select-chk { opacity: 1; }
+@media (hover: none) { .lib-select-chk { opacity: 0.85; } }
+.lib-select-chk.checked {
+    background: var(--accent-color); border-color: var(--accent-color); color: #fff; transform: scale(1.05);
+}
+.lib-bulk-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; margin-bottom: 14px; border-radius: 12px;
+    background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.45);
+    color: var(--text-primary); font-size: 0.86rem;
+}
+.lib-bulk-bar.hidden { display: none; }
+.lib-bulk-info { display: flex; align-items: center; gap: 8px; font-weight: 600; flex-wrap: wrap; }
+.lib-bulk-hint { font-weight: 400; color: var(--text-secondary); font-size: 0.8rem; }
+.lib-bulk-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lib-bulk-actions .btn { min-height: 34px; padding: 0 12px; font-size: 0.8rem; }
+.lib-cat-pill.is-drop-target {
+    border-color: var(--accent-color); border-style: dashed;
+    background: rgba(var(--accent-rgb), 0.18); color: var(--accent-color);
+}
+.lib-drag-badge {
+    position: fixed; top: -1000px; left: -1000px; z-index: 99999; pointer-events: none;
+    padding: 7px 14px; border-radius: 999px; background: var(--accent-color); color: #fff;
+    font-size: 0.84rem; font-weight: 700; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    display: inline-flex; align-items: center; gap: 6px;
+}
 .lib-folder-thumb {
     width: 48px; height: 48px; border-radius: 10px; flex-shrink: 0; overflow: hidden;
     display: flex; align-items: center; justify-content: center;

@@ -2505,7 +2505,11 @@ window.openLibrary = async () => {
     }
 };
 
-window.closeLibrary = () => document.getElementById('modal-library').classList.remove('open');
+window.closeLibrary = () => {
+    if (state._libSelected) state._libSelected.clear();
+    state._libLastSelectedId = null;
+    document.getElementById('modal-library').classList.remove('open');
+};
 
 window.reloadLibrary = async () => {
     state.savedSets = await DB.getAllSets();
@@ -2929,8 +2933,144 @@ function openFolderPickerDialog(opts = {}) {
 }
 
 window.openLibFolder = (path) => {
+    if (state._libSelected) state._libSelected.clear();
+    state._libLastSelectedId = null;
     state._libPath = window.normalizeCatPath(path, '');
     renderLibList();
+};
+
+// --- Selezione multipla e spostamento di gruppo ---
+if (!state._libSelected) state._libSelected = new Set();
+if (state._libLastSelectedId === undefined) state._libLastSelectedId = null;
+if (!Array.isArray(state._libVisibleSetIds)) state._libVisibleSetIds = [];
+
+function renderLibBulkBar() {
+    const bar = document.getElementById('lib-bulk-bar');
+    const listEl = document.getElementById('lib-list');
+    const n = state._libSelected ? state._libSelected.size : 0;
+    if (listEl) listEl.classList.toggle('has-lib-selection', n > 0);
+    if (!bar) return;
+    if (n === 0) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+    }
+    const visCount = (state._libVisibleSetIds || []).length;
+    bar.classList.remove('hidden');
+    bar.innerHTML = `<div class="lib-bulk-info">
+            <i class="fa-solid fa-circle-check" style="color:var(--accent-color);"></i>
+            <span>${n} ${n === 1 ? 'set selezionato' : 'set selezionati'}</span>
+            <span class="lib-bulk-hint">&middot; trascinali su una cartella</span>
+        </div>
+        <div class="lib-bulk-actions">
+            ${visCount > n ? `<button type="button" class="btn btn-ghost" onclick="selectAllVisibleLibSets()">Seleziona tutti (${visCount})</button>` : ''}
+            <button type="button" class="btn btn-primary" onclick="openMoveSelectedSetsPicker()"><i class="fa-solid fa-folder-open"></i> Sposta in…</button>
+            <button type="button" class="btn btn-ghost" onclick="clearLibSelection()">Deseleziona</button>
+        </div>`;
+}
+
+function syncLibSelectionVisuals() {
+    const listEl = document.getElementById('lib-list');
+    if (listEl) {
+        listEl.querySelectorAll('.lib-card[data-set-id]').forEach(card => {
+            const id = card.getAttribute('data-set-id');
+            const sel = state._libSelected.has(id);
+            card.classList.toggle('is-selected', sel);
+            const chk = card.querySelector('.lib-select-chk');
+            if (chk) {
+                chk.classList.toggle('checked', sel);
+                chk.setAttribute('aria-pressed', sel ? 'true' : 'false');
+            }
+        });
+    }
+    renderLibBulkBar();
+}
+
+window.toggleLibSetSelection = (setId, ev) => {
+    if (!state._libSelected) state._libSelected = new Set();
+    const visible = state._libVisibleSetIds || [];
+    if (ev && ev.shiftKey && state._libLastSelectedId && visible.includes(state._libLastSelectedId) && visible.includes(setId)) {
+        const a = visible.indexOf(state._libLastSelectedId);
+        const b = visible.indexOf(setId);
+        const [from, to] = a < b ? [a, b] : [b, a];
+        for (let i = from; i <= to; i++) state._libSelected.add(visible[i]);
+    } else if (state._libSelected.has(setId)) {
+        state._libSelected.delete(setId);
+    } else {
+        state._libSelected.add(setId);
+    }
+    state._libLastSelectedId = setId;
+    syncLibSelectionVisuals();
+};
+
+window.onLibPreviewClick = (ev, setId) => {
+    if (ev && (ev.metaKey || ev.ctrlKey || ev.shiftKey || (state._libSelected && state._libSelected.size > 0))) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.toggleLibSetSelection(setId, ev);
+        return;
+    }
+    if (typeof editSet === 'function') editSet(setId);
+};
+
+window.onLibCardClick = (ev, setId) => {
+    if (ev.target.closest('button, .app-popover, .app-popover-wrap, .lib-reorder-btns')) return;
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || (state._libSelected && state._libSelected.size > 0)) {
+        ev.preventDefault();
+        window.toggleLibSetSelection(setId, ev);
+    }
+};
+
+window.selectAllVisibleLibSets = () => {
+    if (!state._libSelected) state._libSelected = new Set();
+    (state._libVisibleSetIds || []).forEach(id => state._libSelected.add(id));
+    syncLibSelectionVisuals();
+};
+
+window.clearLibSelection = () => {
+    if (state._libSelected) state._libSelected.clear();
+    state._libLastSelectedId = null;
+    syncLibSelectionVisuals();
+};
+
+window.moveSetsToFolder = async (ids, targetPath) => {
+    const dest = window.normalizeCatPath(targetPath, 'Personale');
+    const uniqueIds = [...new Set((ids || []).filter(Boolean))];
+    let moved = 0;
+    for (const id of uniqueIds) {
+        const s = (state.savedSets || []).find(x => x.id === id);
+        if (!s) continue;
+        if (window.normalizeCatPath(s.category, 'Altri') === dest) continue;
+        s.category = dest;
+        await DB.saveSet(s);
+        if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
+        moved++;
+    }
+    if (state._libSelected) state._libSelected.clear();
+    state._libLastSelectedId = null;
+    if (moved > 0) {
+        if (typeof refreshLibraryView === 'function') refreshLibraryView();
+        else renderLibList();
+    } else {
+        syncLibSelectionVisuals();
+    }
+};
+
+window.openMoveSelectedSetsPicker = async () => {
+    const ids = [...(state._libSelected || [])];
+    if (!ids.length) return;
+    const picked = await openFolderPickerDialog({
+        title: `Sposta ${ids.length} ${ids.length === 1 ? 'set' : 'set'} in…`,
+        currentPath: state._libPath || '',
+        allowRoot: false
+    });
+    if (picked === null) return;
+    if (picked === '__new__') {
+        const created = await window.createLibFolder(state._libPath || '');
+        if (created) await window.moveSetsToFolder(ids, created);
+        return;
+    }
+    await window.moveSetsToFolder(ids, picked);
 };
 
 window.onLibSearchInput = (val) => {
@@ -2965,8 +3105,24 @@ window.clearLibFilters = () => {
     renderLibList();
 };
 
-// --- Drag & Drop cartelle/set ---
+// --- Drag & Drop cartelle/set (singolo e multiplo) ---
 window.onLibDragStart = (ev, type, idOrPath) => {
+    if (type === 'set' && state._libSelected && state._libSelected.has(idOrPath) && state._libSelected.size > 1) {
+        const ids = [...state._libSelected];
+        state._libDrag = { type: 'sets', ids };
+        document.querySelectorAll('#lib-list .lib-card.is-selected').forEach(c => c.classList.add('is-dragging'));
+        try {
+            ev.dataTransfer.effectAllowed = 'move';
+            ev.dataTransfer.setData('text/plain', `sets:${ids.join(',')}`);
+            const badge = document.createElement('div');
+            badge.className = 'lib-drag-badge';
+            badge.innerHTML = `<i class="fa-solid fa-layer-group"></i> ${ids.length} set`;
+            document.body.appendChild(badge);
+            ev.dataTransfer.setDragImage(badge, 24, 18);
+            requestAnimationFrame(() => badge.remove());
+        } catch (e) { /* alcuni browser mobile */ }
+        return;
+    }
     state._libDrag = { type, idOrPath };
     try {
         ev.dataTransfer.effectAllowed = 'move';
@@ -2977,13 +3133,14 @@ window.onLibDragStart = (ev, type, idOrPath) => {
 window.onLibDragEnd = (ev) => {
     state._libDrag = null;
     if (ev.currentTarget) ev.currentTarget.classList.remove('is-dragging');
+    document.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
     document.querySelectorAll('.is-drop-target').forEach(el => el.classList.remove('is-drop-target'));
 };
 window.onLibDragOver = (ev, targetPath) => {
     const drag = state._libDrag;
     if (!drag) return;
     if (drag.type === 'folder' && (targetPath === drag.idOrPath || (targetPath && targetPath.startsWith(drag.idOrPath + ' / ')))) return;
-    if (drag.type === 'set' && !targetPath) return;
+    if ((drag.type === 'set' || drag.type === 'sets') && !targetPath) return;
     ev.preventDefault();
     try { ev.dataTransfer.dropEffect = 'move'; } catch (e) {}
     if (ev.currentTarget) ev.currentTarget.classList.add('is-drop-target');
@@ -2998,7 +3155,10 @@ window.onLibDrop = async (ev, targetPath) => {
     state._libDrag = null;
     document.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
     if (!drag) return;
-    if (drag.type === 'set') {
+    if (drag.type === 'sets') {
+        if (!targetPath) return;
+        await window.moveSetsToFolder(drag.ids, targetPath);
+    } else if (drag.type === 'set') {
         if (!targetPath) return;
         await window.moveSetToFolder(drag.idOrPath, targetPath);
     } else if (drag.type === 'folder') {
@@ -3061,12 +3221,15 @@ function renderLibCatBar() {
     const roots = [...allPaths].filter(p => !p.includes(' / ')).sort((a, b) => a.localeCompare(b, 'it'));
 
     let html = `<div class="lib-cat-row">
-        <button type="button" class="lib-cat-pill ${!active ? 'active' : ''}" onclick="setLibCategoryFilter('')">
+        <button type="button" class="lib-cat-pill ${!active ? 'active' : ''}" onclick="setLibCategoryFilter('')"
+            ondragover="onLibDragOver(event, '')" ondragleave="onLibDragLeave(event)" ondrop="onLibDrop(event, '')">
             Tutte <span class="cnt">${sets.length}</span>
         </button>
         ${roots.map(r => {
             const isAct = activeParts[0] === r;
-            return `<button type="button" class="lib-cat-pill ${isAct ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encJsArg(r)}'))">
+            const encR = encJsArg(r);
+            return `<button type="button" class="lib-cat-pill ${isAct ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encR}'))"
+                ondragover="onLibDragOver(event, decodeURIComponent('${encR}'))" ondragleave="onLibDragLeave(event)" ondrop="onLibDrop(event, decodeURIComponent('${encR}'))">
                 ${escapeHtml(r)} <span class="cnt">${countInPath(r)}</span>
             </button>`;
         }).join('')}
@@ -3247,10 +3410,19 @@ function renderLibList() {
             }
         }
         if (sets.length === 0) {
+            state._libVisibleSetIds = [];
+            if (state._libSelected) state._libSelected.clear();
+            renderLibBulkBar();
             container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set corrisponde ai filtri attuali.</p>';
             return;
         }
+        state._libVisibleSetIds = sets.map(s => s.id);
+        if (state._libSelected) {
+            const validSet = new Set(state._libVisibleSetIds);
+            [...state._libSelected].forEach(id => { if (!validSet.has(id)) state._libSelected.delete(id); });
+        }
         container.innerHTML = `<div class="lib-grid">${sets.map(s => renderLibCard(s, undefined, undefined, true)).join('')}</div>`;
+        renderLibBulkBar();
         return;
     }
 
@@ -3274,6 +3446,9 @@ function renderLibList() {
         : [];
 
     if (subfolders.length === 0 && directSets.length === 0) {
+        state._libVisibleSetIds = [];
+        if (state._libSelected) state._libSelected.clear();
+        renderLibBulkBar();
         const encCur = encJsArg(curPath);
         container.innerHTML = `<div class="lib-folder-empty">
             <i class="fa-regular fa-folder-open fa-2x" style="opacity:0.45;"></i>
@@ -3299,7 +3474,13 @@ function renderLibList() {
         }
         html += `<div class="lib-grid">${directSets.map((s, idx) => renderLibCard(s, idx, directSets.length, false)).join('')}</div>`;
     }
+    state._libVisibleSetIds = directSets.map(s => s.id);
+    if (state._libSelected) {
+        const validDirect = new Set(state._libVisibleSetIds);
+        [...state._libSelected].forEach(id => { if (!validDirect.has(id)) state._libSelected.delete(id); });
+    }
     container.innerHTML = html;
+    renderLibBulkBar();
 }
 
 function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
@@ -3307,16 +3488,16 @@ function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
     let previewHtml = '';
 
     if (s.coverImage) {
-        previewHtml = `<div class="lib-cover-box" onclick="editSet('${s.id}')">
+        previewHtml = `<div class="lib-cover-box" onclick="onLibPreviewClick(event, '${s.id}')">
             <img src="${s.coverImage}" loading="lazy" decoding="async" alt="">
         </div>`;
     } else if (previews.length > 0) {
-        previewHtml = `<div class="lib-preview-grid" onclick="editSet('${s.id}')">
+        previewHtml = `<div class="lib-preview-grid" onclick="onLibPreviewClick(event, '${s.id}')">
             ${previews.map(i => `<img src="${i.url}" loading="lazy" decoding="async" alt="" style="width:100%; height:100%; object-fit:cover;">`).join('')}
             ${previews.length < 4 ? Array(4 - previews.length).fill('<div class="lib-preview-empty"></div>').join('') : ''}
         </div>`;
     } else {
-        previewHtml = `<div class="lib-cover-empty" onclick="editSet('${s.id}')">
+        previewHtml = `<div class="lib-cover-empty" onclick="onLibPreviewClick(event, '${s.id}')">
             <i class="fa-solid fa-image fa-2x" style="opacity:0.3"></i>
             <span>Nessuna immagine</span>
         </div>`;
@@ -3373,10 +3554,14 @@ function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
            </button>`
         : '';
 
+    const isSel = !!(state._libSelected && state._libSelected.has(s.id));
     return `
-    <div class="lib-card ${s.isClinical ? 'clinical' : ''}" draggable="true"
+    <div class="lib-card ${s.isClinical ? 'clinical' : ''}${isSel ? ' is-selected' : ''}" data-set-id="${escapeHtml(s.id)}" draggable="true"
+         onclick="onLibCardClick(event, '${s.id}')"
          ondragstart="onLibDragStart(event, 'set', '${s.id}')"
          ondragend="onLibDragEnd(event)">
+        <button type="button" class="lib-select-chk${isSel ? ' checked' : ''}" aria-label="Seleziona set" aria-pressed="${isSel ? 'true' : 'false'}"
+                onclick="event.stopPropagation(); toggleLibSetSelection('${s.id}', event)"><i class="fa-solid fa-check"></i></button>
         ${reorderHtml}
         ${previewHtml}
         <div class="lib-card-head">
