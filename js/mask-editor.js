@@ -512,6 +512,17 @@
         };
 
         // --- Export ---
+        function _cutoutDataUrl(canvas, quality = 0.88) {
+            if (typeof window.canvasToCutoutDataUrl === 'function') {
+                return window.canvasToCutoutDataUrl(canvas, quality);
+            }
+            try {
+                const webp = canvas.toDataURL('image/webp', quality);
+                if (webp && webp.startsWith('data:image/webp')) return webp;
+            } catch (_) { /* fallback to PNG */ }
+            return canvas.toDataURL('image/png');
+        }
+
         function exportResult() {
             const ec = document.createElement('canvas');
             ec.width = w; ec.height = h;
@@ -524,7 +535,7 @@
                     od[j + 3] = (base[j + 3] * m / 255) | 0;          // soft alpha
                 }
                 ectx.putImageData(o, 0, 0);
-                return ec.toDataURL('image/png');
+                return _cutoutDataUrl(ec);
             } else {
                 const o = ectx.createImageData(w, h), od = o.data;
                 for (let i = 0; i < w * h; i++) {
@@ -554,9 +565,9 @@
     };
 
     // Headless AI cutout: run segmentation on an image URL and return a
-    // transparent PNG dataURL (soft alpha). Used by bulk scontorno. Processes a
-    // single image; the caller loops sequentially so memory stays bounded and
-    // the AIEngine model is loaded once and reused.
+    // transparent WebP dataURL (soft alpha, PNG fallback). Used by bulk scontorno.
+    // Processes a single image; the caller loops sequentially so memory stays
+    // bounded and the AIEngine model is loaded once and reused.
     window.aiCutoutDataUrl = async function (imageUrl, onStatus) {
         if (!window.AIEngine) throw new Error('Motore AI non disponibile');
         const img = await _loadImage(imageUrl);
@@ -583,7 +594,9 @@
             d[i * 4 + 3] = (d[i * 4 + 3] * m / 255) | 0;
         }
         cx.putImageData(im, 0, 0);
-        const url = c.toDataURL('image/png');
+        const url = (typeof window.canvasToCutoutDataUrl === 'function')
+            ? window.canvasToCutoutDataUrl(c)
+            : c.toDataURL('image/png');
         c.width = c.height = 0; // hint the GC to release the backing store
         return url;
     };
@@ -633,7 +646,9 @@
                 d[i * 4 + 3] = (d[i * 4 + 3] * m / 255) | 0;
             }
             cx.putImageData(im, 0, 0);
-            const out = c.toDataURL('image/png');
+            const out = (typeof window.canvasToCutoutDataUrl === 'function')
+                ? window.canvasToCutoutDataUrl(c)
+                : c.toDataURL('image/png');
             c.width = c.height = 0;
             return out;
         });

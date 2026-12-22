@@ -196,7 +196,7 @@ function removeBackground(imageUrl, tolerance, featherRadius) {
                 if (featherRadius > 0) _featherEdges(data, w, h, featherRadius);
 
                 ctx.putImageData(imageData, 0, 0);
-                resolve(canvas.toDataURL('image/png'));
+                resolve(window.canvasToCutoutDataUrl(canvas));
             } catch (e) {
                 console.error('removeBackground error:', e);
                 resolve(null);
@@ -206,6 +206,16 @@ function removeBackground(imageUrl, tolerance, featherRadius) {
         img.src = imageUrl;
     });
 }
+
+// Export a transparent cutout canvas as WebP (smaller than PNG with alpha),
+// falling back to PNG if the browser cannot encode image/webp.
+window.canvasToCutoutDataUrl = function (canvas, quality = 0.88) {
+    try {
+        const webp = canvas.toDataURL('image/webp', quality);
+        if (webp && webp.startsWith('data:image/webp')) return webp;
+    } catch (_) { /* fallback to PNG */ }
+    return canvas.toDataURL('image/png');
+};
 
 // Preview scontorno with a specific tolerance, returns data URL without saving
 async function previewScontorno(imageUrl, tolerance) {
