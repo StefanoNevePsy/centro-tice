@@ -321,6 +321,9 @@ window.saveEditorChanges = () => {
                 delete s.variantNames;
             }
             DB.saveSet(s).then(() => {
+                if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) {
+                    window.TiceMaterialiSync.segnalaModifica(s.id);
+                }
                 // Aggiorna solo il set salvato in memoria invece di rileggere tutto IndexedDB
                 if (Array.isArray(state.savedSets)) {
                     const idx = state.savedSets.findIndex(x => x && x.id === s.id);

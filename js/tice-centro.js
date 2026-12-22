@@ -1142,6 +1142,165 @@
         });
         await Promise.all(workers);
     }
+    // Scarica un singolo set (Drive diretto + fallback custode) senza scrivere ancora in IndexedDB
+    async function scaricaSingolo(id, presi, apiKey, onProg) {
+        const prog = onProg || (() => {});
+        prog('scaricamento…');
+        const set = await chiamaM('materiali.set', { id });
+        const fileIds = (set && set._fileIds) || {};
+        if (set && '_fileIds' in set) delete set._fileIds;
+        const hs = hashDi(set);
+        let coda = hs.filter((x) => !presi[x]);
+        const totale = coda.length, assenti = [];
+        if (coda.length && apiKey) {
+            const diretti = coda.filter((h) => fileIds[h] && fileIds[h].id);
+            if (diretti.length) {
+                let fatte = 0, bloccato = false;
+                await eseguiPool(diretti, 10, async (h) => {
+                    if (bloccato) return;
+                    const d = await scaricaDirettoDrive(fileIds[h].id, fileIds[h].mime, h, apiKey);
+                    if (d) { presi[h] = d; }
+                    else if (fatte === 0) { bloccato = true; }
+                    fatte++;
+                    prog(`immagini ${fatte} di ${totale} (Drive diretto)…`);
+                });
+                coda = coda.filter((x) => !presi[x]);
+            }
+        }
+        while (coda.length) {
+            const lotti = [];
+            const nLotti = coda.length > 40 ? 2 : 1;
+            for (let k = 0; k < nLotti && coda.length; k++) {
+                lotti.push(coda.slice(0, 40));
+                coda = coda.slice(40);
+            }
+            const preseFinora = totale - coda.length - lotti.reduce((s, l) => s + l.length, 0);
+            const sumLotti = lotti.reduce((s, l) => s + l.length, 0);
+            prog(`immagini ${Math.max(1, preseFinora + 1)}–${Math.min(totale, preseFinora + sumLotti)} di ${totale}…`);
+            const risposte = await Promise.all(lotti.map((lotto) => chiamaM('materiali.immagini', { hashes: lotto })));
+            const rimasti = [];
+            lotti.forEach((lotto, idx) => {
+                const arrivate = risposte[idx] || {};
+                Object.assign(presi, arrivate);
+                const restano = lotto.filter((x) => !arrivate[x]);
+                if (restano.length === lotto.length) assenti.push(...restano);
+                else rimasti.push(...restano);
+            });
+            if (rimasti.length) coda = rimasti.concat(coda);
+        }
+        const locale = sostituisci(set, presi);
+        const versione = set.versione, aggiornato = set.aggiornato;
+        delete locale.versione; delete locale.aggiornato; delete locale.aggiornatoDa; delete locale._fileIds;
+        return { locale, versione, aggiornato, assenti };
+    }
+    // Estrae i riferimenti immagine di uno o più set e carica sul centro solo quelli mancanti
+    async function preparaECaricaImmagini(scelti, onProg) {
+        const prog = onProg || (() => {});
+        const pronti = [], file = {}, fallitiPrep = [];
+        for (let n = 0; n < scelti.length; n++) {
+            const locale = scelti[n];
+            prog(`Preparazione ${n + 1} di ${scelti.length}…`);
+            try {
+                const mat = (typeof DB !== 'undefined' && DB.materializeSetDataUrls)
+                    ? await DB.materializeSetDataUrls(locale)
+                    : locale;
+                const copia = JSON.parse(JSON.stringify(mat));
+                const idCentro = (copia.centro && copia.centro.id) || String(copia.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+                delete copia.centro;
+                copia.id = idCentro;
+                const p = await perRiferimento(copia);
+                Object.assign(file, p.file);
+                pronti.push({ locale, idCentro, set: p.set });
+            } catch (e) { fallitiPrep.push({ nome: locale.name, errore: e.message }); }
+        }
+        const tutti = Object.keys(file), mancanti = [];
+        for (let i = 0; i < tutti.length; i += 1000) {
+            prog(`Controllo delle immagini già nel centro${tutti.length > 1000 ? ` (${Math.min(i + 1000, tutti.length)} di ${tutti.length})` : ''}…`);
+            mancanti.push(...await chiamaM('materiali.mancanti', { hashes: tutti.slice(i, i + 1000) }));
+        }
+        const nonCaricate = {};
+        let inviati = 0;
+        let daInviare = mancanti.slice();
+        if (daInviare.length && typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')) {
+            try {
+                const falliteDiretto = [];
+                const RE_MIME = /^data:([^;]+);base64,/;
+                const lotti = [];
+                for (let i = 0; i < daInviare.length; i += 25) {
+                    const lottoDir = daInviare.slice(i, i + 25).map((h) => {
+                        const m = RE_MIME.exec(file[h] || '');
+                        return m ? { hash: h, mime: m[1] } : null;
+                    }).filter(Boolean);
+                    if (lottoDir.length) lotti.push(lottoDir);
+                }
+                const chiamaPrep = (lottoDir) => chiamaM('materiali.preparaUpload', {
+                    file: lottoDir,
+                    origine: location.origin,
+                    giaVerificate: true
+                });
+                let prepProm = lotti.length ? chiamaPrep(lotti[0]) : null;
+                for (let k = 0; k < lotti.length; k++) {
+                    const lottoDir = lotti[k];
+                    if (k === 0) prog('Preparazione caricamento diretto…');
+                    const prep = await prepProm;
+                    const urls = (prep && prep.urls) || {};
+                    const presenti = new Set((prep && prep.giaPresenti) || []);
+                    const soloFallback = Boolean(prep && prep.fallback && !Object.keys(urls).length);
+                    const nextProm = (!soloFallback && k + 1 < lotti.length) ? chiamaPrep(lotti[k + 1]) : null;
+                    if (nextProm) nextProm.catch(() => {});
+                    const conUrl = lottoDir.filter((x) => urls[x.hash]);
+                    await eseguiPool(conUrl, 8, async (x) => {
+                        const okUp = await uploadDirettoDrive(urls[x.hash], file[x.hash]);
+                        if (okUp) {
+                            inviati++;
+                            prog(`Caricamento diretto su Drive ${inviati} di ${mancanti.length}…`);
+                        } else {
+                            falliteDiretto.push(x.hash);
+                        }
+                    });
+                    lottoDir.forEach((x) => {
+                        if (presenti.has(x.hash)) { inviati++; return; }
+                        if (!urls[x.hash]) falliteDiretto.push(x.hash);
+                    });
+                    if (soloFallback) {
+                        for (let r = k + 1; r < lotti.length; r++) {
+                            lotti[r].forEach((x) => falliteDiretto.push(x.hash));
+                        }
+                        break;
+                    }
+                    prepProm = nextProm;
+                }
+                daInviare = falliteDiretto;
+            } catch (e) {
+                if (e && (e.accesso || e.codice === 'vietato')) throw e;
+            }
+        }
+        const invia = async (hs) => {
+            try {
+                const lotto = {};
+                hs.forEach((x) => { lotto[x] = file[x]; });
+                await chiamaM('materiali.caricaImmagini', { immagini: lotto });
+                inviati += hs.length;
+                prog(`Caricamento immagini ${inviati} di ${mancanti.length}…`);
+            } catch (e) {
+                if (e && (e.accesso || e.codice === 'vietato')) throw e;
+                if (hs.length === 1) { nonCaricate[hs[0]] = e.message; inviati++; return; }
+                const meta = Math.ceil(hs.length / 2);
+                await invia(hs.slice(0, meta));
+                await invia(hs.slice(meta));
+            }
+        };
+        if (daInviare.length) {
+            prog(`Caricamento immagini (modalità classica) ${inviati} di ${mancanti.length}…`);
+            let lotto = [], peso = 0;
+            for (const hs of daInviare) {
+                if (lotto.length && (lotto.length >= 20 || peso + file[hs].length > 6e6)) { await invia(lotto); lotto = []; peso = 0; }
+                lotto.push(hs); peso += file[hs].length;
+            }
+            if (lotto.length) await invia(lotto);
+        }
+        return { pronti, nonCaricate, fallitiPrep };
+    }
     // Scarica uno o più set; riusa subito le immagini già presenti sul dispositivo, poi tenta Drive diretto e ripiega sul custode
     async function scarica(ids) {
         const ind = (T.indiceMateriali && T.indiceMateriali.sets) || {};
@@ -1152,55 +1311,10 @@
         for (let n = 0; n < ids.length; n++) {
             const id = ids[n], pre = ids.length > 1 ? `Set ${n + 1} di ${ids.length} · ` : '';
             try {
-                lavoro(pre + 'scaricamento…');
-                const set = await chiamaM('materiali.set', { id });
-                const fileIds = (set && set._fileIds) || {};
-                if (set && '_fileIds' in set) delete set._fileIds;
-                const hs = hashDi(set);
-                let coda = hs.filter((x) => !presi[x]);
-                const totale = coda.length, assenti = [];
-                // 1. Tentativo diretto da Drive in parallelo (pool di 6)
-                if (coda.length && apiKey) {
-                    const diretti = coda.filter((h) => fileIds[h] && fileIds[h].id);
-                    if (diretti.length) {
-                        let fatte = 0, bloccato = false;
-                        await eseguiPool(diretti, 10, async (h) => {
-                            if (bloccato) return;
-                            const d = await scaricaDirettoDrive(fileIds[h].id, fileIds[h].mime, h, apiKey);
-                            if (d) { presi[h] = d; }
-                            else if (fatte === 0) { bloccato = true; } // cartella non condivisa o API non attiva: fallback immediato
-                            fatte++;
-                            lavoro(`${pre}immagini ${fatte} di ${totale} (Drive diretto)…`);
-                        });
-                        coda = coda.filter((x) => !presi[x]);
-                    }
-                }
-                // 2. Fallback via custode (con 2 lotti in parallelo quando la coda è grande)
-                while (coda.length) {
-                    const lotti = [];
-                    const nLotti = coda.length > 40 ? 2 : 1;
-                    for (let k = 0; k < nLotti && coda.length; k++) {
-                        lotti.push(coda.slice(0, 40));
-                        coda = coda.slice(40);
-                    }
-                    const preseFinora = totale - coda.length - lotti.reduce((s, l) => s + l.length, 0);
-                    lavoro(`${pre}immagini ${Math.max(1, preseFinora + 1)}–${Math.min(totale, preseFinora + lotti.reduce((s, l) => s + l.length, 0))} di ${totale}…`);
-                    const risposte = await Promise.all(lotti.map((lotto) => chiamaM('materiali.immagini', { hashes: lotto })));
-                    const rimasti = [];
-                    lotti.forEach((lotto, idx) => {
-                        const arrivate = risposte[idx] || {};
-                        Object.assign(presi, arrivate);
-                        const restano = lotto.filter((x) => !arrivate[x]);
-                        if (restano.length === lotto.length) assenti.push(...restano);
-                        else rimasti.push(...restano);
-                    });
-                    if (rimasti.length) coda = rimasti.concat(coda);
-                }
-                const locale = sostituisci(set, presi);
+                const { locale, versione, aggiornato, assenti } = await scaricaSingolo(id, presi, apiKey, (msg) => lavoro(pre + msg));
                 const esistente = setLocali().find((s) => s.centro && s.centro.id === id);
                 locale.id = esistente ? esistente.id : id;
-                locale.centro = { id, versione: set.versione, aggiornato: set.aggiornato };
-                delete locale.versione; delete locale.aggiornato; delete locale.aggiornatoDa; delete locale._fileIds;
+                locale.centro = { id, versione, aggiornato };
                 await DB.saveSet(locale);
                 if (assenti.length) falliti.push({ nome: locale.name, errore: `Scaricato, ma ${assenti.length === 1 ? 'un\'immagine non c\'è' : assenti.length + ' immagini non ci sono'} nel Drive del centro: chi l'ha pubblicato può ripubblicarlo.` });
                 else fatti.push(locale.name);
@@ -1278,116 +1392,8 @@
         const fatti = [], falliti = [];
         const scelti = ids.map((id) => setLocali().find((s) => s.id === id)).filter(Boolean);
         try {
-            // 1. ogni set con i file al posto delle immagini; i file di tutti in un solo elenco
-            const pronti = [], file = {};
-            for (let n = 0; n < scelti.length; n++) {
-                const locale = scelti[n];
-                lavoro(`Preparazione ${n + 1} di ${scelti.length}…`);
-                try {
-                    const mat = (typeof DB !== 'undefined' && DB.materializeSetDataUrls)
-                        ? await DB.materializeSetDataUrls(locale)
-                        : locale;
-                    const copia = JSON.parse(JSON.stringify(mat));
-                    const idCentro = (copia.centro && copia.centro.id) || String(copia.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
-                    delete copia.centro;
-                    copia.id = idCentro;
-                    const p = await perRiferimento(copia);
-                    Object.assign(file, p.file);
-                    pronti.push({ locale, idCentro, set: p.set });
-                } catch (e) { falliti.push({ nome: locale.name, errore: e.message }); }
-            }
-            // 2. le immagini che il centro non ha ancora, a lotti piccoli: se un
-            //    lotto non passa si divide in due, e un'immagine che proprio non
-            //    passa ferma solo i set che la usano
-            const tutti = Object.keys(file), mancanti = [];
-            for (let i = 0; i < tutti.length; i += 1000) {
-                lavoro(`Controllo delle immagini già nel centro${tutti.length > 1000 ? ` (${Math.min(i + 1000, tutti.length)} di ${tutti.length})` : ''}…`);
-                mancanti.push(...await chiamaM('materiali.mancanti', { hashes: tutti.slice(i, i + 1000) }));
-            }
-            const nonCaricate = {};
-            let inviati = 0;
-            let daInviare = mancanti.slice();
-            // 2a. Tentativo upload diretto su Drive (prefetch lotto successivo + PUT parallelo)
-            if (daInviare.length && typeof location !== 'undefined' && /^https?:\/\//i.test(location.origin || '')) {
-                try {
-                    const falliteDiretto = [];
-                    const RE_MIME = /^data:([^;]+);base64,/;
-                    const lotti = [];
-                    for (let i = 0; i < daInviare.length; i += 25) {
-                        const lottoDir = daInviare.slice(i, i + 25).map((h) => {
-                            const m = RE_MIME.exec(file[h] || '');
-                            return m ? { hash: h, mime: m[1] } : null;
-                        }).filter(Boolean);
-                        if (lottoDir.length) lotti.push(lottoDir);
-                    }
-                    const chiamaPrep = (lottoDir) => chiamaM('materiali.preparaUpload', {
-                        file: lottoDir,
-                        origine: location.origin,
-                        giaVerificate: true
-                    });
-                    let prepProm = lotti.length ? chiamaPrep(lotti[0]) : null;
-                    for (let k = 0; k < lotti.length; k++) {
-                        const lottoDir = lotti[k];
-                        if (k === 0) lavoro('Preparazione caricamento diretto…');
-                        const prep = await prepProm;
-                        const urls = (prep && prep.urls) || {};
-                        const presenti = new Set((prep && prep.giaPresenti) || []);
-                        const soloFallback = Boolean(prep && prep.fallback && !Object.keys(urls).length);
-                        const nextProm = (!soloFallback && k + 1 < lotti.length) ? chiamaPrep(lotti[k + 1]) : null;
-                        if (nextProm) nextProm.catch(() => {});
-                        const conUrl = lottoDir.filter((x) => urls[x.hash]);
-                        await eseguiPool(conUrl, 8, async (x) => {
-                            const okUp = await uploadDirettoDrive(urls[x.hash], file[x.hash]);
-                            if (okUp) {
-                                inviati++;
-                                lavoro(`Caricamento diretto su Drive ${inviati} di ${mancanti.length}…`);
-                            } else {
-                                falliteDiretto.push(x.hash);
-                            }
-                        });
-                        lottoDir.forEach((x) => {
-                            if (presenti.has(x.hash)) { inviati++; return; }
-                            if (!urls[x.hash]) falliteDiretto.push(x.hash);
-                        });
-                        if (soloFallback) {
-                            for (let r = k + 1; r < lotti.length; r++) {
-                                lotti[r].forEach((x) => falliteDiretto.push(x.hash));
-                            }
-                            break;
-                        }
-                        prepProm = nextProm;
-                    }
-                    daInviare = falliteDiretto;
-                } catch (e) {
-                    // Custode vecchio (azione sconosciuta) o errore temporaneo: ripiega sul flusso classico
-                    if (e && (e.accesso || e.codice === 'vietato')) throw e;
-                }
-            }
-            // 2b. Fallback classico su custode per eventuali immagini rimaste
-            const invia = async (hs) => {
-                try {
-                    const lotto = {};
-                    hs.forEach((x) => { lotto[x] = file[x]; });
-                    await chiamaM('materiali.caricaImmagini', { immagini: lotto });
-                    inviati += hs.length;
-                    lavoro(`Caricamento immagini ${inviati} di ${mancanti.length}…`);
-                } catch (e) {
-                    if (e && (e.accesso || e.codice === 'vietato')) throw e;
-                    if (hs.length === 1) { nonCaricate[hs[0]] = e.message; inviati++; return; }
-                    const meta = Math.ceil(hs.length / 2);
-                    await invia(hs.slice(0, meta));
-                    await invia(hs.slice(meta));
-                }
-            };
-            if (daInviare.length) {
-                lavoro(`Caricamento immagini (modalità classica) ${inviati} di ${mancanti.length}…`);
-                let lotto = [], peso = 0;
-                for (const hs of daInviare) {
-                    if (lotto.length && (lotto.length >= 20 || peso + file[hs].length > 6e6)) { await invia(lotto); lotto = []; peso = 0; }
-                    lotto.push(hs); peso += file[hs].length;
-                }
-                if (lotto.length) await invia(lotto);
-            }
+            const { pronti, nonCaricate, fallitiPrep } = await preparaECaricaImmagini(scelti, (msg) => lavoro(msg));
+            falliti.push(...fallitiPrep);
             // 3. Pubblicazione diretta (lotti da 5 per tenere l'archiviazione versioni sotto
             //    il limite subrequest Cloudflare) oppure invio come proposte in revisione.
             const soloProposta = !Y.puo('pubblicaMateriali');
@@ -1478,6 +1484,244 @@
         lavoro(null);
         await esito('pubblicato', fatti, falliti);
     }
+
+    // =====================================================================
+    // Sincronizzazione automatica dei set (pull per tutti, push con fusione
+    // automatica per chi può pubblicare direttamente sul centro).
+    // =====================================================================
+    const MAT_CODA_KEY = 'tice_materiali_coda';
+    let _autoSyncInCorso = false;
+    let _autoPullUltimo = 0;
+    let _autoPushTimer = null;
+    let _autoAvviato = false;
+
+    function leggiCodaMateriali() {
+        try {
+            const arr = JSON.parse(localStorage.getItem(MAT_CODA_KEY) || '[]');
+            return Array.isArray(arr) ? [...new Set(arr.filter(Boolean).map(String))] : [];
+        } catch (e) { return []; }
+    }
+    function salvaCodaMateriali(ids) {
+        try {
+            const clean = [...new Set((ids || []).filter(Boolean).map(String))];
+            if (clean.length) localStorage.setItem(MAT_CODA_KEY, JSON.stringify(clean));
+            else localStorage.removeItem(MAT_CODA_KEY);
+        } catch (e) { /* storage non disponibile */ }
+    }
+    function setApertoInEditor(setId) {
+        const m = document.getElementById('modal-editor');
+        return !!(m && m.classList.contains('open') && typeof state !== 'undefined' && state.editingSetId === setId);
+    }
+    function setSincronizzabile(s) {
+        if (!s || !s.id) return false;
+        return !(s.modes || []).some((m) => m === 'quaderno' || m === 'quaderno_task');
+    }
+    function aggiornaBadgeSync(testo, tipo) {
+        const el = document.getElementById('lib-sync-status');
+        if (!el) return;
+        const coda = leggiCodaMateriali();
+        const msg = testo || (coda.length && Y.puo('pubblicaMateriali') ? `${coda.length} in coda` : '');
+        if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+        el.classList.remove('hidden', 'is-warn', 'is-ok');
+        if (tipo === 'warn' || (!testo && coda.length)) el.classList.add('is-warn');
+        else if (tipo === 'ok') el.classList.add('is-ok');
+        el.textContent = msg;
+    }
+    function idCentroDi(s) {
+        return (s.centro && s.centro.id) || String(s.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+    }
+
+    async function inviaCodaAuto() {
+        if (!Y.pronto() || !Y.puo('pubblicaMateriali')) return;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) { aggiornaBadgeSync('', 'warn'); return; }
+        const coda = leggiCodaMateriali();
+        if (!coda.length) return;
+        const candidati = coda
+            .filter((id) => !setApertoInEditor(id))
+            .map((id) => setLocali().find((s) => s.id === id))
+            .filter(setSincronizzabile);
+        // Rimuovi dalla coda gli id che non esistono più o non sono sincronizzabili
+        const validIds = new Set(candidati.map((s) => s.id));
+        const rimastiCoda = coda.filter((id) => validIds.has(id) || setApertoInEditor(id));
+        if (rimastiCoda.length !== coda.length) salvaCodaMateriali(rimastiCoda);
+        if (!candidati.length) return;
+
+        aggiornaBadgeSync(`Sincronizzazione set…`);
+        const presi = await raccogliImmaginiLocali();
+        const apiKey = driveApiKey();
+        let indice;
+        try { indice = await chiamaM('materiali.indice'); } catch (e) { aggiornaBadgeSync('', 'warn'); return; }
+        const indSets = (indice && indice.sets) || {};
+        const mergeFn = window.TiceMaterialiMerge && window.TiceMaterialiMerge.unisciSet;
+
+        let pubblicati = 0;
+        const nuoviCoda = new Set(leggiCodaMateriali());
+        for (const orig of candidati) {
+            if (setApertoInEditor(orig.id)) continue;
+            try {
+                let locale = orig;
+                const idCentro = idCentroDi(locale);
+                const remInfo = indSets[idCentro];
+                const verLocale = (locale.centro && locale.centro.versione) || 0;
+                // Se il centro ha una versione più recente, fondi prima di pubblicare
+                if (remInfo && remInfo.versione > verLocale && mergeFn) {
+                    const rem = await scaricaSingolo(idCentro, presi, apiKey);
+                    locale = mergeFn(rem.locale, locale);
+                    locale.id = orig.id;
+                    locale.centro = { id: idCentro, versione: rem.versione, aggiornato: rem.aggiornato };
+                    await DB.saveSet(locale);
+                }
+                for (let tent = 0; tent < 2; tent++) {
+                    const { pronti, nonCaricate } = await preparaECaricaImmagini([locale]);
+                    if (!pronti.length) break;
+                    const item = pronti[0];
+                    const rotte = hashDi(item.set).filter((x) => nonCaricate[x]);
+                    if (rotte.length) break;
+                    const base = ((indSets[idCentro] || {}).versione) || ((locale.centro && locale.centro.versione) || 0);
+                    try {
+                        const voce = await chiamaM('materiali.pubblica', { set: item.set, versioneBase: base });
+                        locale.centro = { id: idCentro, versione: voce.versione, aggiornato: voce.aggiornato };
+                        await DB.saveSet(locale);
+                        indSets[idCentro] = voce;
+                        nuoviCoda.delete(orig.id);
+                        pubblicati++;
+                        break;
+                    } catch (e) {
+                        if (e && e.codice === 'conflitto' && tent === 0 && mergeFn) {
+                            const rem = await scaricaSingolo(idCentro, presi, apiKey);
+                            locale = mergeFn(rem.locale, locale);
+                            locale.id = orig.id;
+                            locale.centro = { id: idCentro, versione: rem.versione, aggiornato: rem.aggiornato };
+                            indSets[idCentro] = { versione: rem.versione, aggiornato: rem.aggiornato };
+                            await DB.saveSet(locale);
+                            continue;
+                        }
+                        throw e;
+                    }
+                }
+            } catch (e) {
+                console.warn('auto-sync push set', orig.name, e);
+            }
+        }
+        salvaCodaMateriali([...nuoviCoda]);
+        if (pubblicati > 0) {
+            T.indiceMateriali = null;
+            await ricaricaSet();
+            aggiornaBadgeSync(`${pubblicati === 1 ? 'Set sincronizzato' : pubblicati + ' set sincronizzati'}`, 'ok');
+            setTimeout(() => aggiornaBadgeSync(''), 3500);
+        } else {
+            aggiornaBadgeSync('', nuoviCoda.size ? 'warn' : '');
+        }
+    }
+
+    async function controllaAggiornamenti(opz) {
+        const forza = !!(opz && opz.forza);
+        if (!Y.pronto()) return 0;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+        const soglia = forza ? 0 : (opz && opz.daArchivio ? 45000 : 180000);
+        if (Date.now() - _autoPullUltimo < soglia) return 0;
+        if (_autoSyncInCorso) return 0;
+        _autoSyncInCorso = true;
+        _autoPullUltimo = Date.now();
+        try {
+            aggiornaBadgeSync('Controllo aggiornamenti set…');
+            const indice = await chiamaM('materiali.indice');
+            T.indiceMateriali = indice;
+            const remSets = (indice && indice.sets) || {};
+            const locali = setLocali();
+            const codaSet = new Set(leggiCodaMateriali());
+            const daScaricare = Object.keys(remSets).filter((id) => {
+                const loc = locali.find((s) => s.centro && s.centro.id === id);
+                if (!loc) return true;
+                if (setApertoInEditor(loc.id)) return false;
+                return remSets[id].versione > (loc.centro.versione || 0);
+            });
+            if (!daScaricare.length) {
+                aggiornaBadgeSync('');
+                return 0;
+            }
+            const presi = await raccogliImmaginiLocali();
+            const apiKey = driveApiKey();
+            const mergeFn = window.TiceMaterialiMerge && window.TiceMaterialiMerge.unisciSet;
+            let aggiornati = 0;
+            for (const id of daScaricare) {
+                try {
+                    const esistente = locali.find((s) => s.centro && s.centro.id === id);
+                    if (esistente && setApertoInEditor(esistente.id)) continue;
+                    const rem = await scaricaSingolo(id, presi, apiKey);
+                    let daSalvare;
+                    if (esistente && codaSet.has(esistente.id) && mergeFn) {
+                        daSalvare = mergeFn(rem.locale, esistente);
+                        daSalvare.id = esistente.id;
+                    } else {
+                        daSalvare = rem.locale;
+                        daSalvare.id = esistente ? esistente.id : id;
+                    }
+                    daSalvare.centro = { id, versione: rem.versione, aggiornato: rem.aggiornato };
+                    await DB.saveSet(daSalvare);
+                    aggiornati++;
+                } catch (e) { console.warn('auto-sync pull set', id, e); }
+            }
+            if (aggiornati > 0) {
+                await ricaricaSet();
+                avviso(aggiornati === 1 ? 'Aggiornato 1 set dal centro' : `Aggiornati ${aggiornati} set dal centro`);
+                aggiornaBadgeSync(`${aggiornati} ${aggiornati === 1 ? 'set aggiornato' : 'set aggiornati'}`, 'ok');
+                setTimeout(() => aggiornaBadgeSync(''), 3500);
+            } else {
+                aggiornaBadgeSync('');
+            }
+            return aggiornati;
+        } catch (e) {
+            console.warn('auto-sync controllo', e);
+            aggiornaBadgeSync('', leggiCodaMateriali().length ? 'warn' : '');
+            return 0;
+        } finally {
+            _autoSyncInCorso = false;
+        }
+    }
+
+    async function sincronizzaAuto(opz) {
+        if (_autoSyncInCorso || !Y.pronto()) return;
+        _autoSyncInCorso = true;
+        try {
+            await inviaCodaAuto();
+        } finally {
+            _autoSyncInCorso = false;
+        }
+        await controllaAggiornamenti(opz);
+    }
+
+    function segnalaModifica(setId) {
+        if (!setId) return;
+        const s = setLocali().find((x) => x.id === setId);
+        if (s && !setSincronizzabile(s)) return;
+        // Le tirocinanti (o chi ha approvaMateriali attivo) inviano volontariamente tramite Proposte
+        if (Y.attivo() && Y.pronto() && !Y.puo('pubblicaMateriali')) return;
+        const coda = leggiCodaMateriali();
+        if (!coda.includes(setId)) { coda.push(setId); salvaCodaMateriali(coda); }
+        if (!Y.pronto()) { aggiornaBadgeSync('', 'warn'); return; }
+        aggiornaBadgeSync('In attesa di sync…');
+        const agendaPush = () => {
+            if (_autoPushTimer) clearTimeout(_autoPushTimer);
+            _autoPushTimer = setTimeout(() => {
+                _autoPushTimer = null;
+                if (_autoSyncInCorso) { agendaPush(); return; }
+                _autoSyncInCorso = true;
+                inviaCodaAuto().finally(() => { _autoSyncInCorso = false; });
+            }, 2500);
+        };
+        agendaPush();
+    }
+
+    window.TiceMaterialiSync = {
+        segnalaModifica,
+        controllaAggiornamenti: (opz) => controllaAggiornamenti(Object.assign({ daArchivio: true }, opz || {})),
+        sincronizzaAuto
+    };
+    window.addEventListener('online', () => { if (Y.pronto()) sincronizzaAuto({ forza: true }); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Y.pronto()) sincronizzaAuto();
+    });
 
     // =====================================================================
     // Registrazione
@@ -1604,7 +1848,13 @@
     });
 
     Y.alCambio((cosa) => {
-        if (cosa === 'stato') aggiornaRuolo();
+        if (cosa === 'stato') {
+            aggiornaRuolo();
+            if (Y.pronto() && !_autoAvviato) {
+                _autoAvviato = true;
+                setTimeout(() => { sincronizzaAuto(); }, 3500);
+            }
+        }
         if (cosa === 'modalita' && ['programma', 'import', 'diario'].includes(TiceHome.attuale().vista)) TiceHome.ridisegna();
         if (cosa === 'stato' || cosa === 'coda' || cosa === 'pazienti' || String(cosa).indexOf('paziente:') === 0) {
             if (cosa === 'pazienti' && typeof populateGlobalPatientSelect === 'function') populateGlobalPatientSelect();

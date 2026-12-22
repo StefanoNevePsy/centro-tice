@@ -2500,6 +2500,9 @@ window.openLibrary = async () => {
         window.refreshLibraryView();
     }
     document.getElementById('modal-library').classList.add('open');
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.controllaAggiornamenti) {
+        window.TiceMaterialiSync.controllaAggiornamenti();
+    }
 };
 
 window.closeLibrary = () => document.getElementById('modal-library').classList.remove('open');
@@ -3449,6 +3452,7 @@ window.scontornaSet = async (setId) => {
     }
 
     await DB.saveSet(s);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     if (btn) btn.innerHTML = originalHtml;
     renderLibList();
 };
@@ -3520,6 +3524,7 @@ window.createEmptySet = async (preselectedCat) => {
         isClinical: false
     };
     await DB.saveSet(newSet);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(newSet.id);
     state._libPath = newSet.category;
     await reloadLibrary();
     if (res.openEditor && typeof editSet === 'function') {
@@ -3599,6 +3604,7 @@ window.renameLibFolder = async (oldPath) => {
         const suffix = cur === oldPath ? '' : cur.slice(oldPath.length);
         s.category = window.normalizeCatPath(newPath + suffix, 'Personale');
         await DB.saveSet(s);
+        if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     }
 
     const folders = getCustomLibFolders().map(f => {
@@ -3629,6 +3635,7 @@ window.moveFolderToParent = async (oldPath, targetParentPath) => {
         const suffix = cur === oldPath ? '' : cur.slice(oldPath.length);
         s.category = window.normalizeCatPath(newPath + suffix, 'Personale');
         await DB.saveSet(s);
+        if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     }
     const folders = getCustomLibFolders().map(f => {
         if (f === oldPath) return newPath;
@@ -3688,6 +3695,7 @@ window.moveSetToFolder = async (setId, targetPath) => {
     if (window.normalizeCatPath(s.category, 'Altri') === dest) return;
     s.category = dest;
     await DB.saveSet(s);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     if (typeof refreshLibraryView === 'function') refreshLibraryView();
     else renderLibList();
 };
@@ -3735,6 +3743,7 @@ window.duplicateSet = async (setId) => {
     };
     if (Array.isArray(s.variantNames)) cloned.variantNames = [...s.variantNames];
     await DB.saveSet(cloned);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(cloned.id);
     await reloadLibrary();
 };
 

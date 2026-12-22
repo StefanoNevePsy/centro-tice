@@ -307,7 +307,10 @@
     <!-- MODAL: LIBRARY -->
     <div id="modal-library" class="modal-fs">
         <div class="modal-header">
-            <h2><i class="fa-solid fa-folder-tree"></i> Archivio dei set</h2>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0;">
+                <h2 style="margin:0;"><i class="fa-solid fa-folder-tree"></i> Archivio dei set</h2>
+                <span id="lib-sync-status" class="lib-sync-status hidden" aria-live="polite"></span>
+            </div>
             <button class="btn btn-danger" onclick="closeLibrary()">Chiudi</button>
         </div>
         <div class="modal-body">
@@ -1341,6 +1344,7 @@
     <script src="js/tice-home-giochi.js"></script>
     <script src="js/tice-diario.js"></script>
     <script src="js/tice-cartella.js"></script>
+    <script src="js/tice-materiali-merge.js"></script>
     <script src="js/tice-centro.js"></script>
     <script src="js/tice-turni.js"></script>
     <script src="js/tice-turni-vista.js"></script>

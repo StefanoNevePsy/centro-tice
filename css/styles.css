@@ -2133,6 +2133,15 @@ input[type="text"] { width: 100%; padding: 10px; background: rgba(var(--shade-rg
 .ed-field-hint { font-size: 0.72rem; text-transform: none; letter-spacing: 0; opacity: 0.75; margin-left: 4px; }
 .ed-name-input { width: 100%; font-size: 1.35rem; font-weight: 600; }
 .ed-mode-group { width: 100%; margin-bottom: 12px; }
+.lib-sync-status {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; font-size: 0.74rem; font-weight: 600;
+    border: 1px solid var(--glass-border); background: rgba(var(--ink-rgb), 0.05);
+    color: var(--text-secondary); white-space: nowrap;
+}
+.lib-sync-status.hidden { display: none; }
+.lib-sync-status.is-warn { color: var(--warning-color); border-color: rgba(245, 158, 11, 0.35); }
+.lib-sync-status.is-ok { color: var(--success-color); border-color: rgba(16, 185, 129, 0.3); }
 .ed-mode-group-title { font-size: 0.76rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
 .ed-mode-group-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 

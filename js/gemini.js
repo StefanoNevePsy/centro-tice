@@ -640,6 +640,9 @@ window.saveGeminiSet = async () => {
     };
 
     await DB.saveSet(newSet);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) {
+        window.TiceMaterialiSync.segnalaModifica(newSet.id);
+    }
     await reloadLibrary();
     closeGeminiGenerator();
 

@@ -4672,6 +4672,9 @@ window.uploadSetCoverImage = (setId) => {
             if (!s) return;
             s.coverImage = resized;
             await DB.saveSet(s);
+            if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) {
+                window.TiceMaterialiSync.segnalaModifica(s.id);
+            }
             state.savedSets = await DB.getAllSets();
             if (typeof filterSetsByMode === 'function') filterSetsByMode();
             if (typeof renderLibList === 'function') renderLibList();
@@ -4689,6 +4692,9 @@ window.removeSetCoverImage = async (setId) => {
     if (!s) return;
     delete s.coverImage;
     await DB.saveSet(s);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) {
+        window.TiceMaterialiSync.segnalaModifica(s.id);
+    }
     state.savedSets = await DB.getAllSets();
     if (typeof filterSetsByMode === 'function') filterSetsByMode();
     if (typeof renderLibList === 'function') renderLibList();
