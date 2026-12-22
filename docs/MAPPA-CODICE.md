@@ -48,7 +48,7 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 
 ## 4. Quaderno TICE, Programma, Grafici e Date delle Sedute
 
-- **Nucleo Quaderno**: `js/tice-home.js` (`TiceHome`, bozza seduta, cambio data `data-a="data"`, `scegliModalita` foglio *Abilità e Area* a griglia 2 colonne con filtri Area e ricerca, `salvaPaziente`, `disegna`, `TiceMorph`).
+- **Nucleo Quaderno**: `js/tice-home.js` (`TiceHome`, bozza seduta, cambio data `data-a="data"`, `scegliModalita` foglio *Abilità e Area* a griglia 2 colonne con filtri Area e ricerca, `salvaPaziente`, `disegna`, `TiceMorph`, punteggio multi-attività in gioco via `att.giocoCon`, `#tice-multi-btn`, `scegliAttivitaInsieme`, `#tice-multi-score` con stili in `css/tice.css`).
 - **Vista Programma**: `js/tice-home-programma.js`
   - `vistaProgramma`: filtri rapidi per Area (`T.progArea`, `data-a="prog-area"`), ricerca live su attività/target (`T.progCerca`, `data-cambio="prog-cerca"`), pulsante rapido *Criterio* sul target attivo (`data-a="prog-criterio-rapido"`).
   - Azioni `'nuova-att'`, `'mod-att'` (salva modifiche attività + modifiche inline target via `X.applicaModificheTarget` + aggiunta target/TA + gioco via `X.applicaGiocoAtt`), `'collega-set'`, `'menu-target'`, `'stampa-griglie'`.

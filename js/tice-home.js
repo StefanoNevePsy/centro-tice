@@ -1719,10 +1719,21 @@
     const schermoGrande = () => window.matchMedia('(min-width: 768px)').matches;
     // Un gioco senza set (topologia, pool, memoria di lavoro): si apre già impostato sui parametri del target.
     // Il risultato torna sempre al target (targetId), anche senza set.
+    function extraInizialiGioco(p, att) {
+        if (!p || !att || !Array.isArray(att.giocoCon)) return [];
+        const viste = new Set([att.id]);
+        return att.giocoCon.filter((id) => {
+            if (!id || viste.has(id)) return false;
+            const a = P.attivita(p, id);
+            if (!a || a.archiviata || a.stato === 'archiviata') return false;
+            viste.add(id);
+            return true;
+        });
+    }
     function lanciaSenzaSet(p, att, t, gl) {
         const v = bozza(p.id).voci[att.id];
         const tipo = (v && v.sessionType) || att.sessionType || 'independent';
-        T.lancio = { pid: p.id, attId: att.id, targetId: t.id, setId: '', mode: gl.mode, n: (p.history || []).length, nome: att.nome, testo: t.testo };
+        T.lancio = { pid: p.id, attId: att.id, targetId: t.id, setId: '', mode: gl.mode, n: (p.history || []).length, nome: att.nome, testo: t.testo, extra: extraInizialiGioco(p, att) };
         salvaLancio();
         chiudi();
         try {
@@ -1760,7 +1771,7 @@
         if (presenti.length < ids.length) avviso(`${ids.length - presenti.length === 1 ? 'Un set manca' : (ids.length - presenti.length) + ' set mancano'} su questo dispositivo: gioco con gli altri.`);
         const v = bozza(p.id).voci[att.id];
         const tipo = (v && v.sessionType) || att.sessionType || 'independent';
-        T.lancio = { pid: p.id, attId: att.id, targetId: t.id, setId: presenti.length > 1 ? 'multi_' + presenti.join('_') : presenti[0], mode: modo, n: (p.history || []).length, nome: att.nome, testo: t.testo };
+        T.lancio = { pid: p.id, attId: att.id, targetId: t.id, setId: presenti.length > 1 ? 'multi_' + presenti.join('_') : presenti[0], mode: modo, n: (p.history || []).length, nome: att.nome, testo: t.testo, extra: extraInizialiGioco(p, att) };
         salvaLancio();
         chiudi();
         try {
@@ -1820,6 +1831,175 @@
         lb.querySelector('.fumetto').innerHTML = String(h`<b>${L ? L.nome : ''}</b>${testi.map((x) => h`<p>${x}</p>`)}`);
         lb.hidden = !testi.length || !radice().hidden;
         if (lb.hidden) lb.querySelector('.fumetto').hidden = true;
+
+        // Tasto compatto «+ Attività» / «N attività» per punteggiare insieme più attività sullo stesso gioco
+        let mb = document.getElementById('tice-multi-btn');
+        if (!mb) {
+            mb = document.createElement('button');
+            mb.id = 'tice-multi-btn';
+            mb.className = 'tice-multi-btn';
+            mb.type = 'button';
+            mb.addEventListener('click', () => scegliAttivitaInsieme());
+            document.body.appendChild(mb);
+        }
+        const nExtra = (L && Array.isArray(L.extra)) ? L.extra.length : 0;
+        mb.hidden = !L || !radice().hidden;
+        mb.innerHTML = String(nExtra > 0 ? h`${icona('layer-group')} <span>${nExtra + 1} attività</span>` : h`${icona('plus')} <span>Attività</span>`);
+        mb.title = 'Collega altre attività del programma per punteggiarle insieme in questo gioco';
+
+        aggiornaMultiScore();
+    }
+
+    let _multiCompresso = false;
+    function paroleComuni(a, b) {
+        const tok = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+        const ta = new Set(tok(a)), tb = tok(b);
+        return tb.some((w) => ta.has(w));
+    }
+    async function scegliAttivitaInsieme() {
+        const L = T.lancio;
+        if (!L) return;
+        const p = paz(L.pid);
+        if (!p) return;
+        const baseAtt = P.attivita(p, L.attId);
+        if (!baseAtt) return;
+        const scelteOra = new Set(Array.isArray(L.extra) ? L.extra : []);
+        const candidate = attivitaSeduta(p)
+            .filter((a) => a && !a.temporanea && a.id !== baseAtt.id)
+            .map((a) => {
+                const simile = scelteOra.has(a.id) ? 3
+                    : (paroleComuni(baseAtt.nome, a.nome) ? 2 : 0)
+                    + (baseAtt.modalita && a.modalita === baseAtt.modalita ? 1 : 0);
+                return { a, simile };
+            })
+            .sort((x, y) => (y.simile - x.simile) || String(x.a.nome || '').localeCompare(String(y.a.nome || ''), 'it'));
+        if (!candidate.length) { avviso('Non ci sono altre attività nel programma di questo bambino.'); return; }
+        const r = await foglio(h`<form><h2>Attività da punteggiare insieme</h2>
+            <p class="sotto">Mentre usi questo gioco puoi segnare le risposte per <b>${baseAtt.nome}</b> e per tutte le attività che scegli qui sotto.</p>
+            <div class="opzioni" style="max-height:46vh;overflow-y:auto">
+                ${candidate.map(({ a }) => {
+                    const tc = P.targetCorrente(a);
+                    return h`<label class="opzione"><input type="checkbox" name="extra" value="${a.id}" ${scelteOra.has(a.id) ? grezzo('checked') : ''}>
+                        <span class="corpo">${a.nome}<small>${[tc && tc.target ? tc.target.testo : '', a.categoria || ''].filter(Boolean).join(' · ')}</small></span></label>`;
+                })}
+            </div>
+            <label style="display:flex;gap:8px;align-items:center;margin:10px 0 4px">
+                <input type="checkbox" name="ricorda" checked>
+                <span class="sotto">Ricorda questo abbinamento per le prossime sedute</span>
+            </label>
+            <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button class="bt primario">Applica</button></div></form>`,
+        {
+            invia: (f) => { const d = new FormData(f); return { extra: d.getAll('extra'), ricorda: !!d.get('ricorda') }; }
+        });
+        if (!r) return;
+        L.extra = (r.extra || []).filter((id) => id && id !== baseAtt.id);
+        salvaLancio();
+        if (r.ricorda) {
+            if (L.extra.length) baseAtt.giocoCon = L.extra.slice();
+            else delete baseAtt.giocoCon;
+            try { await salvaPaziente(p); } catch (e) { console.warn('Salvataggio giocoCon', e); }
+        }
+        _multiCompresso = false;
+        aggiornaLinguetta();
+    }
+    function segnaMulti(attId, cod) {
+        const L = T.lancio;
+        if (!L) return;
+        const p = paz(L.pid), att = p && P.attivita(p, attId);
+        if (!p || !att) return;
+        const v = voce(p, att);
+        if (cod === 'V') v.v = (v.v || 0) + 1;
+        else if (cod === 'P') v.p = (v.p || 0) + 1;
+        else if (cod === 'E') v.e = (v.e || 0) + 1;
+        else if (cod === 'X') v.x = (v.x || 0) + 1;
+        else return;
+        v.sequenza = (v.sequenza || '') + cod;
+        ultimeDi(bozza(p.id)).push(attId);
+        salvaBozza();
+        aggiornaMultiScore();
+    }
+    function annullaMulti(attId) {
+        const L = T.lancio;
+        if (!L) return;
+        const p = paz(L.pid), att = p && P.attivita(p, attId);
+        if (!p || !att) return;
+        const b = bozza(p.id), v = b.voci[attId];
+        if (!v || !v.sequenza) return;
+        const ult = v.sequenza.slice(-1);
+        v.sequenza = v.sequenza.slice(0, -1);
+        if (ult === 'V' && v.v > 0) v.v--;
+        else if (ult === 'P' && v.p > 0) v.p--;
+        else if (ult === 'E' && v.e > 0) v.e--;
+        else if (ult === 'X' && v.x > 0) v.x--;
+        const u = ultimeDi(b);
+        const pos = u.lastIndexOf(attId);
+        if (pos >= 0) u.splice(pos, 1);
+        salvaBozza();
+        aggiornaMultiScore();
+    }
+    function aggiornaMultiScore() {
+        let box = document.getElementById('tice-multi-score');
+        const L = T.lancio;
+        const ids = (L && Array.isArray(L.extra) && L.extra.length && radice().hidden)
+            ? [L.attId].concat(L.extra)
+            : [];
+        const p = ids.length ? paz(L.pid) : null;
+        const attList = p ? ids.map((id) => P.attivita(p, id)).filter(Boolean) : [];
+        const visibile = attList.length > 1;
+        document.body.classList.toggle('tice-multi-attivo', visibile);
+        if (!visibile) {
+            if (box) box.hidden = true;
+            return;
+        }
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'tice-multi-score';
+            box.className = 'tice-multi-score';
+            box.addEventListener('click', (e) => {
+                const bt = e.target.closest('[data-tms]');
+                if (!bt) return;
+                const az = bt.dataset.tms;
+                if (az === 'segna') segnaMulti(bt.dataset.att, bt.dataset.cod);
+                else if (az === 'annulla') annullaMulti(bt.dataset.att);
+                else if (az === 'modifica') scegliAttivitaInsieme();
+                else if (az === 'comprimi') { _multiCompresso = !_multiCompresso; aggiornaMultiScore(); }
+                else if (az === 'fatto') {
+                    const pid = T.lancio ? T.lancio.pid : null;
+                    apri().then(() => { if (pid) vai('seduta', pid); });
+                }
+            });
+            document.body.appendChild(box);
+        }
+        box.hidden = false;
+        box.classList.toggle('compresso', _multiCompresso);
+        box.innerHTML = String(h`<div class="tms-head">
+                <span class="tms-titolo">${icona('layer-group')} <b>${attList.length} attività insieme</b></span>
+                <span class="tms-head-azioni">
+                    <button type="button" class="tms-hbtn" data-tms="modifica" title="Modifica elenco attività">${icona('sliders')} Modifica</button>
+                    <button type="button" class="tms-hbtn" data-tms="comprimi" title="${_multiCompresso ? 'Espandi' : 'Comprimi'}">${icona(_multiCompresso ? 'chevron-up' : 'chevron-down')}</button>
+                    <button type="button" class="tms-hbtn primario" data-tms="fatto">${icona('check')} Fatto</button>
+                </span>
+            </div>
+            ${_multiCompresso ? '' : h`<div class="tms-grid">${attList.map((att) => {
+                const v = voce(p, att);
+                const tot = (v.v || 0) + (v.p || 0) + (v.e || 0) + (v.x || 0);
+                const pct = tot ? Math.round((100 * (v.v || 0)) / tot) : null;
+                const tc = P.targetCorrente(att);
+                const eco = ecoico(att);
+                return h`<div class="tms-card">
+                    <div class="tms-meta">
+                        <span class="tms-nome" title="${att.nome}">${att.nome}</span>
+                        <span class="tms-stat">${tot ? `${v.v}/${tot} (${pct}%)` : (tc && tc.target ? tc.target.testo : '0 prove')}</span>
+                    </div>
+                    <div class="tms-btns">
+                        <button type="button" class="tms-btn x" data-tms="segna" data-att="${att.id}" data-cod="X" aria-label="Errata">✗</button>
+                        ${eco ? h`<button type="button" class="tms-btn e" data-tms="segna" data-att="${att.id}" data-cod="E" aria-label="Ecoica errata">E-</button>` : ''}
+                        <button type="button" class="tms-btn p" data-tms="segna" data-att="${att.id}" data-cod="P" aria-label="${eco ? 'Ecoica corretta' : 'Aiuto'}">${eco ? 'E+' : 'P'}</button>
+                        <button type="button" class="tms-btn v" data-tms="segna" data-att="${att.id}" data-cod="V" aria-label="Corretta">✓</button>
+                        <button type="button" class="tms-btn u" data-tms="annulla" data-att="${att.id}" title="Annulla ultima" ${v.sequenza ? '' : grezzo('disabled')}>${icona('rotate-left')}</button>
+                    </div>
+                </div>`;
+            })}</div>`}`);
     }
     // Le sedute salvate dal gioco lanciato da qui vengono collegate all'attività
     // e al target del programma; poi si torna alla presa dati.

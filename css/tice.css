@@ -404,6 +404,79 @@ header h1:has(.tice-torna) { flex-shrink: 0; }
 .tice-linguetta[hidden] { display: none; }
 .tice-linguetta span { opacity: 0.8; overflow: hidden; text-overflow: ellipsis; }
 
+/* Tasto rapido accanto alla linguetta per abbinare più attività allo stesso gioco */
+.tice-multi-btn {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 4px); right: 14px; z-index: 9101;
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+    border-radius: 999px; border: 1px solid rgba(255,255,255,0.22);
+    background: var(--tice-antracite, #363a43); color: #fff; font: inherit;
+    font-size: 0.78rem; font-weight: 700; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.24);
+}
+.tice-multi-btn[hidden] { display: none; }
+.tice-multi-btn:hover { filter: brightness(1.08); }
+
+/* Barra multi-attività ancorata in basso mentre si gioca */
+body.tice-multi-attivo #scoring-controls,
+body.tice-multi-attivo #btn-save-session { display: none !important; }
+
+.tice-multi-score {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px); z-index: 9120;
+    width: min(96vw, 980px); padding: 8px 10px; border-radius: 16px;
+    background: var(--modal-bg, #1c1f26); color: var(--text-primary, #fff);
+    border: 1px solid rgba(var(--ink-rgb, 255,255,255), 0.16);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.34);
+    display: flex; flex-direction: column; gap: 8px;
+}
+.tice-multi-score[hidden] { display: none; }
+.tice-multi-score .tms-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.82rem;
+}
+.tice-multi-score .tms-titolo { display: inline-flex; align-items: center; gap: 6px; }
+.tice-multi-score .tms-head-azioni { display: inline-flex; align-items: center; gap: 6px; }
+.tice-multi-score .tms-hbtn {
+    border: 1px solid rgba(var(--ink-rgb, 255,255,255), 0.18); background: transparent; color: inherit;
+    border-radius: 9px; padding: 5px 10px; font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+}
+.tice-multi-score .tms-hbtn.primario {
+    background: var(--accent-color, #b3422b); border-color: transparent; color: #fff;
+}
+.tice-multi-score .tms-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px;
+    max-height: 34vh; overflow-y: auto;
+}
+.tice-multi-score .tms-card {
+    background: rgba(var(--ink-rgb, 255,255,255), 0.04);
+    border: 1px solid rgba(var(--ink-rgb, 255,255,255), 0.12);
+    border-radius: 12px; padding: 7px 9px; display: flex; flex-direction: column; gap: 6px;
+}
+.tice-multi-score .tms-meta {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0;
+}
+.tice-multi-score .tms-nome {
+    font-size: 0.82rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tice-multi-score .tms-stat {
+    font-size: 0.74rem; opacity: 0.78; white-space: nowrap; flex: none;
+}
+.tice-multi-score .tms-btns { display: flex; gap: 5px; }
+.tice-multi-score .tms-btn {
+    flex: 1; min-height: 40px; border-radius: 10px; border: 1px solid transparent;
+    font: inherit; font-size: 0.95rem; font-weight: 800; cursor: pointer; color: #fff;
+}
+.tice-multi-score .tms-btn.v { background: #1e8e5a; }
+.tice-multi-score .tms-btn.p { background: #c97a10; }
+.tice-multi-score .tms-btn.e { background: #b45309; }
+.tice-multi-score .tms-btn.x { background: #c0392b; }
+.tice-multi-score .tms-btn.u {
+    flex: 0 0 38px; background: rgba(var(--ink-rgb, 255,255,255), 0.1); color: inherit;
+    border-color: rgba(var(--ink-rgb, 255,255,255), 0.18); font-size: 0.82rem;
+}
+.tice-multi-score .tms-btn:disabled { opacity: 0.35; cursor: default; }
+.tice-multi-score.compresso { width: auto; max-width: 92vw; }
+
 /* Stato del collegamento con il centro, nella barra */
 .tice .tice-stato { width: auto; min-width: 42px; padding: 0 10px; gap: 6px; display: inline-flex; align-items: center; font-size: 0.85rem; font-weight: 700; color: #fff; background: rgba(255,255,255,0.1); border-color: transparent; }
 .tice .tice-stato .pallino { width: 9px; height: 9px; border-radius: 50%; background: #4cd08a; flex-shrink: 0; }
