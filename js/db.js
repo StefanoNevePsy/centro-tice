@@ -6,8 +6,9 @@ const STORE_PATIENTS = 'patients';
 const STORE_TAG_IMAGES = 'tagImages';
 
 class DB {
-    static async open() {
-        return new Promise((res, rej) => {
+    static open() {
+        if (DB._connPromise) return DB._connPromise;
+        DB._connPromise = new Promise((res, rej) => {
             const r = indexedDB.open(DB_NAME, DB_VERSION);
             r.onupgradeneeded = e => {
                 const db = e.target.result;
@@ -15,9 +16,18 @@ class DB {
                 if (!db.objectStoreNames.contains(STORE_PATIENTS)) db.createObjectStore(STORE_PATIENTS, { keyPath: 'id' });
                 if (!db.objectStoreNames.contains(STORE_TAG_IMAGES)) db.createObjectStore(STORE_TAG_IMAGES, { keyPath: 'tag' });
             };
-            r.onsuccess = e => res(e.target.result);
-            r.onerror = e => rej(e.target.error);
+            r.onsuccess = e => {
+                const db = e.target.result;
+                db.onclose = () => { DB._connPromise = null; };
+                db.onversionchange = () => { try { db.close(); } catch (_) {} DB._connPromise = null; };
+                res(db);
+            };
+            r.onerror = e => {
+                DB._connPromise = null;
+                rej(e.target.error);
+            };
         });
+        return DB._connPromise;
     }
     // Wrap an IDBRequest so failures (quota, corruption) REJECT instead of
     // hanging the awaiting import/save forever.

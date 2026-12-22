@@ -19,10 +19,22 @@ window.toggleEditorFilterMissing = () => {
     renderEditorList();
 };
 
+function cloneSetItems(items) {
+    return (items || []).map(it => {
+        if (!it || typeof it !== 'object') return it;
+        const copy = Object.assign({}, it);
+        if (it.variants && typeof it.variants === 'object') copy.variants = Object.assign({}, it.variants);
+        if (it.variantMaskedUrls && typeof it.variantMaskedUrls === 'object') copy.variantMaskedUrls = Object.assign({}, it.variantMaskedUrls);
+        if (it.variantOriginalUrls && typeof it.variantOriginalUrls === 'object') copy.variantOriginalUrls = Object.assign({}, it.variantOriginalUrls);
+        if (it.zoomArea && typeof it.zoomArea === 'object') copy.zoomArea = Object.assign({}, it.zoomArea);
+        return copy;
+    });
+}
+
 window.editSet = async (id) => {
     const set = state.savedSets.find(s => s.id === id);
     state.editingSetId = id;
-    state.editingItems = JSON.parse(JSON.stringify(set.items));
+    state.editingItems = cloneSetItems(set.items);
     const selectedModes = set.modes ? normalizzaModi(set.modes) : null;
     state._chiCosaEditor = !!((selectedModes && selectedModes.includes('chi_cosa')) || set.items.some(i => i && (i.ruolo === 'soggetto' || i.ruolo === 'complemento')));
     state._chiCosaAddDraft = { soggetto: '', complemento: '' };
@@ -280,8 +292,7 @@ window.saveEditorChanges = () => {
         modes.push(el.dataset.mode);
     });
 
-    DB.getAllSets().then(all => {
-        const s = all.find(x => x.id === state.editingSetId);
+    DB.getSet(state.editingSetId).then(s => {
         if (s) {
             s.name = document.getElementById('edit-set-name').value;
             // Category
@@ -305,12 +316,17 @@ window.saveEditorChanges = () => {
                 delete s.variantNames;
             }
             DB.saveSet(s).then(() => {
-                reloadLibrary();
-                // If the edited set is the one currently loaded for play, refresh
-                // the in-memory copy so image/label edits show in the modes
-                // immediately (no app restart needed).
+                // Aggiorna solo il set salvato in memoria invece di rileggere tutto IndexedDB
+                if (Array.isArray(state.savedSets)) {
+                    const idx = state.savedSets.findIndex(x => x && x.id === s.id);
+                    if (idx >= 0) state.savedSets[idx] = s;
+                    else state.savedSets.push(s);
+                    state._libraryLoaded = true;
+                }
+                if (typeof refreshLibraryView === 'function') refreshLibraryView();
+                else if (typeof reloadLibrary === 'function') reloadLibrary();
                 if (state.activeSetId === s.id) {
-                    state.items = JSON.parse(JSON.stringify(s.items));
+                    state.items = cloneSetItems(s.items);
                     if (typeof _updateVariantSelector === 'function') _updateVariantSelector();
                 }
                 document.getElementById('modal-editor').classList.remove('open');
@@ -392,7 +408,7 @@ function renderEditorList() {
         return `
         <div class="editor-item ${isSelected ? 'selected' : ''} ${item.hidden ? 'is-hidden' : ''}" id="ed-row-${idx}" onclick="setActiveItem(${idx})">
             <div class="editor-thumb ${!hasVariantImg ? 'is-missing' : ''}" style="${thumbBg}" onclick="triggerItemUpload(${idx}); event.stopPropagation();" title="Clicca per caricare o seleziona e premi Ctrl+V">
-                <img src="${displayUrl || getPlaceholderUrl(item.label)}" style="width:100%; height:100%; object-fit:${showMasked ? 'contain' : 'cover'}; pointer-events:none;">
+                <img src="${displayUrl || getPlaceholderUrl(item.label)}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:${showMasked ? 'contain' : 'cover'}; pointer-events:none;">
                 ${borrowedBadge}
             </div>
             <div class="ed-testi">
@@ -675,7 +691,7 @@ function chiCosaEditorListHtml() {
                     const it = state.editingItems[idx];
                     const url = getItemVariantUrl(it, editVariant) || getPlaceholderUrl(it.label);
                     return `<div class="cf-ed-unassigned-row">
-                        <img src="${url}" alt="">
+                        <img src="${url}" loading="lazy" decoding="async" alt="">
                         <span>${escapeHtml(it.label || '(senza nome)')}</span>
                         <button type="button" class="btn btn-ghost" style="padding:4px 8px; font-size:0.74rem;" onclick="ccAssegnaRuolo(${idx}, 'soggetto')">&rarr; Soggetto</button>
                         <button type="button" class="btn btn-ghost" style="padding:4px 8px; font-size:0.74rem;" onclick="ccAssegnaRuolo(${idx}, 'complemento')">&rarr; Complemento</button>
@@ -695,9 +711,10 @@ function chiCosaEditorListHtml() {
         const it = state.editingItems[idx];
         const hasImg = hasOwnVariantImage(it, editVariant);
         const masked = getItemVariantMasked(it, editVariant);
+        const showMasked = !!(state._editorShowMasked && masked);
         let url = getItemVariantUrl(it, editVariant);
-        if (state._editorShowMasked && masked) url = masked;
-        return { it, hasImg, masked, url: url || getPlaceholderUrl(nome) };
+        if (showMasked) url = masked;
+        return { it, hasImg, masked, showMasked, url: url || getPlaceholderUrl(nome) };
     };
 
     const renderVoceCard = (V, ruolo) => {
@@ -713,8 +730,8 @@ function chiCosaEditorListHtml() {
 
         const mainHtml = `<div class="cf-ed-main ${mainSel ? 'selected' : ''} ${main.it.hidden ? 'is-hidden' : ''}" id="ed-row-${mainIdx}" onclick="setActiveItem(${mainIdx}); event.stopPropagation();" title="Immagine principale (clicca per selezionare e usare Ctrl+V)">
             <span class="cf-ed-main-tag">Principale</span>
-            <div class="cf-ed-main-img" onclick="setActiveItem(${mainIdx}); ${!main.hasImg ? `triggerItemUpload(${mainIdx});` : ''} event.stopPropagation();">
-                <img src="${main.url}" alt="${escapeHtml(nome)}">
+            <div class="cf-ed-main-img ${main.showMasked ? 'is-masked' : ''}" onclick="setActiveItem(${mainIdx}); ${!main.hasImg ? `triggerItemUpload(${mainIdx});` : ''} event.stopPropagation();">
+                <img src="${main.url}" loading="lazy" decoding="async" alt="${escapeHtml(nome)}">
             </div>
             <div class="cf-ed-thumb-acts" onclick="event.stopPropagation()">
                 <button type="button" onclick="triggerItemUpload(${mainIdx})" title="Carica/sostituisci foto principale"><i class="fa-solid fa-upload"></i></button>
@@ -728,8 +745,8 @@ function chiCosaEditorListHtml() {
             const v = imgDi(idx, nome);
             const isSel = state.activeEditorIndex === idx;
             return `<div class="cf-ed-var-tile ${isSel ? 'selected' : ''} ${v.it.hidden ? 'is-hidden' : ''}" id="ed-row-${idx}" onclick="setActiveItem(${idx}); event.stopPropagation();" title="Variante (clicca per selezionare e usare Ctrl+V)">
-                <div class="cf-ed-var-img" onclick="setActiveItem(${idx}); ${!v.hasImg ? `triggerItemUpload(${idx});` : ''} event.stopPropagation();">
-                    <img src="${v.url}" alt="${escapeHtml(nome)}">
+                <div class="cf-ed-var-img ${v.showMasked ? 'is-masked' : ''}" onclick="setActiveItem(${idx}); ${!v.hasImg ? `triggerItemUpload(${idx});` : ''} event.stopPropagation();">
+                    <img src="${v.url}" loading="lazy" decoding="async" alt="${escapeHtml(nome)}">
                 </div>
                 <div class="cf-ed-thumb-acts" onclick="event.stopPropagation()">
                     <button type="button" onclick="ccImpostaPrincipale(${arg(indici)}, ${idx})" title="Imposta come immagine principale"><i class="fa-solid fa-star"></i></button>
@@ -1264,9 +1281,20 @@ window.setActiveItem = (index) => {
     if (state._coverPasteActive) { state._coverPasteActive = false; renderEditorCover(); }
     const hadCcPaste = !!state._ccPasteTarget;
     state._ccPasteTarget = null;
-    if (state.activeEditorIndex === index && !hadCcPaste) return; // skip re-render if already active
+    const prev = state.activeEditorIndex;
+    if (prev === index && !hadCcPaste) return;
     state.activeEditorIndex = index;
-    renderEditorList();
+    if (hadCcPaste) {
+        renderEditorList();
+        return;
+    }
+    if (prev != null) {
+        const prevEl = document.getElementById('ed-row-' + prev);
+        if (prevEl) prevEl.classList.remove('selected');
+    }
+    const curEl = document.getElementById('ed-row-' + index);
+    if (curEl) curEl.classList.add('selected');
+    else renderEditorList();
 };
 
 // --- IMAGE UPLOAD ---

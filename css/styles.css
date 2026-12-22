@@ -457,7 +457,7 @@ select optgroup { background: var(--dropdown-deeper); color: var(--text-secondar
 .cf-ed-unassigned-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; background: rgba(var(--ink-rgb),0.04); }
 .cf-ed-unassigned-row img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: #fff; }
 .cf-ed-unassigned-row span { flex: 1; min-width: 0; font-size: 0.84rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cf-ed-card { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px; background: rgba(var(--ink-rgb),0.03); transition: border-color 0.15s ease, background 0.15s ease; }
+.cf-ed-card { border: 1px solid var(--glass-border); border-radius: 12px; padding: 10px; background: rgba(var(--ink-rgb),0.03); transition: border-color 0.15s ease, background 0.15s ease; content-visibility: auto; contain-intrinsic-size: 160px; }
 .cf-ed-card.dragover { border-color: var(--accent-color); background: rgba(var(--accent-rgb),0.12); }
 .cf-ed-card-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .cf-ed-name { flex: 1 1 120px; min-width: 0; font-size: 0.94rem; font-weight: 700; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--glass-border); background: rgba(var(--shade-rgb),0.2); color: var(--text-primary); }
@@ -468,6 +468,7 @@ select optgroup { background: var(--dropdown-deeper); color: var(--text-secondar
 .cf-ed-main.is-hidden, .cf-ed-var-tile.is-hidden { opacity: 0.5; }
 .cf-ed-main-tag { font-size: 0.65rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; color: var(--accent-color); text-align: center; }
 .cf-ed-main-img { width: 100px; height: 100px; border-radius: 6px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.cf-ed-main-img.is-masked, .cf-ed-var-img.is-masked { background: repeating-conic-gradient(#777 0% 25%, #555 0% 50%) 50% / 12px 12px; }
 .cf-ed-main-img img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .cf-ed-vars { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 4px; border-radius: 10px; border: 1px solid transparent; transition: border-color 0.15s ease, background 0.15s ease; }
 .cf-ed-vars.paste-armed { border-color: rgba(var(--accent-rgb),0.55); background: rgba(var(--accent-rgb),0.06); }

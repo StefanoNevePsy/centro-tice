@@ -2471,8 +2471,20 @@ window.showSessionNameInput = () => {
 };
 
 // --- LIBRARY ---
+window.refreshLibraryView = () => {
+    refreshAllTags();
+    renderLibList();
+    const badge = document.getElementById('lib-count');
+    if (badge) badge.innerText = (state.savedSets || []).length;
+    if (typeof filterSetsByMode === 'function') filterSetsByMode();
+};
+
 window.openLibrary = async () => {
-    await reloadLibrary();
+    if (!state._libraryLoaded || !Array.isArray(state.savedSets)) {
+        await reloadLibrary();
+    } else {
+        window.refreshLibraryView();
+    }
     document.getElementById('modal-library').classList.add('open');
 };
 
@@ -2480,11 +2492,8 @@ window.closeLibrary = () => document.getElementById('modal-library').classList.r
 
 window.reloadLibrary = async () => {
     state.savedSets = await DB.getAllSets();
-    refreshAllTags();
-    renderLibList();
-    const badge = document.getElementById('lib-count');
-    if (badge) badge.innerText = state.savedSets.length;
-    if (typeof filterSetsByMode === 'function') filterSetsByMode();
+    state._libraryLoaded = true;
+    window.refreshLibraryView();
 };
 
 // --- POPOVER MENUS (condivisi tra Header, Archivio ed Editor) ---
@@ -2666,7 +2675,8 @@ function renderLibList() {
     const container = document.getElementById('lib-list');
     if (!container) return;
     renderLibSortBar();
-    if (document.getElementById('games-launchpad')) renderGamesLaunchpad();
+    const lp = document.getElementById('games-launchpad');
+    if (lp && lp.offsetParent !== null) renderGamesLaunchpad();
 
     if (state.savedSets.length === 0) {
         container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set in archivio.</p>';
@@ -2739,11 +2749,11 @@ function renderLibCard(s, idxInCat, catLength) {
 
     if (s.coverImage) {
         previewHtml = `<div class="lib-cover-box" onclick="editSet('${s.id}')">
-            <img src="${s.coverImage}" loading="lazy" alt="">
+            <img src="${s.coverImage}" loading="lazy" decoding="async" alt="">
         </div>`;
     } else if (previews.length > 0) {
         previewHtml = `<div class="lib-preview-grid" onclick="editSet('${s.id}')">
-            ${previews.map(i => `<img src="${i.url}" loading="lazy" alt="" style="width:100%; height:100%; object-fit:cover;">`).join('')}
+            ${previews.map(i => `<img src="${i.url}" loading="lazy" decoding="async" alt="" style="width:100%; height:100%; object-fit:cover;">`).join('')}
             ${previews.length < 4 ? Array(4 - previews.length).fill('<div class="lib-preview-empty"></div>').join('') : ''}
         </div>`;
     } else {
