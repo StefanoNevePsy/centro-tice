@@ -217,6 +217,160 @@ window.canvasToCutoutDataUrl = function (canvas, quality = 0.88) {
     return canvas.toDataURL('image/png');
 };
 
+function _supportsWebpEncoding() {
+    try {
+        const c = document.createElement('canvas');
+        c.width = 1; c.height = 1;
+        return c.toDataURL('image/webp', 0.88).startsWith('data:image/webp');
+    } catch (_) { return false; }
+}
+
+function _isPngMediaUrl(url) {
+    if (typeof url !== 'string') return false;
+    if (url.startsWith('data:image/png')) return true;
+    if (typeof DB !== 'undefined' && typeof DB.getMediaMime === 'function') {
+        return DB.getMediaMime(url) === 'image/png';
+    }
+    return false;
+}
+
+function _dataUrlByteSize(dataUrl) {
+    const comma = dataUrl.indexOf(',');
+    if (comma < 0) return dataUrl.length;
+    return Math.floor((dataUrl.length - comma - 1) * 0.75);
+}
+
+function _pngUrlToWebp(url, quality = 0.88) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const w = img.naturalWidth || img.width;
+                const h = img.naturalHeight || img.height;
+                if (!w || !h) { resolve(null); return; }
+                const c = document.createElement('canvas');
+                c.width = w; c.height = h;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                const webp = window.canvasToCutoutDataUrl(c, quality);
+                c.width = c.height = 0;
+                if (!webp || !webp.startsWith('data:image/webp')) { resolve(null); return; }
+
+                if (url.startsWith('data:')) {
+                    if (webp.length >= url.length) { resolve(null); return; }
+                    resolve({ url: webp, savedBytes: _dataUrlByteSize(url) - _dataUrlByteSize(webp) });
+                    return;
+                }
+                if (typeof DB !== 'undefined' && typeof DB.getMediaSize === 'function') {
+                    const origBytes = DB.getMediaSize(url);
+                    const newBytes = _dataUrlByteSize(webp);
+                    if (origBytes > 0 && newBytes >= origBytes) { resolve(null); return; }
+                    resolve({ url: webp, savedBytes: Math.max(0, origBytes - newBytes) });
+                    return;
+                }
+                resolve({ url: webp, savedBytes: 0 });
+            } catch (_) { resolve(null); }
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
+    });
+}
+
+// One-time lazy background migration: re-encode existing PNG images in sets
+// to transparent WebP (quality 0.88), only when the WebP is actually smaller.
+window.migrateSetPngsToWebp = async function () {
+    if (window._migratingPngToWebp) return { sets: 0, images: 0, savedBytes: 0 };
+    if (!_supportsWebpEncoding()) return { sets: 0, images: 0, savedBytes: 0 };
+    if (typeof DB === 'undefined' || !DB.getAllSets) return { sets: 0, images: 0, savedBytes: 0 };
+
+    window._migratingPngToWebp = true;
+    let migratedSets = 0, migratedImages = 0, savedBytes = 0;
+    try {
+        const sets = await DB.getAllSets();
+        for (const set of sets) {
+            if (!set || !set.id) continue;
+            if (typeof state !== 'undefined' && state.editingSetId === set.id) continue;
+
+            // Quick scan before touching canvases
+            let hasPng = _isPngMediaUrl(set.coverImage);
+            if (!hasPng && Array.isArray(set.items)) {
+                for (const item of set.items) {
+                    if (!item) continue;
+                    if (_isPngMediaUrl(item.maskedUrl) || _isPngMediaUrl(item.url)) { hasPng = true; break; }
+                    if (item.variantMaskedUrls && Object.values(item.variantMaskedUrls).some(_isPngMediaUrl)) { hasPng = true; break; }
+                    if (item.variantUrls && Object.values(item.variantUrls).some(_isPngMediaUrl)) { hasPng = true; break; }
+                }
+            }
+            if (!hasPng) continue;
+
+            const cache = new Map();
+            const convertOne = async (u) => {
+                if (!_isPngMediaUrl(u)) return u;
+                if (cache.has(u)) return cache.get(u);
+                const res = await _pngUrlToWebp(u, 0.88);
+                await new Promise(r => setTimeout(r, 0));
+                if (res) {
+                    cache.set(u, res.url);
+                    migratedImages++;
+                    savedBytes += res.savedBytes;
+                    return res.url;
+                }
+                cache.set(u, u);
+                return u;
+            };
+
+            let changed = false;
+            const apply = async (u) => {
+                const next = await convertOne(u);
+                if (next !== u) changed = true;
+                return next;
+            };
+
+            if (_isPngMediaUrl(set.coverImage)) set.coverImage = await apply(set.coverImage);
+            if (Array.isArray(set.items)) {
+                for (const item of set.items) {
+                    if (!item) continue;
+                    if (_isPngMediaUrl(item.maskedUrl)) item.maskedUrl = await apply(item.maskedUrl);
+                    if (_isPngMediaUrl(item.url)) item.url = await apply(item.url);
+                    if (item.variantMaskedUrls && typeof item.variantMaskedUrls === 'object') {
+                        for (const k of Object.keys(item.variantMaskedUrls)) {
+                            if (_isPngMediaUrl(item.variantMaskedUrls[k])) {
+                                item.variantMaskedUrls[k] = await apply(item.variantMaskedUrls[k]);
+                            }
+                        }
+                    }
+                    if (item.variantUrls && typeof item.variantUrls === 'object') {
+                        for (const k of Object.keys(item.variantUrls)) {
+                            if (_isPngMediaUrl(item.variantUrls[k])) {
+                                item.variantUrls[k] = await apply(item.variantUrls[k]);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (changed && (typeof state === 'undefined' || state.editingSetId !== set.id)) {
+                await DB.saveSet(set);
+                if (typeof state !== 'undefined' && Array.isArray(state.savedSets)) {
+                    const fresh = (typeof DB.getSet === 'function') ? await DB.getSet(set.id) : set;
+                    const idx = state.savedSets.findIndex(s => s && s.id === set.id);
+                    if (idx >= 0 && fresh) state.savedSets[idx] = fresh;
+                }
+                migratedSets++;
+            }
+        }
+        if (migratedImages > 0) {
+            if (typeof DB.pruneUnusedMedia === 'function') {
+                DB.pruneUnusedMedia().catch(() => {});
+            }
+            console.info(`Migrazione PNG→WebP completata: ${migratedImages} immagini in ${migratedSets} set (${Math.round(savedBytes / 1024)} KB risparmiati).`);
+        }
+        return { sets: migratedSets, images: migratedImages, savedBytes };
+    } finally {
+        window._migratingPngToWebp = false;
+    }
+};
+
 // Preview scontorno with a specific tolerance, returns data URL without saving
 async function previewScontorno(imageUrl, tolerance) {
     return removeBackground(imageUrl, tolerance);

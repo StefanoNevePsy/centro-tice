@@ -65,12 +65,19 @@ window.onload = async () => {
         // --- Listen for shared files (Nearby Share / Quick Share) ---
         _setupSharedFileReceiver();
 
-        // Lazy background migration of legacy base64 sets into IndexedDB Blobs
-        if (typeof DB !== 'undefined' && DB.migrateAllSetsToBlobs) {
-            setTimeout(() => {
-                DB.migrateAllSetsToBlobs().catch(err => console.warn('Migrazione blob immagini:', err));
-            }, 2500);
-        }
+        // Lazy background migrations (sequential): PNG→WebP first, then base64→Blob
+        setTimeout(async () => {
+            try {
+                if (typeof window.migrateSetPngsToWebp === 'function') {
+                    await window.migrateSetPngsToWebp();
+                }
+            } catch (err) { console.warn('Migrazione PNG→WebP:', err); }
+            try {
+                if (typeof DB !== 'undefined' && DB.migrateAllSetsToBlobs) {
+                    await DB.migrateAllSetsToBlobs();
+                }
+            } catch (err) { console.warn('Migrazione blob immagini:', err); }
+        }, 2500);
 
     } catch (e) { console.error("Init Error", e); }
 };

@@ -107,6 +107,7 @@ class DB {
     }
     static _cacheBlob(id, blob) {
         DB._blobSizeCache.set(id, blob ? blob.size : 0);
+        DB._blobTypeCache.set(id, (blob && blob.type) || '');
         if (DB._urlCache.has(id)) return DB._urlCache.get(id);
         if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && blob) {
             const url = URL.createObjectURL(blob);
@@ -126,6 +127,17 @@ class DB {
         }
         DB._urlCache.delete(id);
         DB._blobSizeCache.delete(id);
+        DB._blobTypeCache.delete(id);
+    }
+    static getMediaMime(url) {
+        if (!DB._isBlobUrl(url)) return null;
+        const id = DB._blobUrlToId.get(url);
+        return id ? (DB._blobTypeCache.get(id) || null) : null;
+    }
+    static getMediaSize(url) {
+        if (!DB._isBlobUrl(url)) return 0;
+        const id = DB._blobUrlToId.get(url);
+        return id ? (DB._blobSizeCache.get(id) || 0) : 0;
     }
     static async _transformSetMedia(set, transformFn) {
         if (!set || typeof set !== 'object') return set;
@@ -268,6 +280,7 @@ class DB {
                     DB._urlCache.set(id, v);
                     DB._blobUrlToId.set(v, id);
                     DB._blobSizeCache.set(id, blob.size);
+                    DB._blobTypeCache.set(id, blob.type || '');
                     return MEDIA_REF_PREFIX + id;
                 } catch (_) {
                     return v;
@@ -446,3 +459,4 @@ DB._connPromise = null;
 DB._urlCache = new Map();
 DB._blobUrlToId = new Map();
 DB._blobSizeCache = new Map();
+DB._blobTypeCache = new Map();
