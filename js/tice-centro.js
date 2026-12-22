@@ -529,9 +529,13 @@
                         const u = a.utenti[em];
                         const scaduto = u.scadenza && u.scadenza < oggi;
                         const n = u.pazienti === '*' ? 'tutti i bambini' : `${(u.pazienti || []).length} bambini`;
+                        const notaMat = typeof u.approvaMateriali === 'boolean'
+                            ? (u.approvaMateriali && u.ruolo !== 'tirocinante' ? ' · set in revisione'
+                                : (!u.approvaMateriali && u.ruolo === 'tirocinante' ? ' · pubblica set diretto' : ''))
+                            : '';
                         return h`<button class="riga" data-a="persona" data-email="${em}">
                             <span class="corpo"><span class="t1">${u.nome || em}${!u.attivo ? h` <span class="pill grigia">disattivato</span>` : ''}${scaduto ? h` <span class="pill arancio">scaduto</span>` : ''}</span>
-                            <span class="t2">${em} · ${descriviRuoli(a, u)} · ${n}${u.scadenza ? ' · fino al ' + formatoData(u.scadenza) : ''}</span></span>${icona('pen')}</button>`;
+                            <span class="t2">${em} · ${descriviRuoli(a, u)} · ${n}${u.scadenza ? ' · fino al ' + formatoData(u.scadenza) : ''}${notaMat}</span></span>${icona('pen')}</button>`;
                     })}
                 </div>
             </main>`;
@@ -622,6 +626,10 @@
                 ${Object.keys(RUOLI).map((k) => h`<label><input type="radio" name="ruolo" value="${k}" ${(aule ? ruoli[Object.keys(aule)[0]] : u.ruolo) === k ? grezzo('checked') : ''}><span>${RUOLI[k]}</span></label>`)}
             </div></div>`}
             <span class="sotto piccolo">Tirocinante: registra le sedute e vede lo storico. Professionista: anche programmi e nuovi bambini. Amministratore: tutto, persone comprese${aule ? ', ma solo nelle sue aule' : ''}.</span>
+            <label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0">
+                <input type="checkbox" name="approvaMateriali" style="margin-top:3px" ${(typeof u.approvaMateriali === 'boolean' ? u.approvaMateriali : (aule ? ruoli[Object.keys(aule)[0]] : u.ruolo) === 'tirocinante') ? grezzo('checked') : ''}>
+                <span class="corpo"><span>Richiedi approvazione per i set pubblicati</span><br><small class="sotto piccolo">Attivo di default per i tirocinanti: i set finiscono in revisione finché un admin o una professionista li approva. Disattivandolo pubblica direttamente.</small></span>
+            </label>
             <div class="campo"><span>Durata dell'accesso</span><div class="scelta">
                 <label><input type="radio" name="durata" value="sempre" ${!u.scadenza ? grezzo('checked') : ''}><span>Senza scadenza</span></label>
                 <label><input type="radio" name="durata" value="fino" ${u.scadenza ? grezzo('checked') : ''}><span>Con scadenza</span></label></div>
@@ -647,6 +655,21 @@
                     sc.required = durata === 'fino';
                 };
                 el.querySelectorAll('[name=durata], [name=quali]').forEach((x) => x.addEventListener('change', mostra));
+                // Se l'admin cambia ruolo senza aver toccato manualmente la spunta, aggiorna al default del ruolo
+                const cbApp = el.querySelector('[name=approvaMateriali]');
+                let toccatoApp = typeof u.approvaMateriali === 'boolean';
+                if (cbApp) {
+                    cbApp.addEventListener('change', () => { toccatoApp = true; });
+                    const aggiornaDefaultApp = () => {
+                        if (toccatoApp) return;
+                        const rr = piuAule
+                            ? Object.keys(aule).map((k) => (el.querySelector('[name="aula_' + k + '"]') || {}).value).filter(Boolean)
+                            : [(el.querySelector('[name=ruolo]:checked') || {}).value].filter(Boolean);
+                        const soloTir = rr.length > 0 && rr.every((x) => x === 'tirocinante');
+                        cbApp.checked = soloTir;
+                    };
+                    el.querySelectorAll('[name=ruolo], select[name^="aula_"]').forEach((x) => x.addEventListener('change', aggiornaDefaultApp));
+                }
             },
             invia: (f) => {
                 const d = new FormData(f);
@@ -655,7 +678,8 @@
                 else if (aule) ra[Object.keys(aule)[0]] = d.get('ruolo');
                 if (aule && !Object.keys(ra).length) { avviso('Scegli almeno un\'aula con un ruolo.', 'errore'); return undefined; }
                 return { email: d.get('email'), nome: d.get('nome'), ruolo: d.get('ruolo') || Object.values(ra)[0], aule: ra, scadenza: d.get('durata') === 'fino' ? d.get('scadenza') : '',
-                    tutti: d.get('quali') === 'tutti', p: d.getAll('p'), attivo: email && !u.altreAule ? !!d.get('attivo') : u.attivo !== false };
+                    tutti: d.get('quali') === 'tutti', p: d.getAll('p'), attivo: email && !u.altreAule ? !!d.get('attivo') : u.attivo !== false,
+                    approvaMateriali: !!d.get('approvaMateriali') };
             }
         });
         if (!r) return;
@@ -665,7 +689,7 @@
             if (!await conferma(`Togliere ${em}?`, u.altreAule ? 'Esce dalle tue aule; nelle altre aule del centro resta com\'è.' : 'Non potrà più entrare; i dati del centro spariranno dal suo dispositivo.', { ok: 'Togli', pericolo: true })) return;
             delete nuovi.utenti[em];
         } else {
-            nuovi.utenti[em] = { nome: r.nome.trim(), ruolo: r.ruolo, pazienti: r.tutti ? '*' : r.p, scadenza: r.scadenza || null, attivo: r.attivo };
+            nuovi.utenti[em] = { nome: r.nome.trim(), ruolo: r.ruolo, pazienti: r.tutti ? '*' : r.p, scadenza: r.scadenza || null, attivo: r.attivo, approvaMateriali: !!r.approvaMateriali };
             if (aule) nuovi.utenti[em].aule = r.aule;
         }
         if (!io().proprietario) delete nuovi.aule;
@@ -892,8 +916,14 @@
             }
             if (!T.caricoMateriali) {
                 T.caricoMateriali = true;
-                Y.chiama('materiali.indice')
-                    .then((x) => { T.indiceMateriali = x; })
+                Promise.all([
+                    Y.chiama('materiali.indice'),
+                    Y.chiama('materiali.proposte').catch(() => ({ proposte: [] }))
+                ])
+                    .then(([x, pr]) => {
+                        T.indiceMateriali = x;
+                        T.proposteMateriali = (pr && Array.isArray(pr.proposte)) ? pr.proposte : [];
+                    })
                     .catch((e) => { T.erroreMateriali = e.message; })
                     .finally(() => { T.caricoMateriali = false; TiceHome.ridisegna(); });
             }
@@ -903,19 +933,44 @@
         const ids = Object.keys(ind).sort((a, b) => (ind[a].categoria + ind[a].nome).localeCompare(ind[b].categoria + ind[b].nome, 'it'));
         const stati = statiMateriali();
         const daPrendere = ids.filter((id) => stati[id] !== 'ok');
+        const proposte = Array.isArray(T.proposteMateriali) ? T.proposteMateriali : [];
+        const puoPub = Y.puo('pubblicaMateriali');
+        const puoProp = puoPub || Y.puo('proponiMateriali');
+        const puoApp = Y.puo('approvaMateriali');
         return h`${barra({ indietro: 'vai-bambini', titolo: 'Materiali del centro' })}
             <main class="tice-main">
                 <p class="sotto">I set pubblicati qui si scaricano una volta e poi si usano anche senza rete, nei giochi e nei programmi.</p>
-                ${Y.puo('pubblicaMateriali') ? h`<button class="bt primario largo" data-a="pubblica-set" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${icona('cloud-arrow-up')} Pubblica set del tuo archivio</button>` : ''}
+                ${puoProp ? h`<button class="bt primario largo" data-a="pubblica-set" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${icona(puoPub ? 'cloud-arrow-up' : 'paper-plane')} ${puoPub ? 'Pubblica set del tuo archivio' : 'Invia set per approvazione'}</button>` : ''}
                 ${daPrendere.length > 1 ? h`<button class="bt largo" style="margin-top:8px" data-a="scarica-tutti" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${icona('cloud-arrow-down')} Scarica tutti i nuovi e gli aggiornati (${daPrendere.length})</button>` : ''}
                 ${T.lavoroMateriali ? h`<p class="sotto" style="margin-top:10px" data-lavoro-materiali>${icona('spinner fa-spin')} ${T.lavoroMateriali}</p>` : ''}
+                ${proposte.length ? h`<div class="scheda imbottita" style="margin-top:12px">
+                    <b>${icona('inbox')} ${puoApp ? `Proposte da approvare (${proposte.length})` : `Le tue proposte in attesa (${proposte.length})`}</b>
+                    <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px">
+                        ${proposte.map((pr) => {
+                            const delta = pr.tipo === 'modifica' ? ` · ${pr.nItemsPrima || 0} → ${pr.nItems} elementi` : ` · ${pr.nItems} elementi`;
+                            return h`<div class="riga" style="cursor:default;padding:8px 0">
+                                <span class="corpo">
+                                    <span class="t1">${pr.nome} <span class="pill ${pr.tipo === 'nuovo' ? 'verde' : 'arancio'}">${pr.tipo === 'nuovo' ? 'nuovo' : 'modifica'}</span></span>
+                                    <span class="t2">${pr.categoria ? pr.categoria + ' · ' : ''}${pr.propostaDaNome || pr.propostaDa} · ${formatoData((pr.propostaIl || '').slice(0, 10))}${delta}</span>
+                                </span>
+                                <span style="display:flex;gap:6px;flex:none">
+                                    ${puoApp ? h`<button class="bt piccolo primario" data-a="approva-proposta" data-id="${pr.id}" ${T.lavoroMateriali ? grezzo('disabled') : ''}>Approva</button>` : ''}
+                                    <button class="bt piccolo pericolo" data-a="rifiuta-proposta" data-id="${pr.id}" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${puoApp ? 'Scarta' : 'Ritira'}</button>
+                                </span>
+                            </div>`;
+                        })}
+                    </div>
+                </div>` : ''}
                 <div class="scheda" style="margin-top:12px">
                     ${ids.length ? ids.map((id) => {
                         const v = ind[id], stato = stati[id];
                         return h`<div class="riga" style="cursor:default">
-                            <span class="corpo"><span class="t1">${v.nome}</span><span class="t2">${v.categoria ? v.categoria + ' · ' : ''}${v.nItems} elementi · ${v.aggiornatoDa || ''} · ${formatoData((v.aggiornato || '').slice(0, 10))}</span></span>
-                            ${stato === 'ok' ? h`<span class="pill verde">${icona('check')} sul dispositivo</span>`
-                                : h`<button class="bt piccolo ${stato === 'aggiorna' ? 'arancio' : ''}" data-a="scarica-set" data-id="${id}" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${stato === 'aggiorna' ? 'Aggiorna' : 'Scarica'}</button>`}
+                            <span class="corpo"><span class="t1">${v.nome}</span><span class="t2">${v.categoria ? v.categoria + ' · ' : ''}${v.nItems} elementi · v${v.versione || 1} · ${v.aggiornatoDa || ''} · ${formatoData((v.aggiornato || '').slice(0, 10))}</span></span>
+                            <span style="display:flex;gap:6px;align-items:center;flex:none">
+                                ${puoApp ? h`<button class="bt piccolo" data-a="versioni-set" data-id="${id}" title="Versioni precedenti" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${icona('clock-rotate-left')}</button>` : ''}
+                                ${stato === 'ok' ? h`<span class="pill verde">${icona('check')} sul dispositivo</span>`
+                                    : h`<button class="bt piccolo ${stato === 'aggiorna' ? 'arancio' : ''}" data-a="scarica-set" data-id="${id}" ${T.lavoroMateriali ? grezzo('disabled') : ''}>${stato === 'aggiorna' ? 'Aggiorna' : 'Scarica'}</button>`}
+                            </span>
                         </div>`;
                     }) : h`<div class="vuoto">Ancora nessun set pubblicato.</div>`}
                 </div>
@@ -1170,8 +1225,11 @@
             const c = s.centro && ind[s.centro.id];
             return c ? ' · già nel centro (v' + c.versione + ')' : s.centro ? ' · dal centro' : '';
         };
-        const r = await foglio(h`<form><h2>Pubblica set</h2>
-            <p class="sotto">Le colleghe li troveranno nei materiali del centro. Un set già pubblicato o scaricato dal centro viene aggiornato. Le immagini in comune tra più set viaggiano una volta sola.</p>
+        const soloProposta = !Y.puo('pubblicaMateriali');
+        const r = await foglio(h`<form><h2>${soloProposta ? 'Invia set per approvazione' : 'Pubblica set'}</h2>
+            <p class="sotto">${soloProposta
+                ? 'Le tue modifiche verranno inviate in revisione: i set ufficiali non cambieranno finché un amministratore o una professionista li approva.'
+                : 'Le colleghe li troveranno nei materiali del centro. Un set già pubblicato o scaricato dal centro viene aggiornato (con salvataggio della versione precedente). Le immagini in comune tra più set viaggiano una volta sola.'}</p>
             <div style="display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap">
                 <input type="search" placeholder="Cerca" data-filtro-set autocomplete="off" style="flex:1;min-width:140px">
                 ${categorie.length > 1 ? h`<select data-filtro-cat style="flex:none;max-width:45%"><option value="">Tutte le categorie</option>${categorie.map((c) => h`<option value="${c}">${c}</option>`)}</select>` : ''}
@@ -1185,13 +1243,14 @@
                 ${sets.map((s) => h`<label class="opzione" data-nome="${String(s.name + ' ' + (s.category || '')).toLowerCase()}" data-cat="${s.category || ''}" data-nuovo="${s.centro ? '' : '1'}"><input type="checkbox" name="id" value="${s.id}">
                     <span class="corpo">${s.name}<small>${[s.category, (s.items || []).length + ' elementi'].filter(Boolean).join(' · ')}${nota(s)}</small></span></label>`)}
             </div>
-            <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button class="bt primario" data-conta disabled>Pubblica</button></div></form>`,
+            <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Annulla</button><button class="bt primario" data-conta disabled>${soloProposta ? 'Invia per approvazione' : 'Pubblica'}</button></div></form>`,
         {
             invia: (f) => ({ ids: new FormData(f).getAll('id') }),
             dopo: (f) => {
                 const q = f.querySelector('[data-filtro-set]'), cat = f.querySelector('[data-filtro-cat]'), ok = f.querySelector('[data-conta]');
                 const righe = [...f.querySelectorAll('[data-elenco-set] > label')];
-                const conta = () => { const n = righe.filter((l) => l.querySelector('input').checked).length; ok.disabled = !n; ok.textContent = n > 1 ? `Pubblica ${n} set` : 'Pubblica'; };
+                const verbo = soloProposta ? 'Invia' : 'Pubblica';
+                const conta = () => { const n = righe.filter((l) => l.querySelector('input').checked).length; ok.disabled = !n; ok.textContent = n > 1 ? `${verbo} ${n} set` : (soloProposta ? 'Invia per approvazione' : 'Pubblica'); };
                 const filtra = () => {
                     const v = q.value.trim().toLowerCase(), c = cat ? cat.value : '';
                     righe.forEach((l) => { l.hidden = !l.querySelector('input').checked && ((!!v && !l.dataset.nome.includes(v)) || (!!c && l.dataset.cat !== c)); });
@@ -1328,9 +1387,9 @@
                 }
                 if (lotto.length) await invia(lotto);
             }
-            // 3. Pubblicazione dei set in lotti da 15 con materiali.pubblicaMolti (cosi resta
-            //    sotto i limiti sia del Worker Cloudflare [20] sia di Apps Script [30]),
-            //    con fallback uno alla volta solo per eventuali lotti non gestiti.
+            // 3. Pubblicazione diretta (lotti da 5 per tenere l'archiviazione versioni sotto
+            //    il limite subrequest Cloudflare) oppure invio come proposte in revisione.
+            const soloProposta = !Y.puo('pubblicaMateriali');
             const indice = await chiamaM('materiali.indice');
             const prontiValidi = [];
             for (let n = 0; n < pronti.length; n++) {
@@ -1343,7 +1402,21 @@
                 const base = ((indice.sets || {})[idCentro] || {}).versione || 0;
                 prontiValidi.push({ locale, idCentro, set, base });
             }
-            const LOTTO_PUB = 15;
+            if (soloProposta) {
+                for (let n = 0; n < prontiValidi.length; n++) {
+                    const { locale, set, base } = prontiValidi[n];
+                    lavoro(prontiValidi.length > 1 ? `Invio proposta ${n + 1} di ${prontiValidi.length}…` : 'Invio proposta…');
+                    try {
+                        await chiamaM('materiali.proponi', { set, versioneBase: base });
+                        fatti.push(locale.name);
+                    } catch (e) { falliti.push({ nome: locale.name, errore: e.message }); }
+                }
+                T.indiceMateriali = null;
+                lavoro(null);
+                await esito('inviato per approvazione', fatti, falliti);
+                return;
+            }
+            const LOTTO_PUB = 5;
             const rimastiUno = [];
             if (prontiValidi.length > 1) {
                 for (let start = 0; start < prontiValidi.length; start += LOTTO_PUB) {
@@ -1468,7 +1541,60 @@
             versione,
             'scarica-set': scaricaSet,
             'scarica-tutti': scaricaTutti,
-            'pubblica-set': pubblicaSet
+            'pubblica-set': pubblicaSet,
+            'approva-proposta': async (b) => {
+                const id = b.dataset.id;
+                const pr = (T.proposteMateriali || []).find((x) => x.id === id);
+                const nome = (pr && pr.nome) || 'questo set';
+                if (!await conferma(`Approvare «${nome}»?`, 'Diventerà subito la versione ufficiale per tutto il centro. Eventuali versioni precedenti restano ripristinabili.', { ok: 'Approva' })) return;
+                lavoro('Approvazione in corso…');
+                try {
+                    await chiamaM('materiali.approva', { id });
+                    avviso(`«${nome}» approvato e pubblicato`);
+                    T.indiceMateriali = null;
+                } catch (e) { avviso(e.message, 'errore'); }
+                lavoro(null);
+            },
+            'rifiuta-proposta': async (b) => {
+                const id = b.dataset.id;
+                const pr = (T.proposteMateriali || []).find((x) => x.id === id);
+                const nome = (pr && pr.nome) || 'questa proposta';
+                const puoApp = Y.puo('approvaMateriali');
+                if (!await conferma(`${puoApp ? 'Scartare' : 'Ritirare'} «${nome}»?`, 'Il set ufficiale non viene toccato.', { ok: puoApp ? 'Scarta' : 'Ritira', pericolo: true })) return;
+                lavoro(puoApp ? 'Rimozione proposta…' : 'Ritiro proposta…');
+                try {
+                    await chiamaM('materiali.rifiuta', { id });
+                    avviso(puoApp ? 'Proposta scartata' : 'Proposta ritirata');
+                    T.indiceMateriali = null;
+                } catch (e) { avviso(e.message, 'errore'); }
+                lavoro(null);
+            },
+            'versioni-set': async (b) => {
+                const id = b.dataset.id;
+                const ind = (T.indiceMateriali && T.indiceMateriali.sets) || {};
+                const nome = (ind[id] && ind[id].nome) || id;
+                let res;
+                try { res = await Y.chiama('materiali.versioni', { id }); }
+                catch (e) { avviso(e.message, 'errore'); return; }
+                const vers = (res && Array.isArray(res.versioni)) ? res.versioni : [];
+                const scelta = await foglio(h`<h2>Versioni precedenti</h2>
+                    <p class="sotto"><b>${nome}</b> · versione attuale v${(ind[id] && ind[id].versione) || 1}</p>
+                    ${vers.length ? h`<div class="opzioni" style="max-height:46vh;overflow-y:auto">
+                        ${vers.map((v) => h`<button class="opzione" data-foglio="${String(v.v)}">${icona('clock-rotate-left')}<span class="corpo">Versione v${v.v} · ${v.nItems || 0} elementi<small>${v.da || ''} · ${dataOra(v.il)}</small></span><span class="pill">Ripristina</span></button>`)}
+                    </div>` : h`<p class="sotto">Nessuna versione precedente ancora salvata per questo set.</p>`}
+                    <div class="bottoni"><button type="button" class="bt" data-foglio="chiudi">Chiudi</button></div>`);
+                if (!scelta) return;
+                const verNum = parseInt(scelta, 10);
+                if (!verNum) return;
+                if (!await conferma(`Ripristinare la versione v${verNum} di «${nome}»?`, 'La versione attuale verrà comunque conservata in cronologia.', { ok: 'Ripristina' })) return;
+                lavoro(`Ripristino v${verNum}…`);
+                try {
+                    await chiamaM('materiali.ripristina', { id, versione: verNum });
+                    avviso(`«${nome}» ripristinato alla versione v${verNum}`);
+                    T.indiceMateriali = null;
+                } catch (e) { avviso(e.message, 'errore'); }
+                lavoro(null);
+            }
         },
         aggancio: { chip, banner, pillola, nellAula, sceltaRiservato, opzioniBambino, sceltaBambino, condiviso: (pid) => !!(Y.pronto() && Y.condiviso(pid)), opzioniMenu, sceltaMenu, nuovoBambino, puoProgrammi, dopo, limitato: tirocinante,
             // modalità e sinonimi: quelli del centro, uguali per tutti

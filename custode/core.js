@@ -30,17 +30,17 @@ var QT = (function () {
     admin: {
       vediTutti: true, registraSedute: true, modificaSeduteAltrui: true,
       programmi: true, creaPazienti: true, importa: true, eliminaPazienti: true,
-      pubblicaMateriali: true, eliminaMateriali: true, gestisciAccessi: true,
+      pubblicaMateriali: true, proponiMateriali: true, approvaMateriali: true, eliminaMateriali: true, gestisciAccessi: true,
     },
     professionista: {
       vediTutti: false, registraSedute: true, modificaSeduteAltrui: true,
       programmi: true, creaPazienti: true, importa: true, eliminaPazienti: false,
-      pubblicaMateriali: true, eliminaMateriali: false, gestisciAccessi: false,
+      pubblicaMateriali: true, proponiMateriali: true, approvaMateriali: true, eliminaMateriali: false, gestisciAccessi: false,
     },
     tirocinante: {
       vediTutti: false, registraSedute: true, modificaSeduteAltrui: false,
       programmi: false, creaPazienti: false, importa: false, eliminaPazienti: false,
-      pubblicaMateriali: false, eliminaMateriali: false, gestisciAccessi: false,
+      pubblicaMateriali: false, proponiMateriali: true, approvaMateriali: false, eliminaMateriali: false, gestisciAccessi: false,
     },
   };
   var RUOLI = Object.keys(PERMESSI);
@@ -75,12 +75,17 @@ var QT = (function () {
     turni: function (k, aula) { return aula && aula !== AULA_BASE ? 'Turni/' + aula + '/' + k + '.json' : 'Turni/' + k + '.json'; },
     cartellaImmagini: 'Materiali/immagini',
     set: function (id) { return 'Materiali/set/' + id + '.json'; },
+    versioniSetIndice: function (id) { return 'Materiali/versioni/' + id + '/indice.json'; },
+    versioneSet: function (id, v) { return 'Materiali/versioni/' + id + '/v' + v + '.json'; },
+    indiceProposte: 'Materiali/proposte/indice.json',
+    proposta: function (id) { return 'Materiali/proposte/' + id + '.json'; },
     immagine: function (hash, ext) { return 'Materiali/immagini/' + hash + '.' + ext; },
   };
 
   var RE = {
     pz: /^[A-Za-z0-9][A-Za-z0-9_-]{5,63}$/,
     set: /^[A-Za-z0-9_-]{1,80}$/,
+    proposta: /^[A-Za-z0-9_-]{1,120}$/,
     hash: /^[a-f0-9]{64}$/,
     data: /^\d{4}-\d{2}-\d{2}$/,
     email: /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/,
@@ -183,7 +188,8 @@ var QT = (function () {
   var RIPETIBILI = {
     'cifratura.imposta': true, 'dispositivo.registra': true, 'dispositivi.abilita': true, 'dispositivo.togli': true,
     'paziente.crea': true, 'paziente.salva': true, 'paziente.archivia': true, 'paziente.condivisione': true,
-    'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.pubblicaMolti': true, 'materiali.elimina': true, 'accessi.salva': true,
+    'materiali.caricaImmagini': true, 'materiali.pubblica': true, 'materiali.pubblicaMolti': true, 'materiali.elimina': true,
+    'materiali.proponi': true, 'materiali.approva': true, 'materiali.rifiuta': true, 'materiali.ripristina': true, 'accessi.salva': true,
     'modalita.aggiorna': true, 'turni.salva': true, 'paziente.aula': true,
   };
   var RE_RICHIESTA = /^[A-Za-z0-9_-]{8,64}$/;
@@ -243,6 +249,7 @@ var QT = (function () {
         attivo: u.attivo !== false,
         scadenza: dataV(u.scadenza, 'scadenza', true),
       };
+      if (typeof u.approvaMateriali === 'boolean') out[e].approvaMateriali = u.approvaMateriali;
     });
     return { schema: SCHEMA, aule: aule, utenti: out };
   }
@@ -660,7 +667,8 @@ var QT = (function () {
       var esistenti = auleDelCentro(accessi), mie = {};
       var va = auleDiVoce(voce);
       Object.keys(va).forEach(function (id) { if (esistenti[id] && PERMESSI[va[id]]) mie[id] = va[id]; });
-      return { email: email, nome: voce.nome || identita.nome || email, ruolo: ruoloPiuAlto(mie), aule: mie, pazienti: voce.pazienti, proprietario: false, scadenza: voce.scadenza || null };
+      return { email: email, nome: voce.nome || identita.nome || email, ruolo: ruoloPiuAlto(mie), aule: mie, pazienti: voce.pazienti, proprietario: false, scadenza: voce.scadenza || null,
+        approvaMateriali: typeof voce.approvaMateriali === 'boolean' ? voce.approvaMateriali : undefined };
     }
 
     // Revoca della chiave: chi non è più abilitato (scaduto, disattivato) perde
@@ -694,10 +702,16 @@ var QT = (function () {
     }
     // Le aule in cui la persona può fare una cosa
     function auleCon(u, cosa) { return Object.keys(u.aule || {}).filter(function (a) { var x = permessiIn(u, a); return x && x[cosa]; }); }
+    function richiedeApprovazioneMateriali(u) {
+      if (u.proprietario) return false;
+      if (typeof u.approvaMateriali === 'boolean') return u.approvaMateriali;
+      return u.ruolo === 'tirocinante';
+    }
     // Per le cose comuni a tutto il centro (materiali, modalità): basta poterlo fare in un'aula
     function permessi(u) {
       var out = {};
       Object.keys(PERMESSI.admin).forEach(function (k) { out[k] = auleCon(u, k).length > 0; });
+      out.pubblicaMateriali = !richiedeApprovazioneMateriali(u);
       return out;
     }
     function puo(u, cosa) {
@@ -1311,7 +1325,7 @@ var QT = (function () {
     };
 
     azioni['materiali.mancanti'] = function (u, d) {
-      puo(u, 'pubblicaMateriali');
+      puo(u, 'proponiMateriali');
       var hashes = listaV(d.hashes, 5000, 'hashes');
       hashes.forEach(function (h) { idV(h, RE.hash, 'hash'); });
       preparaImmagini(hashes.length);
@@ -1347,7 +1361,7 @@ var QT = (function () {
     }
 
     azioni['materiali.preparaUpload'] = function (u, d) {
-      puo(u, 'pubblicaMateriali');
+      puo(u, 'proponiMateriali');
       var lista = listaV(d.file, 40, 'file');
       var origine = testoV(d.origine, 300, true, 'origine');
       if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(origine)) throw err('richiesta-non-valida', 'origine non valida.');
@@ -1374,7 +1388,7 @@ var QT = (function () {
     };
 
     azioni['materiali.caricaImmagini'] = function (u, d) {
-      puo(u, 'pubblicaMateriali');
+      puo(u, 'proponiMateriali');
       var imm = oggettoV(d.immagini, 'immagini');
       var chiavi = Object.keys(imm);
       if (chiavi.length > 40) throw err('richiesta-non-valida', 'Al massimo 40 immagini per richiesta.');
@@ -1429,6 +1443,46 @@ var QT = (function () {
       return out;
     };
 
+    var MAX_VERSIONI_SET = 20;
+    function leggiVersioniSet(id) {
+      return A.leggiJSON(P.versioniSetIndice(id)) || { schema: SCHEMA, versioni: [] };
+    }
+    function archiviaVersioneSet(setId, vecchioSet, primaVoce) {
+      if (!vecchioSet || !primaVoce || !primaVoce.versione) return;
+      var v = primaVoce.versione;
+      A.scriviJSON(P.versioneSet(setId, v), vecchioSet);
+      var idx = leggiVersioniSet(setId);
+      var list = Array.isArray(idx.versioni) ? idx.versioni.filter(function (x) { return x && x.v !== v; }) : [];
+      list.unshift({
+        v: v,
+        il: primaVoce.aggiornato || vecchioSet.aggiornato || amb.ora(),
+        da: primaVoce.aggiornatoDa || vecchioSet.aggiornatoDa || '',
+        nItems: Array.isArray(vecchioSet.items) ? vecchioSet.items.length : (primaVoce.nItems || 0),
+        nome: String(vecchioSet.name || vecchioSet.nome || primaVoce.nome || setId).slice(0, 120),
+      });
+      while (list.length > MAX_VERSIONI_SET) {
+        var rem = list.pop();
+        try { if (rem && rem.v) A.elimina(P.versioneSet(setId, rem.v)); } catch (e) { /* ignora */ }
+      }
+      idx.schema = SCHEMA;
+      idx.versioni = list;
+      A.scriviJSON(P.versioniSetIndice(setId), idx);
+    }
+    function leggiIndiceProposte() {
+      var x = A.leggiJSON(P.indiceProposte) || { schema: SCHEMA, proposte: {} };
+      if (!x.proposte || typeof x.proposte !== 'object') x.proposte = {};
+      return x;
+    }
+    function hashBreveEmail(email) {
+      var s = String(email || '').toLowerCase(), h1 = 5381, h2 = 52711;
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        h1 = ((h1 << 5) + h1 + c) >>> 0;
+        h2 = ((h2 << 5) + h2 ^ c) >>> 0;
+      }
+      return h1.toString(36) + h2.toString(36);
+    }
+
     azioni['materiali.pubblica'] = function (u, d) {
       puo(u, 'pubblicaMateriali');
       var set = validaSet(d.set);
@@ -1443,6 +1497,9 @@ var QT = (function () {
         var versioneAttuale = prima ? prima.versione : 0;
         if (versioneAttuale !== base) {
           throw err('conflitto', 'Questo set è stato aggiornato da ' + (prima && prima.aggiornatoDa) + ' nel frattempo.', { versioneAttuale: versioneAttuale });
+        }
+        if (prima && prima.versione > 0) {
+          archiviaVersioneSet(set.id, A.leggiJSON(P.set(set.id)), prima);
         }
         var ora = amb.ora();
         set.versione = versioneAttuale + 1;
@@ -1493,6 +1550,9 @@ var QT = (function () {
             errori[set.id] = { codice: 'conflitto', messaggio: 'Questo set è stato aggiornato da ' + (prima && prima.aggiornatoDa) + ' nel frattempo.' };
             return;
           }
+          if (prima && prima.versione > 0) {
+            archiviaVersioneSet(set.id, A.leggiJSON(P.set(set.id)), prima);
+          }
           set.versione = versioneAttuale + 1;
           set.aggiornato = ora; set.aggiornatoDa = u.email;
           A.scriviJSON(P.set(set.id), set);
@@ -1512,6 +1572,155 @@ var QT = (function () {
           A.scriviJSON(P.indiceMateriali, indice);
         }
         return { pubblicati: pubblicati, errori: errori };
+      });
+    };
+
+    azioni['materiali.versioni'] = function (u, d) {
+      puo(u, 'approvaMateriali');
+      var id = idV(d.id, RE.set, 'id');
+      return leggiVersioniSet(id);
+    };
+
+    azioni['materiali.ripristina'] = function (u, d) {
+      puo(u, 'approvaMateriali');
+      var id = idV(d.id, RE.set, 'id');
+      var ver = interoV(d.versione, 1, 1e9, 'versione');
+      return conLock(function () {
+        var vecchio = A.leggiJSON(P.versioneSet(id, ver));
+        if (!vecchio) throw err('non-trovato', 'Versione v' + ver + ' non trovata.');
+        var set = validaSet(vecchio);
+        var hashes = hashRiferiti(set);
+        var indice = leggiIndiceMateriali();
+        var prima = indice.sets[id];
+        if (prima && prima.versione > 0) {
+          archiviaVersioneSet(id, A.leggiJSON(P.set(id)), prima);
+        }
+        var ora = amb.ora();
+        set.id = id;
+        set.versione = (prima ? prima.versione : 0) + 1;
+        set.aggiornato = ora;
+        set.aggiornatoDa = u.email;
+        set.ripristinatoDa = ver;
+        A.scriviJSON(P.set(id), set);
+        indice.sets[id] = {
+          nome: String(set.name || set.nome || id).slice(0, 120),
+          categoria: String(set.category || set.categoria || '').slice(0, 80),
+          versione: set.versione, immagini: hashes,
+          nItems: (set.items || []).length,
+          aggiornato: ora, aggiornatoDa: u.email,
+          pubblicatoDa: prima ? prima.pubblicatoDa : u.email,
+        };
+        indice.version = (indice.version || 0) + 1;
+        indice.aggiornato = ora;
+        A.scriviJSON(P.indiceMateriali, indice);
+        return indice.sets[id];
+      });
+    };
+
+    azioni['materiali.proponi'] = function (u, d) {
+      puo(u, 'proponiMateriali');
+      var set = validaSet(d.set);
+      var base = interoV(d.versioneBase, 0, 1e9, 'versioneBase');
+      var nota = testoV(d.nota, 300, false, 'nota') || '';
+      var hashes = hashRiferiti(set);
+      preparaImmagini(hashes.length);
+      return conLock(function () {
+        var mancanti = hashes.filter(function (h) { return !immagineEsiste(h); });
+        if (mancanti.length) throw err('immagini-mancanti', 'Mancano ' + mancanti.length + ' immagini: caricale prima di inviare la proposta.', { mancanti: mancanti });
+        var indice = leggiIndiceMateriali();
+        var prima = indice.sets[set.id];
+        var propId = (set.id + '__' + hashBreveEmail(u.email)).slice(0, 120);
+        var ora = amb.ora();
+        var voce = {
+          id: propId,
+          setId: set.id,
+          nome: String(set.name || set.nome || set.id).slice(0, 120),
+          categoria: String(set.category || set.categoria || '').slice(0, 80),
+          tipo: prima ? 'modifica' : 'nuovo',
+          nItems: (set.items || []).length,
+          nItemsPrima: prima ? (prima.nItems || 0) : 0,
+          propostaDa: u.email,
+          propostaDaNome: u.nome || u.email,
+          propostaIl: ora,
+          versioneBase: base,
+          nota: nota,
+        };
+        A.scriviJSON(P.proposta(propId), set);
+        var ip = leggiIndiceProposte();
+        ip.proposte[propId] = voce;
+        ip.aggiornato = ora;
+        A.scriviJSON(P.indiceProposte, ip);
+        return voce;
+      });
+    };
+
+    azioni['materiali.proposte'] = function (u) {
+      var ip = leggiIndiceProposte();
+      var tutte = Object.keys(ip.proposte).map(function (k) { return ip.proposte[k]; }).filter(Boolean);
+      var list = permessi(u).approvaMateriali ? tutte : tutte.filter(function (x) { return x.propostaDa === u.email; });
+      list.sort(function (a, b) { return String(b.propostaIl || '').localeCompare(String(a.propostaIl || '')); });
+      return { proposte: list };
+    };
+
+    azioni['materiali.approva'] = function (u, d) {
+      puo(u, 'approvaMateriali');
+      var propId = idV(d.id, RE.proposta, 'id');
+      return conLock(function () {
+        var ip = leggiIndiceProposte();
+        var vp = ip.proposte[propId];
+        if (!vp) throw err('non-trovato', 'Proposta non trovata.');
+        var raw = A.leggiJSON(P.proposta(propId));
+        if (!raw) throw err('non-trovato', 'File della proposta non trovato.');
+        var set = validaSet(raw);
+        var hashes = hashRiferiti(set);
+        preparaImmagini(hashes.length);
+        var mancanti = hashes.filter(function (h) { return !immagineEsiste(h); });
+        if (mancanti.length) throw err('immagini-mancanti', 'Mancano ' + mancanti.length + ' immagini nel Drive.', { mancanti: mancanti });
+        var indice = leggiIndiceMateriali();
+        var prima = indice.sets[set.id];
+        if (prima && prima.versione > 0) {
+          archiviaVersioneSet(set.id, A.leggiJSON(P.set(set.id)), prima);
+        }
+        var ora = amb.ora();
+        set.versione = (prima ? prima.versione : 0) + 1;
+        set.aggiornato = ora;
+        set.aggiornatoDa = vp.propostaDa;
+        set.approvatoDa = u.email;
+        A.scriviJSON(P.set(set.id), set);
+        indice.sets[set.id] = {
+          nome: String(set.name || set.nome || set.id).slice(0, 120),
+          categoria: String(set.category || set.categoria || '').slice(0, 80),
+          versione: set.versione, immagini: hashes,
+          nItems: (set.items || []).length,
+          aggiornato: ora, aggiornatoDa: vp.propostaDa,
+          approvatoDa: u.email,
+          pubblicatoDa: prima ? prima.pubblicatoDa : vp.propostaDa,
+        };
+        indice.version = (indice.version || 0) + 1;
+        indice.aggiornato = ora;
+        A.scriviJSON(P.indiceMateriali, indice);
+        delete ip.proposte[propId];
+        ip.aggiornato = ora;
+        A.scriviJSON(P.indiceProposte, ip);
+        try { A.elimina(P.proposta(propId)); } catch (e) { /* ignora */ }
+        return indice.sets[set.id];
+      });
+    };
+
+    azioni['materiali.rifiuta'] = function (u, d) {
+      var propId = idV(d.id, RE.proposta, 'id');
+      return conLock(function () {
+        var ip = leggiIndiceProposte();
+        var vp = ip.proposte[propId];
+        if (!vp) throw err('non-trovato', 'Proposta non trovata.');
+        if (!permessi(u).approvaMateriali && vp.propostaDa !== u.email) {
+          throw err('vietato', 'Non puoi eliminare la proposta di un\'altra persona.');
+        }
+        delete ip.proposte[propId];
+        ip.aggiornato = amb.ora();
+        A.scriviJSON(P.indiceProposte, ip);
+        try { A.elimina(P.proposta(propId)); } catch (e) { /* ignora */ }
+        return true;
       });
     };
 
@@ -1679,6 +1888,7 @@ var QT = (function () {
         if (!Object.keys(qui).length) return;
         utenti[e] = { nome: x.nome, ruolo: ruoloPiuAlto(qui), aule: qui, attivo: x.attivo !== false, scadenza: x.scadenza || null,
           pazienti: x.pazienti === '*' ? '*' : (x.pazienti || []).filter(function (pid) { return pidMiei[pid]; }) };
+        if (typeof x.approvaMateriali === 'boolean') utenti[e].approvaMateriali = x.approvaMateriali;
         if (Object.keys(va).length > Object.keys(qui).length) utenti[e].altreAule = true;
       });
       return { schema: SCHEMA, version: a.version || 0, aule: aule, utenti: utenti, aggiornato: a.aggiornato, aggiornatoDa: a.aggiornatoDa };
@@ -1722,6 +1932,8 @@ var QT = (function () {
           scadenza: soloMie && n ? n.scadenza : (x.scadenza || null),
           aule: aule, ruolo: ruoloPiuAlto(aule), pazienti: pz,
         };
+        if (soloMie && n && typeof n.approvaMateriali === 'boolean') out.utenti[e].approvaMateriali = n.approvaMateriali;
+        else if (typeof x.approvaMateriali === 'boolean') out.utenti[e].approvaMateriali = x.approvaMateriali;
       });
       // persone nuove: solo nelle aule dell'admin; chi esiste già in altre aule non si può prendere da qui
       Object.keys(nuovo.utenti).forEach(function (e) {
@@ -1732,6 +1944,7 @@ var QT = (function () {
         if (!Object.keys(qui).length) throw err('vietato', e + ': puoi aggiungere persone solo alle tue aule.');
         out.utenti[e] = { nome: n.nome, attivo: n.attivo, scadenza: n.scadenza, aule: qui, ruolo: ruoloPiuAlto(qui),
           pazienti: n.pazienti === '*' ? '*' : (n.pazienti || []).filter(mioPid) };
+        if (typeof n.approvaMateriali === 'boolean') out.utenti[e].approvaMateriali = n.approvaMateriali;
       });
       return out;
     }

@@ -235,9 +235,10 @@ prova('...ma non su un altro, non crea pazienti e non archivia', () => {
   ko(chiama(TIR, 'paziente.crea', { id: String(Date.now() + 5), busta: busta({}), etichetta: busta({}) }), 'vietato');
   ko(chiama(TIR, 'paziente.archivia', { id: PZ1 }), 'vietato');
 });
-prova('la tirocinante non gestisce gli accessi ne\' pubblica materiali', () => {
+prova('la tirocinante non gestisce gli accessi ne\' pubblica materiali direttamente', () => {
   ko(chiama(TIR, 'accessi.leggi'), 'vietato');
-  ko(chiama(TIR, 'materiali.mancanti', { hashes: [] }), 'vietato');
+  ko(chiama(TIR, 'materiali.pubblica', { set: { id: 'prova', items: [] }, versioneBase: 0 }), 'vietato');
+  assert.deepStrictEqual(ok(chiama(TIR, 'materiali.mancanti', { hashes: [] })), []);
   ko(chiama(TIR, 'cifratura.imposta', { cifratura: CIFRATURA }), 'vietato');
 });
 prova('le email degli accessi sono normalizzate in minuscolo', () => {
@@ -442,6 +443,56 @@ prova('caricamento, pubblicazione e scaricamento', () => {
 prova('due modifiche concorrenti allo stesso set: la seconda va in conflitto', () => {
   ok(chiama(PROPRIETARIO, 'materiali.pubblica', { set: SET, versioneBase: 1 }));
   ko(chiama(ADM2, 'materiali.pubblica', { set: SET, versioneBase: 1 }), 'conflitto');
+});
+prova('proposte materiali: tirocinante invia, admin vede e approva, cronologia e ripristino funzionano', () => {
+  const baseV = ok(chiama(PROPRIETARIO, 'materiali.indice')).sets.animali.versione;
+  const setMod = JSON.parse(JSON.stringify(SET));
+  setMod.items.push({ label: 'Gatto', url: 'img:' + H });
+  // tirocinante può proporre ma non pubblicare diretto né approvare
+  ko(chiama(TIR, 'materiali.pubblica', { set: setMod, versioneBase: baseV }), 'vietato');
+  const prop = ok(chiama(TIR, 'materiali.proponi', { set: setMod, versioneBase: baseV, nota: 'Aggiunto Gatto' }));
+  assert.strictEqual(prop.tipo, 'modifica');
+  assert.strictEqual(prop.nItems, 2);
+  assert.strictEqual(ok(chiama(TIR, 'materiali.proposte')).proposte.length, 1);
+  assert.strictEqual(ok(chiama(ADM2, 'materiali.proposte')).proposte.length, 1);
+  ko(chiama(TIR, 'materiali.approva', { id: prop.id }), 'vietato');
+  // admin approva: nuova versione ufficiale + vecchia archiviata
+  const pub = ok(chiama(ADM2, 'materiali.approva', { id: prop.id }));
+  assert.strictEqual(pub.versione, baseV + 1);
+  assert.strictEqual(pub.nItems, 2);
+  assert.strictEqual(ok(chiama(ADM2, 'materiali.proposte')).proposte.length, 0);
+  const vers = ok(chiama(ADM2, 'materiali.versioni', { id: 'animali' })).versioni;
+  assert.ok(vers.some((x) => x.v === baseV && x.nItems === 1), 'versione precedente salvata in cronologia');
+  // ripristino della versione precedente (e la versione sovrascritta resta in cronologia)
+  const rip = ok(chiama(ADM2, 'materiali.ripristina', { id: 'animali', versione: baseV }));
+  assert.strictEqual(rip.versione, baseV + 2);
+  assert.strictEqual(rip.nItems, 1);
+  const vers2 = ok(chiama(ADM2, 'materiali.versioni', { id: 'animali' })).versioni;
+  assert.ok(vers2.some((x) => x.v === baseV + 1 && x.nItems === 2), 'anche la versione pre-ripristino e\' in cronologia');
+  // tirocinante ritira la propria proposta
+  const prop2 = ok(chiama(TIR, 'materiali.proponi', { set: setMod, versioneBase: rip.versione }));
+  ok(chiama(TIR, 'materiali.rifiuta', { id: prop2.id }));
+  assert.strictEqual(ok(chiama(ADM2, 'materiali.proposte')).proposte.length, 0);
+});
+prova('toggle approvaMateriali per persona: disattivabile su tirocinante, attivabile su professionista', () => {
+  const PROF_MAT = 'profmat@centrotice.it';
+  const acc0 = ok(chiama(PROPRIETARIO, 'accessi.leggi'));
+  const acc1 = JSON.parse(JSON.stringify(acc0));
+  acc1.utenti[TIR].approvaMateriali = false;
+  acc1.utenti[PROF_MAT] = { nome: 'ProfMat', ruolo: 'professionista', pazienti: '*', attivo: true, approvaMateriali: true };
+  ok(chiama(PROPRIETARIO, 'accessi.salva', { accessi: acc1, versioneBase: acc0.version }));
+  assert.strictEqual(ok(chiama(TIR, 'io')).permessi.pubblicaMateriali, true);
+  assert.strictEqual(ok(chiama(PROF_MAT, 'io')).permessi.pubblicaMateriali, false);
+  const baseV = ok(chiama(PROPRIETARIO, 'materiali.indice')).sets.animali.versione;
+  ko(chiama(PROF_MAT, 'materiali.pubblica', { set: SET, versioneBase: baseV }), 'vietato');
+  assert.strictEqual(ok(chiama(TIR, 'materiali.pubblica', { set: SET, versioneBase: baseV })).versione, baseV + 1);
+  // ripristina stato iniziale per i test successivi
+  const acc2 = ok(chiama(PROPRIETARIO, 'accessi.leggi'));
+  const acc3 = JSON.parse(JSON.stringify(acc2));
+  delete acc3.utenti[TIR].approvaMateriali;
+  delete acc3.utenti[PROF_MAT];
+  ok(chiama(PROPRIETARIO, 'accessi.salva', { accessi: acc3, versioneBase: acc2.version }));
+  assert.strictEqual(ok(chiama(TIR, 'io')).permessi.pubblicaMateriali, false);
 });
 
 console.log('\nReinvii (risposta persa per strada)');
