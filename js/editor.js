@@ -297,7 +297,12 @@ window.saveEditorChanges = () => {
             s.name = document.getElementById('edit-set-name').value;
             // Category
             let cat = document.getElementById('edit-set-category').value;
-            if (cat === '__new__') cat = document.getElementById('edit-set-category-custom').value.trim() || 'Personale';
+            if (cat === '__new__') {
+                const rawNew = document.getElementById('edit-set-category-custom').value;
+                cat = typeof window.sanitizeFolderSegment === 'function'
+                    ? (window.sanitizeFolderSegment(rawNew) || 'Personale')
+                    : (rawNew.trim() || 'Personale');
+            }
             s.category = typeof window.normalizeCatPath === 'function' ? window.normalizeCatPath(cat, 'Personale') : cat;
             // Se il set contiene carte divise in Soggetti / Complementi, attiva automaticamente la modalità chi_cosa
             s.items = state.editingItems;
@@ -1501,8 +1506,8 @@ window.closeZoomEditor = () => {
 function updateEditorCategoryBadge(val) {
     const badge = document.getElementById('ed-cat-badge');
     if (!badge) return;
-    const label = typeof window.normalizeCatPath === 'function'
-        ? window.normalizeCatPath(val, 'Personale')
+    const label = typeof window.formatCatBreadcrumbs === 'function'
+        ? window.formatCatBreadcrumbs(val || 'Personale')
         : ((val || '').trim() || 'Personale');
     badge.innerHTML = `<i class="fa-solid fa-folder"></i> <span>${escapeHtml(label)}</span>`;
 }
@@ -1531,7 +1536,7 @@ function populateEditorCategory(current) {
         sel.appendChild(opt);
     });
     const optNew = document.createElement('option');
-    optNew.value = '__new__'; optNew.text = '+ Nuova categoria / percorso...';
+    optNew.value = '__new__'; optNew.text = '+ Crea nuova cartella...';
     sel.appendChild(optNew);
     const custom = document.getElementById('edit-set-category-custom');
     if (custom) {
@@ -1549,7 +1554,7 @@ window.onEditCategoryChange = (sel) => {
     const custom = document.getElementById('edit-set-category-custom');
     if (sel.value === '__new__') {
         if (custom) { custom.style.display = ''; custom.focus(); }
-        updateEditorCategoryBadge((custom && custom.value) || 'Nuova categoria...');
+        updateEditorCategoryBadge((custom && custom.value) || 'Nuova cartella...');
     } else {
         if (custom) custom.style.display = 'none';
         updateEditorCategoryBadge(sel.value);

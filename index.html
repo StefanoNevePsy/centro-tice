@@ -313,7 +313,7 @@
         <div class="modal-body">
             <div class="lib-actions-bar">
                 <button class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo set</button>
-                <button type="button" class="btn btn-ghost" onclick="createLibFolder()"><i class="fa-solid fa-folder-plus"></i> Nuovo gruppo</button>
+                <button type="button" class="btn btn-ghost" onclick="createLibFolder()"><i class="fa-solid fa-folder-plus"></i> Nuova cartella</button>
                 <button class="btn btn-ghost" onclick="openGeminiGenerator()"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera con AI</button>
                 <div class="app-popover-wrap" data-popover-wrap>
                     <button type="button" class="btn btn-ghost" onclick="toggleAppPopover('lib-transfer-menu', event)">
@@ -343,7 +343,8 @@
                 </div>
             </div>
 
-            <div id="lib-cat-bar" class="lib-cat-bar" role="tablist" aria-label="Filtra per categoria o gruppo"></div>
+            <div id="lib-cat-bar" class="lib-cat-bar" role="tablist" aria-label="Filtra per cartella"></div>
+            <nav id="lib-breadcrumb" class="lib-breadcrumb hidden" aria-label="Percorso cartelle"></nav>
             <div id="lib-active-filters" class="lib-active-filters hidden"></div>
 
             <div id="lib-list"></div>
@@ -441,7 +442,7 @@
                             <label class="ed-field-label"><i class="fa-solid fa-folder"></i> Categoria</label>
                             <div style="display:flex; gap:8px;">
                                 <select id="edit-set-category" onchange="onEditCategoryChange(this)" style="flex:1; margin-bottom:0;"></select>
-                                <input type="text" id="edit-set-category-custom" placeholder="es. Animali oppure Aula 1 / Animali" style="flex:1; margin-bottom:0; display:none;">
+                                <input type="text" id="edit-set-category-custom" placeholder="Nome della nuova cartella..." style="flex:1; margin-bottom:0; display:none;">
                             </div>
                         </div>
 
