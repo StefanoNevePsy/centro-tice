@@ -72,6 +72,8 @@ const AZIONI_NATIVE = new Set([
   'materiali.mancanti',
   'materiali.preparaUpload',
   'materiali.immagini',
+  'materiali.pubblica',
+  'materiali.pubblicaMolti',
   'modalita.leggi',
   'turni.leggi',
   'persone.elenco',
@@ -325,6 +327,55 @@ async function readJsonFile(percorso, env, tok) {
   return res.json();
 }
 
+async function writeJsonFile(percorso, obj, env, tok, existingId = null) {
+  const body = JSON.stringify(obj);
+  let fileId = existingId;
+  if (!fileId) {
+    const meta = await findFileMeta(percorso, env, tok);
+    if (meta && meta.id) fileId = meta.id;
+  }
+  if (fileId) {
+    let res = await fetch(`${API_UPLOAD}/files/${encodeURIComponent(fileId)}?uploadType=media&supportsAllDrives=true`, {
+      method: 'PATCH',
+      headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json; charset=UTF-8' },
+      body,
+    });
+    if (res.status === 404 && existingId === null) {
+      MEM.files.delete(percorso);
+      fileId = null;
+    } else {
+      if (!res.ok) throw new ErroreProxy('Drive upload ' + res.status);
+      MEM.files.set(percorso, { id: fileId, mime: 'application/json', ts: Date.now() });
+      return fileId;
+    }
+  }
+  const parts = String(percorso).split('/');
+  const nome = parts.pop();
+  const dirPath = parts.join('/');
+  const pid = await folderId(dirPath, true, env, tok);
+  if (!pid) throw new ErroreProxy('Impossibile trovare o creare cartella Drive: ' + dirPath);
+  const boundary = '----tice_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const metaJson = JSON.stringify({ name: nome, parents: [pid], mimeType: 'application/json' });
+  const multipartBody =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metaJson}\r\n` +
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${body}\r\n` +
+    `--${boundary}--\r\n`;
+  const cr = await fetch(`${API_UPLOAD}/files?uploadType=multipart&supportsAllDrives=true&fields=id`, {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + tok,
+      'Content-Type': `multipart/related; boundary=${boundary}`,
+    },
+    body: multipartBody,
+  });
+  if (!cr.ok) throw new ErroreProxy('Drive create ' + cr.status);
+  const created = await cr.json();
+  if (created && created.id) {
+    MEM.files.set(percorso, { id: created.id, mime: 'application/json', ts: Date.now() });
+  }
+  return created && created.id;
+}
+
 async function readManyJson(percorsi, env, tok, concurrency = 12) {
   const out = {};
   let i = 0;
@@ -483,22 +534,75 @@ function dispositivoMio(u, r, accessi) {
   });
 }
 
-function hashRiferiti(set) {
-  const out = [];
-  const add = (u) => {
-    const m = /^img:([a-f0-9]{64})$/.exec(String(u || ''));
-    if (m && out.indexOf(m[1]) < 0) out.push(m[1]);
-  };
-  add(set && set.cover);
-  ((set && set.items) || []).forEach((it) => {
-    add(it && it.url);
-    add(it && it.audio);
-    add(it && it.maskedUrl);
-    if (Array.isArray(it && it.variants)) {
-      it.variants.forEach((v) => { add(v && v.url); add(v && v.maskedUrl); });
+function validaSet(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) {
+    throw new ErroreCustode('richiesta-non-valida', 'set non valido');
+  }
+  if (typeof s.id !== 'string' || !RE.set.test(s.id)) {
+    throw new ErroreCustode('richiesta-non-valida', 'set.id non valido');
+  }
+  if (!Array.isArray(s.items) || s.items.length > 2000) {
+    throw new ErroreCustode('richiesta-non-valida', 'set.items non valido');
+  }
+  for (let i = 0; i < s.items.length; i++) {
+    const it = s.items[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it)) {
+      throw new ErroreCustode('richiesta-non-valida', 'items[' + i + '] non valido');
     }
+  }
+  (function visita(v, percorso) {
+    if (typeof v === 'string') {
+      if (v.indexOf('data:') === 0) {
+        throw new ErroreCustode('richiesta-non-valida', percorso + ': immagini e audio vanno caricati a parte e riferiti come img:<hash>');
+      }
+    } else if (Array.isArray(v)) {
+      for (let j = 0; j < v.length; j++) visita(v[j], percorso + '[' + j + ']');
+    } else if (v && typeof v === 'object') {
+      Object.keys(v).forEach((k) => visita(v[k], percorso + '.' + k));
+    }
+  })(s, 'set');
+  const testo = JSON.stringify(s);
+  if (testo.length > 2 * 1024 * 1024) {
+    throw new ErroreCustode('richiesta-non-valida', 'Set troppo grande');
+  }
+  const o = JSON.parse(testo);
+  o.id = s.id;
+  return o;
+}
+
+function hashRiferiti(obj) {
+  const trovati = {};
+  (function visita(v) {
+    if (typeof v === 'string') {
+      const m = /^img:([a-f0-9]{64})(?:\.([a-z0-9]+))?$/.exec(v);
+      if (m) trovati[m[1]] = true;
+    } else if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) visita(v[i]);
+    } else if (v && typeof v === 'object') {
+      Object.keys(v).forEach((k) => visita(v[k]));
+    }
+  })(obj);
+  return Object.keys(trovati);
+}
+
+function hashPresentiDaMappa(mappa) {
+  const presenti = new Set();
+  Object.keys(mappa || {}).forEach((nome) => {
+    const m = /^([a-f0-9]{64})\.(\w+)$/.exec(nome);
+    if (m) presenti.add(m[1]);
   });
-  return out;
+  return presenti;
+}
+
+async function scriviPool(elementi, concorrenza, fn) {
+  let i = 0;
+  async function worker() {
+    while (i < elementi.length) {
+      const idx = i++;
+      await fn(elementi[idx], idx);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concorrenza, elementi.length) }, worker));
 }
 
 // --- Esecuzione azioni native -----------------------------------------------
@@ -725,6 +829,114 @@ async function gestisciNativa(richiesta, env) {
       });
     }
     return out;
+  }
+
+  if (azione === 'materiali.pubblica') {
+    if (!permessi(u).pubblicaMateriali) throw new ErroreCustode('vietato', 'Il tuo ruolo (' + u.ruolo + ') non consente questa operazione.');
+    const set = validaSet(d.set);
+    const base = Number.isInteger(d.versioneBase) && d.versioneBase >= 0 && d.versioneBase <= 1e9 ? d.versioneBase : 0;
+    const hashes = hashRiferiti(set);
+    const [imgMap, setMap, indRaw] = await Promise.all([
+      listFolderMap('Materiali/immagini', env, tok),
+      listFolderMap('Materiali/set', env, tok),
+      readJsonFile('Materiali/indice.json', env, tok),
+    ]);
+    const presenti = hashPresentiDaMappa(imgMap);
+    const mancanti = hashes.filter((h) => !presenti.has(h));
+    if (mancanti.length) {
+      throw new ErroreCustode('immagini-mancanti', 'Mancano ' + mancanti.length + ' immagini: caricale prima di pubblicare.', { mancanti });
+    }
+    const indice = (indRaw && typeof indRaw === 'object') ? indRaw : { schema: SCHEMA, version: 0, sets: {} };
+    if (!indice.sets || typeof indice.sets !== 'object') indice.sets = {};
+    const prima = indice.sets[set.id];
+    const versioneAttuale = prima ? prima.versione : 0;
+    if (versioneAttuale !== base) {
+      throw new ErroreCustode('conflitto', 'Questo set è stato aggiornato da ' + (prima && prima.aggiornatoDa) + ' nel frattempo.', { versioneAttuale });
+    }
+    const ora = new Date().toISOString();
+    set.versione = versioneAttuale + 1;
+    set.aggiornato = ora;
+    set.aggiornatoDa = u.email;
+    const existingSet = setMap[set.id + '.json'];
+    await writeJsonFile(`Materiali/set/${set.id}.json`, set, env, tok, existingSet ? existingSet.id : null);
+    indice.sets[set.id] = {
+      nome: String(set.name || set.nome || set.id).slice(0, 120),
+      categoria: String(set.category || set.categoria || '').slice(0, 80),
+      versione: set.versione,
+      immagini: hashes,
+      nItems: (set.items || []).length,
+      aggiornato: ora,
+      aggiornatoDa: u.email,
+      pubblicatoDa: prima ? prima.pubblicatoDa : u.email,
+    };
+    indice.version = (indice.version || 0) + 1;
+    indice.aggiornato = ora;
+    await writeJsonFile('Materiali/indice.json', indice, env, tok);
+    return indice.sets[set.id];
+  }
+
+  if (azione === 'materiali.pubblicaMolti') {
+    if (!permessi(u).pubblicaMateriali) throw new ErroreCustode('vietato', 'Il tuo ruolo (' + u.ruolo + ') non consente questa operazione.');
+    const voci = Array.isArray(d.sets) ? d.sets : [];
+    if (voci.length > 20) throw new ErroreCustode('richiesta-non-valida', 'sets: massimo 20 elementi per lotto');
+    if (!voci.length) return { pubblicati: {}, errori: {} };
+    const pronti = [];
+    for (const v of voci) {
+      if (!v || typeof v !== 'object') throw new ErroreCustode('richiesta-non-valida', 'sets: voce non valida');
+      const set = validaSet(v.set);
+      const base = Number.isInteger(v.versioneBase) && v.versioneBase >= 0 && v.versioneBase <= 1e9 ? v.versioneBase : 0;
+      pronti.push({ set, base, hashes: hashRiferiti(set) });
+    }
+    const [imgMap, setMap, indRaw] = await Promise.all([
+      listFolderMap('Materiali/immagini', env, tok),
+      listFolderMap('Materiali/set', env, tok),
+      readJsonFile('Materiali/indice.json', env, tok),
+    ]);
+    const presenti = hashPresentiDaMappa(imgMap);
+    const indice = (indRaw && typeof indRaw === 'object') ? indRaw : { schema: SCHEMA, version: 0, sets: {} };
+    if (!indice.sets || typeof indice.sets !== 'object') indice.sets = {};
+    const ora = new Date().toISOString();
+    const pubblicati = {};
+    const errori = {};
+    const daScrivere = [];
+    for (const item of pronti) {
+      const { set, base, hashes } = item;
+      const mancanti = hashes.filter((h) => !presenti.has(h));
+      if (mancanti.length) {
+        errori[set.id] = { codice: 'immagini-mancanti', messaggio: 'Mancano ' + mancanti.length + ' immagini: caricale prima di pubblicare.' };
+        continue;
+      }
+      const prima = indice.sets[set.id];
+      const versioneAttuale = prima ? prima.versione : 0;
+      if (versioneAttuale !== base) {
+        errori[set.id] = { codice: 'conflitto', messaggio: 'Questo set è stato aggiornato da ' + (prima && prima.aggiornatoDa) + ' nel frattempo.' };
+        continue;
+      }
+      set.versione = versioneAttuale + 1;
+      set.aggiornato = ora;
+      set.aggiornatoDa = u.email;
+      daScrivere.push({ set, hashes, prima });
+    }
+    if (daScrivere.length) {
+      await scriviPool(daScrivere, 8, async ({ set, hashes, prima }) => {
+        const existingSet = setMap[set.id + '.json'];
+        await writeJsonFile(`Materiali/set/${set.id}.json`, set, env, tok, existingSet ? existingSet.id : null);
+        indice.sets[set.id] = pubblicati[set.id] = {
+          nome: String(set.name || set.nome || set.id).slice(0, 120),
+          categoria: String(set.category || set.categoria || '').slice(0, 80),
+          versione: set.versione,
+          immagini: hashes,
+          nItems: (set.items || []).length,
+          aggiornato: ora,
+          aggiornatoDa: u.email,
+          pubblicatoDa: prima ? prima.pubblicatoDa : u.email,
+        };
+      });
+      indice.version = (indice.version || 0) + 1;
+      indice.aggiornato = ora;
+      await writeJsonFile('Materiali/indice.json', indice, env, tok);
+    }
+    return { pubblicati, errori };
   }
 
   if (azione === 'modalita.leggi') {

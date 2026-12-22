@@ -1108,7 +1108,7 @@
                     const diretti = coda.filter((h) => fileIds[h] && fileIds[h].id);
                     if (diretti.length) {
                         let fatte = 0, bloccato = false;
-                        await eseguiPool(diretti, 6, async (h) => {
+                        await eseguiPool(diretti, 10, async (h) => {
                             if (bloccato) return;
                             const d = await scaricaDirettoDrive(fileIds[h].id, fileIds[h].mime, h, apiKey);
                             if (d) { presi[h] = d; }
@@ -1146,11 +1146,11 @@
                 locale.centro = { id, versione: set.versione, aggiornato: set.aggiornato };
                 delete locale.versione; delete locale.aggiornato; delete locale.aggiornatoDa; delete locale._fileIds;
                 await DB.saveSet(locale);
-                await ricaricaSet();
                 if (assenti.length) falliti.push({ nome: locale.name, errore: `Scaricato, ma ${assenti.length === 1 ? 'un\'immagine non c\'è' : assenti.length + ' immagini non ci sono'} nel Drive del centro: chi l'ha pubblicato può ripubblicarlo.` });
                 else fatti.push(locale.name);
             } catch (e) { falliti.push({ nome: (ind[id] && ind[id].nome) || id, errore: e.message }); }
         }
+        if (fatti.length || falliti.length) await ricaricaSet();
         lavoro(null);
         await esito('scaricato', fatti, falliti);
     }
@@ -1276,7 +1276,7 @@
                         const nextProm = (!soloFallback && k + 1 < lotti.length) ? chiamaPrep(lotti[k + 1]) : null;
                         if (nextProm) nextProm.catch(() => {});
                         const conUrl = lottoDir.filter((x) => urls[x.hash]);
-                        await eseguiPool(conUrl, 5, async (x) => {
+                        await eseguiPool(conUrl, 8, async (x) => {
                             const okUp = await uploadDirettoDrive(urls[x.hash], file[x.hash]);
                             if (okUp) {
                                 inviati++;
@@ -1328,7 +1328,9 @@
                 }
                 if (lotto.length) await invia(lotto);
             }
-            // 3. Pubblicazione dei set (in un colpo solo con materiali.pubblicaMolti, con fallback uno alla volta)
+            // 3. Pubblicazione dei set in lotti da 15 con materiali.pubblicaMolti (cosi resta
+            //    sotto i limiti sia del Worker Cloudflare [20] sia di Apps Script [30]),
+            //    con fallback uno alla volta solo per eventuali lotti non gestiti.
             const indice = await chiamaM('materiali.indice');
             const prontiValidi = [];
             for (let n = 0; n < pronti.length; n++) {
@@ -1341,41 +1343,45 @@
                 const base = ((indice.sets || {})[idCentro] || {}).versione || 0;
                 prontiValidi.push({ locale, idCentro, set, base });
             }
-            let pubblicatiConMolti = false;
+            const LOTTO_PUB = 15;
+            const rimastiUno = [];
             if (prontiValidi.length > 1) {
-                try {
-                    lavoro(`Pubblicazione di ${prontiValidi.length} set…`);
-                    const resMolti = await chiamaM('materiali.pubblicaMolti', {
-                        sets: prontiValidi.map((x) => ({ set: x.set, versioneBase: x.base }))
-                    });
-                    pubblicatiConMolti = true;
-                    const okMap = (resMolti && resMolti.pubblicati) || {};
-                    const errMap = (resMolti && resMolti.errori) || {};
-                    for (const x of prontiValidi) {
-                        if (okMap[x.idCentro]) {
-                            const voce = okMap[x.idCentro];
-                            x.locale.centro = { id: x.idCentro, versione: voce.versione, aggiornato: voce.aggiornato };
-                            await DB.saveSet(x.locale);
-                            fatti.push(x.locale.name);
-                        } else {
-                            falliti.push({ nome: x.locale.name, errore: (errMap[x.idCentro] && errMap[x.idCentro].messaggio) || 'Pubblicazione non riuscita.' });
+                for (let start = 0; start < prontiValidi.length; start += LOTTO_PUB) {
+                    const blocco = prontiValidi.slice(start, start + LOTTO_PUB);
+                    lavoro(`Pubblicazione set ${start + 1}–${start + blocco.length} di ${prontiValidi.length}…`);
+                    try {
+                        const resMolti = await chiamaM('materiali.pubblicaMolti', {
+                            sets: blocco.map((x) => ({ set: x.set, versioneBase: x.base }))
+                        });
+                        const okMap = (resMolti && resMolti.pubblicati) || {};
+                        const errMap = (resMolti && resMolti.errori) || {};
+                        for (const x of blocco) {
+                            if (okMap[x.idCentro]) {
+                                const voce = okMap[x.idCentro];
+                                x.locale.centro = { id: x.idCentro, versione: voce.versione, aggiornato: voce.aggiornato };
+                                await DB.saveSet(x.locale);
+                                fatti.push(x.locale.name);
+                            } else {
+                                falliti.push({ nome: x.locale.name, errore: (errMap[x.idCentro] && errMap[x.idCentro].messaggio) || 'Pubblicazione non riuscita.' });
+                            }
                         }
+                    } catch (e) {
+                        if (e && (e.accesso || e.codice === 'vietato')) throw e;
+                        rimastiUno.push(...prontiValidi.slice(start));
+                        break;
                     }
-                } catch (e) {
-                    // Se il custode non ha ancora pubblicaMolti, si prosegue uno alla volta sotto
-                    if (e && (e.accesso || e.codice === 'vietato')) throw e;
                 }
+            } else {
+                rimastiUno.push(...prontiValidi);
             }
-            if (!pubblicatiConMolti) {
-                for (let n = 0; n < prontiValidi.length; n++) {
-                    const { locale, idCentro, set, base } = prontiValidi[n];
-                    lavoro(prontiValidi.length > 1 ? `Pubblicazione ${n + 1} di ${prontiValidi.length}…` : 'Pubblicazione…');
+            if (rimastiUno.length) {
+                for (let n = 0; n < rimastiUno.length; n++) {
+                    const { locale, idCentro, set, base } = rimastiUno[n];
+                    lavoro(rimastiUno.length > 1 ? `Pubblicazione ${n + 1} di ${rimastiUno.length}…` : 'Pubblicazione…');
                     try {
                         let voce;
                         try { voce = await chiamaM('materiali.pubblica', { set, versioneBase: base }); }
                         catch (e) {
-                            // La risposta era andata persa ma la pubblicazione era fatta (custode
-                            // senza memoria dei reinvii): lo si riconosce dall'indice
                             if (!e || e.codice !== 'conflitto') throw e;
                             const ora = ((await chiamaM('materiali.indice')).sets || {})[idCentro];
                             const mie = ora && ora.versione === base + 1 && ora.aggiornatoDa === io().email &&
