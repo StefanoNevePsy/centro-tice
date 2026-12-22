@@ -493,8 +493,7 @@ body.tice-multi-attivo #btn-save-session { display: none !important; }
     background: rgba(var(--accent-rgb), 0.1); border: 2px dashed rgba(var(--accent-rgb), 0.5); user-select: all;
 }
 
-/* Versione per le tirocinanti: nel resto dell'app restano giochi e cartella in sola lettura */
-body.tice-tirocinante [onclick^="openLibrary"],
+/* Versione per le tirocinanti: nel resto dell'app restano giochi, archivio set e cartella in sola lettura */
 body.tice-tirocinante [onclick^="openFirebaseSettings"],
 body.tice-tirocinante [onclick^="openSettings"],
 body.tice-tirocinante [onclick^="openActivityLayout"],

@@ -28,6 +28,7 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
   - Elenco schede: `#lib-list`.
 - **Logica JS**: `js/app.js`
   - `onLibSearchInput`, `toggleLibFilterMissing`, `renderLibSortBar`, `changeLibSort`, `toggleLibCategory`, `refreshLibraryView` (aggiorna vista senza rileggere IndexedDB su `openLibrary` quando già caricato), `renderLibList`, `renderLibCard` (`loading="lazy" decoding="async"`, 3 azioni dirette: *Gioca*, *Modifica*, menu `⋮` con Scontorna set, Copertina, Esporta, Quick Share, P2P, Elimina).
+  - **Accesso tirocinanti**: `openLibrary`, `createEmptySet` e `openGeminiGenerator` non sono più in `VIETATE` (`js/tice-centro.js`); la voce *Archivio set* in `azioni.menu` (`js/tice-home.js`) e i pulsanti `[onclick^="openLibrary"]` (`css/tice.css`) sono visibili anche con ruolo `tirocinante` (le modifiche restano locali finché non vengono inviate per approvazione da *Materiali del centro*).
 
 ---
 

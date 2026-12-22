@@ -8,7 +8,7 @@
  * cartella clinica, grafici, criterio ed export funzionano come sempre.
  *
  * Tutto il resto dell'app resta raggiungibile: giochi e attività, cartelle,
- * archivio dei set, impostazioni.
+ * archivio dei set e (per i ruoli abilitati) impostazioni.
  *
  * Dati in memoria: si lavora sempre sugli oggetti di state.patients, gli
  * stessi che usa il resto dell'app, così un salvataggio non ne sovrascrive
@@ -966,9 +966,9 @@
                 <button class="opzione" data-foglio="giochi">${icona('gamepad')}<span class="corpo">Giochi e attività<small>Tutte le attività dell'app, con i set</small></span></button>
                 <button class="opzione" data-foglio="grafici">${icona('chart-line')}<span class="corpo">Grafici<small>Tutti i bambini, uno dopo l'altro, con lo stesso grafico</small></span></button>
                 <button class="opzione" data-foglio="cartelle">${icona('folder-open')}<span class="corpo">Cartelle cliniche<small>Grafici, giornate, diario, report</small></span></button>
-                ${limitato() ? '' : h`<button class="opzione" data-foglio="import">${icona('file-import')}<span class="corpo">Importa quaderni Numbers</span></button>
+                ${limitato() ? '' : h`<button class="opzione" data-foglio="import">${icona('file-import')}<span class="corpo">Importa quaderni Numbers</span></button>`}
                 <button class="opzione" data-foglio="archivio">${icona('folder-open')}<span class="corpo">Archivio set</span></button>
-                <button class="opzione" data-foglio="opzioni">${icona('gear')}<span class="corpo">Impostazioni e tema</span></button>`}
+                ${limitato() ? '' : h`<button class="opzione" data-foglio="opzioni">${icona('gear')}<span class="corpo">Impostazioni e tema</span></button>`}
                 ${limitato() ? '' : h`<button class="opzione" data-foglio="modalita">${icona('tags')}<span class="corpo">Categorie e modalità<small>Aggiungi categorie e tipi di attività, senza doppioni</small></span></button>`}
                 <button class="opzione" data-foglio="schermo">${icona('expand')}<span class="corpo">Schermo<small>Dimensione dell'interfaccia e schermo intero</small></span></button>
                 <button class="opzione" data-foglio="aspetto">${icona('pen-nib')}<span class="corpo">Aspetto · ${stile() === 'quaderno' ? 'quaderno' : 'classico'}<small>${stile() === 'quaderno' ? 'Torna all\'aspetto classico, senza righe e annotazioni' : 'Passa al quaderno: testate, righe a matita, annotazioni'}</small></span></button>

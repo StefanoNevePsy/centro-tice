@@ -244,16 +244,17 @@
 
     // =====================================================================
     // Versione semplice per le tirocinanti: presa dati, giochi, storico in
-    // sola lettura. Niente import, programmi, archivio dei set, impostazioni,
-    // condivisioni, export e report esterni.
+    // sola lettura, archivio set ed editor locale (le modifiche restano locali
+    // finché non vengono inviate per approvazione da Materiali del centro).
+    // Niente import/export massivi, programmi, impostazioni, condivisioni e report esterni.
     // =====================================================================
     const tirocinante = () => Y.attivo() && S.fase !== 'fuori' && Y.ruolo() === 'tirocinante';
-    const VIETATE = ['openLibrary', 'openSettings', 'openFirebaseSettings', 'openActivityLayout', 'createNewPatient',
+    const VIETATE = ['openSettings', 'openFirebaseSettings', 'openActivityLayout', 'createNewPatient',
         'renamePatient', 'editPatientCategory', 'deletePatient', 'deleteSession', 'editSession', 'startPatientPhotoUpload',
         'openThresholdEditor', 'addCriterionOverride', 'generateAIReport', 'openReportHistoryStandalone', 'openReportHistory',
         'exportPatientExcel', 'quickSharePatientDirect', 'offlineSharePatient', 'openQuickShare', 'openP2PSync', 'openOfflineShare',
         'openDailyNoteEditor', 'deleteDailyNote', 'openSessionNoteEditor', 'toggleOutlierDay', 'openDayTagPicker', 'setDayTag',
-        'exportAllSets', 'importSets', 'createEmptySet', 'openGeminiGenerator'];
+        'exportAllSets', 'importSets'];
     function limitaApp() {
         VIETATE.forEach((nome) => {
             const f = window[nome];
