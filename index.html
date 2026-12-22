@@ -313,6 +313,7 @@
         <div class="modal-body">
             <div class="lib-actions-bar">
                 <button class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo set</button>
+                <button type="button" class="btn btn-ghost" onclick="createLibFolder()"><i class="fa-solid fa-folder-plus"></i> Nuovo gruppo</button>
                 <button class="btn btn-ghost" onclick="openGeminiGenerator()"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera con AI</button>
                 <div class="app-popover-wrap" data-popover-wrap>
                     <button type="button" class="btn btn-ghost" onclick="toggleAppPopover('lib-transfer-menu', event)">
@@ -334,12 +335,16 @@
                 <div class="lib-search-wrap">
                     <i class="fa-solid fa-magnifying-glass"></i>
                     <input type="text" id="lib-search-input" placeholder="Cerca per nome, categoria o tag..." oninput="onLibSearchInput(this.value)" autocomplete="off">
+                    <button type="button" id="lib-search-clear" class="lib-search-clear hidden" onclick="onLibSearchInput(''); document.getElementById('lib-search-input').value = '';" title="Pulisci ricerca" aria-label="Pulisci ricerca"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="lib-filter-controls">
                     <div id="lib-sort-bar" class="lib-sort-bar"></div>
                     <button type="button" id="lib-filter-missing" class="lib-pill-toggle" onclick="toggleLibFilterMissing()">Foto mancanti</button>
                 </div>
             </div>
+
+            <div id="lib-cat-bar" class="lib-cat-bar" role="tablist" aria-label="Filtra per categoria o gruppo"></div>
+            <div id="lib-active-filters" class="lib-active-filters hidden"></div>
 
             <div id="lib-list"></div>
         </div>
@@ -366,6 +371,7 @@
                         Impostazioni set
                     </button>
                 </div>
+                <button type="button" id="ed-cat-badge" class="lib-pill-toggle ed-cat-badge" onclick="switchEditorTab('impostazioni')" title="Cambia categoria nelle impostazioni set"></button>
             </div>
 
             <!-- SCHEDA 1: CARTE -->
@@ -435,7 +441,7 @@
                             <label class="ed-field-label"><i class="fa-solid fa-folder"></i> Categoria</label>
                             <div style="display:flex; gap:8px;">
                                 <select id="edit-set-category" onchange="onEditCategoryChange(this)" style="flex:1; margin-bottom:0;"></select>
-                                <input type="text" id="edit-set-category-custom" placeholder="Nome categoria..." style="flex:1; margin-bottom:0; display:none;">
+                                <input type="text" id="edit-set-category-custom" placeholder="es. Animali oppure Aula 1 / Animali" style="flex:1; margin-bottom:0; display:none;">
                             </div>
                         </div>
 

@@ -2639,13 +2639,191 @@ window.renderGamesLaunchpad = () => {
 };
 
 // --- LIBRARY LIST ---
+const LIB_FOLDERS_KEY = 'tice_lib_folders';
 if (!state._libSort) state._libSort = 'category';
 if (!state._libCollapsed) state._libCollapsed = {};
 if (state._libSearch === undefined) state._libSearch = '';
+if (state._libCategory === undefined) state._libCategory = '';
 if (state._libOnlyMissing === undefined) state._libOnlyMissing = false;
+
+function encJsArg(v) {
+    return encodeURIComponent(String(v == null ? '' : v)).replace(/'/g, '%27');
+}
+
+window.normalizeCatPath = (raw, fallback = 'Personale') => {
+    const parts = String(raw == null ? '' : raw)
+        .split('/')
+        .map(p => p.trim())
+        .filter(Boolean);
+    return parts.length ? parts.join(' / ') : fallback;
+};
+
+function splitCatPath(cat) {
+    return window.normalizeCatPath(cat, 'Altri').split(' / ');
+}
+
+function matchesCatFilter(setCat, filterPath) {
+    if (!filterPath) return true;
+    const norm = window.normalizeCatPath(setCat, 'Altri');
+    return norm === filterPath || norm.startsWith(filterPath + ' / ');
+}
+
+function getCustomLibFolders() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(LIB_FOLDERS_KEY) || '[]');
+        if (!Array.isArray(parsed)) return [];
+        return [...new Set(parsed.map(f => window.normalizeCatPath(f, '')).filter(Boolean))];
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveCustomLibFolders(list) {
+    try {
+        const clean = [...new Set((list || []).map(f => window.normalizeCatPath(f, '')).filter(Boolean))];
+        localStorage.setItem(LIB_FOLDERS_KEY, JSON.stringify(clean));
+    } catch (e) { /* storage non disponibile */ }
+}
+
+function expandCatAncestors(fullPath) {
+    const parts = splitCatPath(fullPath);
+    let cur = '';
+    parts.forEach(p => {
+        cur = cur ? `${cur} / ${p}` : p;
+        state._libCollapsed[cur] = false;
+    });
+}
+
+window.getAllLibPaths = () => {
+    const set = new Set();
+    const addWithParents = (raw) => {
+        const norm = window.normalizeCatPath(raw, '');
+        if (!norm) return;
+        const parts = norm.split(' / ');
+        let cur = '';
+        parts.forEach(p => {
+            cur = cur ? `${cur} / ${p}` : p;
+            set.add(cur);
+        });
+    };
+    (state.savedSets || []).forEach(s => {
+        if (s && s.category) addWithParents(s.category);
+    });
+    getCustomLibFolders().forEach(addWithParents);
+    addWithParents('Personale');
+    return [...set].sort((a, b) => a.localeCompare(b, 'it'));
+};
+
+function openSetCategoryDialog(opts = {}) {
+    const {
+        title = 'Nuovo set',
+        showName = true,
+        defaultName = '',
+        defaultCategory = 'Personale',
+        showOpenEditor = false,
+        confirmLabel = 'Conferma'
+    } = opts;
+    const normDefaultCat = window.normalizeCatPath(defaultCategory, 'Personale');
+    const paths = window.getAllLibPaths();
+    if (!paths.includes(normDefaultCat)) {
+        paths.push(normDefaultCat);
+        paths.sort((a, b) => a.localeCompare(b, 'it'));
+    }
+    const optionsHtml = paths.map(p => {
+        const parts = p.split(' / ');
+        const depth = Math.max(0, parts.length - 1);
+        const label = depth > 0 ? `${'\u00A0'.repeat(depth * 2)}\u21B3 ${parts[parts.length - 1]}` : p;
+        return `<option value="${escapeHtml(p)}"${p === normDefaultCat ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+    }).join('') + `<option value="__new__">+ Nuova categoria / percorso...</option>`;
+
+    return new Promise(resolve => {
+        const overlay = document.createElement('div');
+        overlay.className = 'themed-dialog-overlay';
+        overlay.innerHTML = `
+            <div class="themed-dialog">
+                <div class="themed-dialog-msg">${escapeHtml(title)}</div>
+                ${showName ? `
+                <div class="themed-dialog-field">
+                    <label class="themed-dialog-label" for="tice-dlg-name">Nome del set</label>
+                    <input id="tice-dlg-name" class="themed-dialog-input" type="text" value="${escapeHtml(defaultName)}" placeholder="es. Animali della fattoria" />
+                </div>` : ''}
+                <div class="themed-dialog-field">
+                    <label class="themed-dialog-label" for="tice-dlg-cat">Categoria / gruppo <span style="font-weight:400; opacity:0.75;">(facoltativa)</span></label>
+                    <select id="tice-dlg-cat" class="themed-dialog-input">${optionsHtml}</select>
+                    <input id="tice-dlg-cat-custom" class="themed-dialog-input" type="text" placeholder="es. Animali oppure Aula 1 / Animali" style="display:none; margin-top:8px;" />
+                    <div class="themed-dialog-hint">Usa <b>/</b> per creare sottogruppi ad albero, ad esempio <b>Aula 1 / Animali</b>.</div>
+                </div>
+                ${showOpenEditor ? `
+                <label class="themed-dialog-check">
+                    <input id="tice-dlg-open-ed" type="checkbox" checked />
+                    <span>Apri subito nell'editor</span>
+                </label>` : ''}
+                <div class="themed-dialog-btns">
+                    <button type="button" class="btn btn-ghost themed-dialog-cancel">Annulla</button>
+                    <button type="button" class="btn btn-primary themed-dialog-ok">${escapeHtml(confirmLabel)}</button>
+                </div>
+            </div>`;
+        document.body.appendChild(overlay);
+        requestAnimationFrame(() => overlay.classList.add('open'));
+
+        const nameInp = overlay.querySelector('#tice-dlg-name');
+        const catSel = overlay.querySelector('#tice-dlg-cat');
+        const catCustom = overlay.querySelector('#tice-dlg-cat-custom');
+        const openEdChk = overlay.querySelector('#tice-dlg-open-ed');
+        const okBtn = overlay.querySelector('.themed-dialog-ok');
+        const cancelBtn = overlay.querySelector('.themed-dialog-cancel');
+
+        catSel.addEventListener('change', () => {
+            if (catSel.value === '__new__') {
+                catCustom.style.display = '';
+                catCustom.focus();
+            } else {
+                catCustom.style.display = 'none';
+            }
+        });
+
+        const focusEl = nameInp || catSel;
+        focusEl.focus();
+        if (nameInp && defaultName) nameInp.select();
+
+        const close = val => {
+            overlay.classList.remove('open');
+            setTimeout(() => overlay.remove(), 200);
+            resolve(val);
+        };
+        const submit = () => {
+            if (showName) {
+                const n = nameInp.value.trim();
+                if (!n) { nameInp.focus(); return; }
+            }
+            const rawCat = catSel.value === '__new__' ? catCustom.value : catSel.value;
+            const finalCat = window.normalizeCatPath(rawCat, normDefaultCat || 'Personale');
+            close({
+                name: showName ? nameInp.value.trim() : undefined,
+                category: finalCat,
+                openEditor: showOpenEditor ? !!(openEdChk && openEdChk.checked) : false
+            });
+        };
+
+        okBtn.onclick = submit;
+        cancelBtn.onclick = () => close(null);
+        [nameInp, catCustom].filter(Boolean).forEach(el => {
+            el.addEventListener('keydown', e => {
+                if (e.key === 'Enter') { e.preventDefault(); submit(); }
+                if (e.key === 'Escape') { e.preventDefault(); close(null); }
+            });
+        });
+        overlay.addEventListener('keydown', e => {
+            if (e.key === 'Escape') { e.preventDefault(); close(null); }
+        });
+        overlay.addEventListener('click', e => { if (e.target === overlay) close(null); });
+    });
+}
 
 window.onLibSearchInput = (val) => {
     state._libSearch = val || '';
+    const clearBtn = document.getElementById('lib-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !(state._libSearch || '').length);
     renderLibList();
 };
 window.toggleLibFilterMissing = () => {
@@ -2654,13 +2832,34 @@ window.toggleLibFilterMissing = () => {
     if (btn) btn.classList.toggle('active', state._libOnlyMissing);
     renderLibList();
 };
+window.setLibCategoryFilter = (catPath) => {
+    const next = catPath || '';
+    state._libCategory = (state._libCategory === next && next !== '') ? '' : next;
+    if (state._libCategory) expandCatAncestors(state._libCategory);
+    renderLibList();
+};
+window.clearLibFilters = () => {
+    state._libSearch = '';
+    state._libCategory = '';
+    state._libOnlyMissing = false;
+    const inp = document.getElementById('lib-search-input');
+    if (inp) inp.value = '';
+    const clearBtn = document.getElementById('lib-search-clear');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    renderLibList();
+};
+window.toggleAllLibCategories = (collapse) => {
+    window.getAllLibPaths().forEach(p => { state._libCollapsed[p] = !!collapse; });
+    state._libCollapsed['Altri'] = !!collapse;
+    renderLibList();
+};
 
 function renderLibSortBar() {
     const bar = document.getElementById('lib-sort-bar');
     if (!bar) return;
     const sortBy = state._libSort || 'category';
     const opts = [
-        { key: 'category', icon: 'fa-folder', label: 'Categoria' },
+        { key: 'category', icon: 'fa-folder-tree', label: 'Albero' },
         { key: 'name', icon: 'fa-font', label: 'Nome' },
         { key: 'recent', icon: 'fa-clock', label: 'Recenti' },
         { key: 'items-desc', icon: 'fa-arrow-down-9-1', label: 'Carte' },
@@ -2685,21 +2884,177 @@ window.toggleLibCategory = (catName) => {
     renderLibList();
 };
 
+function renderLibCatBar() {
+    const bar = document.getElementById('lib-cat-bar');
+    if (!bar) return;
+    const sets = state.savedSets || [];
+    const customFolders = getCustomLibFolders();
+
+    // Se il filtro attivo non esiste più, lo azzera
+    if (state._libCategory) {
+        const stillExists = sets.some(s => matchesCatFilter(s.category, state._libCategory))
+            || customFolders.some(f => f === state._libCategory || f.startsWith(state._libCategory + ' / '));
+        if (!stillExists) state._libCategory = '';
+    }
+
+    const allPaths = new Set();
+    const addPath = (raw) => {
+        const norm = window.normalizeCatPath(raw, 'Altri');
+        const parts = norm.split(' / ');
+        let cur = '';
+        parts.forEach(p => { cur = cur ? `${cur} / ${p}` : p; allPaths.add(cur); });
+    };
+    sets.forEach(s => addPath(s.category || 'Altri'));
+    customFolders.forEach(addPath);
+
+    if (allPaths.size === 0) { bar.innerHTML = ''; return; }
+
+    const countInPath = (path) => sets.filter(s => matchesCatFilter(s.category, path)).length;
+    const active = state._libCategory || '';
+    const activeParts = active ? active.split(' / ') : [];
+
+    // Riga radice
+    const roots = [...allPaths].filter(p => !p.includes(' / ')).sort((a, b) => a.localeCompare(b, 'it'));
+    let html = `<div class="lib-cat-row">
+        <button type="button" class="lib-cat-pill ${!active ? 'active' : ''}" onclick="setLibCategoryFilter('')">
+            Tutte <span class="cnt">${sets.length}</span>
+        </button>
+        ${roots.map(r => {
+            const isAct = activeParts[0] === r;
+            return `<button type="button" class="lib-cat-pill ${isAct ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encJsArg(r)}'))">
+                ${escapeHtml(r)} <span class="cnt">${countInPath(r)}</span>
+            </button>`;
+        }).join('')}
+    </div>`;
+
+    // Righe sottogruppi lungo il percorso selezionato
+    let prefix = '';
+    for (let d = 0; d < activeParts.length; d++) {
+        prefix = prefix ? `${prefix} / ${activeParts[d]}` : activeParts[d];
+        const children = [...allPaths]
+            .filter(p => p.startsWith(prefix + ' / ') && p.split(' / ').length === d + 2)
+            .sort((a, b) => a.localeCompare(b, 'it'));
+        if (!children.length) break;
+        const curPrefix = prefix;
+        const curLeaf = activeParts[d];
+        html += `<div class="lib-cat-row lib-subcat-row">
+            <button type="button" class="lib-cat-pill ${active === curPrefix ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encJsArg(curPrefix)}'))">
+                Tutto ${escapeHtml(curLeaf)} <span class="cnt">${countInPath(curPrefix)}</span>
+            </button>
+            ${children.map(ch => {
+                const leaf = ch.split(' / ').pop();
+                const isAct = active === ch || active.startsWith(ch + ' / ');
+                return `<button type="button" class="lib-cat-pill ${isAct ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encJsArg(ch)}'))">
+                    ${escapeHtml(leaf)} <span class="cnt">${countInPath(ch)}</span>
+                </button>`;
+            }).join('')}
+        </div>`;
+    }
+
+    bar.innerHTML = html;
+}
+
+function buildLibTree(sets, customFolders, includeEmptyFolders) {
+    const root = { name: '', fullPath: '', sets: [], children: new Map(), totalCount: 0 };
+    const ensureNode = (fullPath) => {
+        const parts = splitCatPath(fullPath);
+        let cur = root;
+        let pathAcc = '';
+        parts.forEach(part => {
+            pathAcc = pathAcc ? `${pathAcc} / ${part}` : part;
+            if (!cur.children.has(part)) {
+                cur.children.set(part, { name: part, fullPath: pathAcc, sets: [], children: new Map(), totalCount: 0 });
+            }
+            cur = cur.children.get(part);
+        });
+        return cur;
+    };
+    sets.forEach(s => {
+        ensureNode(s.category || 'Altri').sets.push(s);
+    });
+    if (includeEmptyFolders) {
+        customFolders.forEach(f => {
+            if (matchesCatFilter(f, state._libCategory)) ensureNode(f);
+        });
+    }
+    const calcTotals = (node) => {
+        let tot = node.sets.length;
+        node.children.forEach(ch => { tot += calcTotals(ch); });
+        node.totalCount = tot;
+        return tot;
+    };
+    calcTotals(root);
+    return root;
+}
+
+function renderLibTreeNode(node, depth = 0) {
+    const collapsed = !!state._libCollapsed[node.fullPath];
+    const hasChildren = node.children.size > 0;
+    const enc = encJsArg(node.fullPath);
+    const folderIcon = hasChildren ? `<i class="fa-solid fa-folder${collapsed ? '' : '-open'}" style="opacity:0.75; font-size:0.82rem;"></i>` : '';
+    let html = `<div class="lib-tree-node">
+        <div class="lib-category-header${depth > 0 ? ' is-nested' : ''}" onclick="toggleLibCategory(decodeURIComponent('${enc}'))">
+            <div class="lib-cat-head-left">
+                <i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem;"></i>
+                ${folderIcon}
+                <h3>${escapeHtml(node.name)}</h3>
+            </div>
+            <div class="lib-cat-head-right">
+                <span class="cat-count">${node.totalCount} set</span>
+                <div class="lib-cat-actions" onclick="event.stopPropagation()">
+                    <button type="button" class="lib-cat-act-btn" onclick="createEmptySet(decodeURIComponent('${enc}'))" title="Nuovo set in questo gruppo" aria-label="Nuovo set in questo gruppo"><i class="fa-solid fa-plus"></i></button>
+                    <button type="button" class="lib-cat-act-btn" onclick="createLibFolder(decodeURIComponent('${enc}'))" title="Nuovo sottogruppo" aria-label="Nuovo sottogruppo"><i class="fa-solid fa-folder-plus"></i></button>
+                    <button type="button" class="lib-cat-act-btn" onclick="renameLibCategory(decodeURIComponent('${enc}'))" title="Rinomina o sposta gruppo" aria-label="Rinomina o sposta gruppo"><i class="fa-solid fa-pen"></i></button>
+                    ${node.totalCount === 0 ? `<button type="button" class="lib-cat-act-btn danger" onclick="deleteEmptyLibFolder(decodeURIComponent('${enc}'))" title="Elimina gruppo vuoto" aria-label="Elimina gruppo vuoto"><i class="fa-solid fa-trash"></i></button>` : ''}
+                </div>
+            </div>
+        </div>`;
+
+    if (!collapsed) {
+        if (node.sets.length > 0) {
+            html += '<div class="lib-grid">';
+            node.sets.forEach((s, idx) => {
+                html += renderLibCard(s, idx, node.sets.length);
+            });
+            html += '</div>';
+        }
+        if (hasChildren) {
+            const sortedChildren = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name, 'it'));
+            html += '<div class="lib-tree-children">';
+            sortedChildren.forEach(ch => { html += renderLibTreeNode(ch, depth + 1); });
+            html += '</div>';
+        }
+    }
+    html += '</div>';
+    return html;
+}
+
 function renderLibList() {
     const container = document.getElementById('lib-list');
     if (!container) return;
     renderLibSortBar();
+    renderLibCatBar();
+    const clearBtn = document.getElementById('lib-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !(state._libSearch || '').length);
     const lp = document.getElementById('games-launchpad');
     if (lp && lp.offsetParent !== null) renderGamesLaunchpad();
 
-    if (state.savedSets.length === 0) {
+    const customFolders = getCustomLibFolders();
+    const activeFiltersEl = document.getElementById('lib-active-filters');
+
+    if (state.savedSets.length === 0 && customFolders.length === 0) {
+        if (activeFiltersEl) activeFiltersEl.classList.add('hidden');
         container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set in archivio.</p>';
         return;
     }
 
     const sortBy = state._libSort || 'category';
     const q = (state._libSearch || '').trim().toLowerCase();
+    const catFilter = state._libCategory || '';
+    const hasFilter = !!(q || catFilter || state._libOnlyMissing);
+
     let sets = state.savedSets.filter(s => {
+        if (!matchesCatFilter(s.category, catFilter)) return false;
         const matchQ = !q
             || (s.name || '').toLowerCase().includes(q)
             || (s.category || '').toLowerCase().includes(q)
@@ -2709,45 +3064,46 @@ function renderLibList() {
         return true;
     });
 
-    if (sets.length === 0) {
-        container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set corrisponde ai filtri attuali.</p>';
-        return;
-    }
-
     // Sort
     const sortFn = {
-        'name': (a, b) => a.name.localeCompare(b.name),
+        'name': (a, b) => a.name.localeCompare(b.name, 'it'),
         'recent': (a, b) => (b.date || '').localeCompare(a.date || ''),
         'items-desc': (a, b) => b.items.length - a.items.length,
         'modes': (a, b) => ((a.modes || []).join(',') || 'zzz').localeCompare((b.modes || []).join(',') || 'zzz'),
-        'category': (a, b) => (a.category || 'ZZZ').localeCompare(b.category || 'ZZZ') || (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name)
+        'category': (a, b) => (a.category || 'ZZZ').localeCompare(b.category || 'ZZZ', 'it') || (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name, 'it')
     };
     sets.sort(sortFn[sortBy] || sortFn['category']);
 
     const useGroups = sortBy === 'category';
-    let html = '';
+    const includeEmptyFolders = useGroups && !q && !state._libOnlyMissing;
+    const hasVisibleFolders = includeEmptyFolders && customFolders.some(f => matchesCatFilter(f, catFilter));
 
-    if (useGroups) {
-        const categories = {};
-        sets.forEach(s => {
-            const cat = s.category || 'Altri';
-            if (!categories[cat]) categories[cat] = [];
-            categories[cat].push(s);
-        });
-        for (const [catName, catSets] of Object.entries(categories)) {
-            const collapsed = state._libCollapsed[catName] || false;
-            html += `<div class="lib-category-header" onclick="toggleLibCategory('${catName.replace(/'/g, "\\'")}')">
-                <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${escapeHtml(catName)}</h3>
-                <span class="cat-count">${catSets.length} set</span>
-            </div>`;
-            if (!collapsed) {
-                html += '<div class="lib-grid">';
-                catSets.forEach((s, idx) => {
-                    html += renderLibCard(s, idx, catSets.length);
-                });
-                html += '</div>';
-            }
+    if (activeFiltersEl) {
+        const showBar = hasFilter || (useGroups && (sets.length > 0 || hasVisibleFolders));
+        activeFiltersEl.classList.toggle('hidden', !showBar);
+        if (showBar) {
+            const label = hasFilter
+                ? `Mostrati <b>${sets.length}</b> di ${state.savedSets.length} set${catFilter ? ` in <b>${escapeHtml(catFilter)}</b>` : ''}`
+                : `${state.savedSets.length} set in archivio`;
+            activeFiltersEl.innerHTML = `<span>${label}</span>
+                <div class="lib-active-filters-actions">
+                    ${hasFilter ? `<button type="button" class="lib-link-btn" onclick="clearLibFilters()"><i class="fa-solid fa-xmark"></i> Azzera filtri</button>` : ''}
+                    ${useGroups ? `<button type="button" class="lib-link-btn" onclick="toggleAllLibCategories(false)"><i class="fa-solid fa-angles-down"></i> Espandi tutto</button>
+                    <button type="button" class="lib-link-btn" onclick="toggleAllLibCategories(true)"><i class="fa-solid fa-angles-up"></i> Comprimi tutto</button>` : ''}
+                </div>`;
         }
+    }
+
+    if (sets.length === 0 && !hasVisibleFolders) {
+        container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set corrisponde ai filtri attuali.</p>';
+        return;
+    }
+
+    let html = '';
+    if (useGroups) {
+        const tree = buildLibTree(sets, customFolders, includeEmptyFolders);
+        const sortedRoots = [...tree.children.values()].sort((a, b) => a.name.localeCompare(b.name, 'it'));
+        sortedRoots.forEach(node => { html += renderLibTreeNode(node, 0); });
     } else {
         html += '<div class="lib-grid">';
         sets.forEach(s => { html += renderLibCard(s); });
@@ -2851,6 +3207,9 @@ function renderLibCard(s, idxInCat, catLength) {
                     <i class="fa-solid fa-ellipsis-vertical"></i>
                 </button>
                 <div id="${menuId}" class="app-popover app-popover-up hidden">
+                    <button type="button" onclick="closeAppPopovers(); changeSetCategory('${s.id}')"><i class="fa-solid fa-folder-tree"></i> Cambia categoria</button>
+                    <button type="button" onclick="closeAppPopovers(); duplicateSet('${s.id}')"><i class="fa-solid fa-clone"></i> Duplica set</button>
+                    <div class="app-popover-sep"></div>
                     <button type="button" onclick="closeAppPopovers(); scontornaSet('${s.id}')"><i class="fa-solid fa-eraser"></i> Scontorna set (${maskedCount}/${imgCount})</button>
                     <button type="button" onclick="closeAppPopovers(); uploadSetCoverImage('${s.id}')"><i class="fa-solid fa-image"></i> ${s.coverImage ? 'Cambia copertina' : 'Imposta copertina'}</button>
                     ${s.coverImage ? `<button type="button" onclick="closeAppPopovers(); removeSetCoverImage('${s.id}')"><i class="fa-solid fa-image-slash"></i> Rimuovi copertina</button>` : ''}
@@ -2903,12 +3262,12 @@ window.scontornaSet = async (setId) => {
 window.moveSetInCategory = async (setId, dir) => {
     const s = state.savedSets.find(x => x.id === setId);
     if (!s) return;
-    const cat = s.category || 'Altri';
+    const cat = window.normalizeCatPath(s.category, 'Altri');
 
     // Get all sets in same category, sorted by current sortOrder then name
     const catSets = state.savedSets
-        .filter(x => (x.category || 'Altri') === cat)
-        .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.name.localeCompare(b.name));
+        .filter(x => window.normalizeCatPath(x.category, 'Altri') === cat)
+        .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.name.localeCompare(b.name, 'it'));
 
     // Always normalize to clean sequential integers first
     catSets.forEach((cs, i) => { cs.sortOrder = i; });
@@ -2945,13 +3304,20 @@ window.loadSet = async (id) => {
 };
 
 // FIX: No more page reload for create/delete
-window.createEmptySet = async () => {
-    const name = await themedPrompt("Nome del nuovo Set?");
-    if (!name) return;
+window.createEmptySet = async (preselectedCat) => {
+    const res = await openSetCategoryDialog({
+        title: 'Nuovo set',
+        showName: true,
+        defaultName: '',
+        defaultCategory: preselectedCat || state._libCategory || 'Personale',
+        showOpenEditor: true,
+        confirmLabel: 'Crea set'
+    });
+    if (!res || !res.name) return;
     const newSet = {
         id: Date.now().toString(),
-        name: name,
-        category: "Personale",
+        name: res.name,
+        category: window.normalizeCatPath(res.category, 'Personale'),
         items: [],
         modes: [],
         tags: [],
@@ -2959,6 +3325,125 @@ window.createEmptySet = async () => {
         isClinical: false
     };
     await DB.saveSet(newSet);
+    expandCatAncestors(newSet.category);
+    await reloadLibrary();
+    if (res.openEditor && typeof editSet === 'function') {
+        editSet(newSet.id);
+    }
+};
+
+window.createLibFolder = async (parentPath = '') => {
+    const title = parentPath
+        ? `Nuovo sottogruppo dentro "${parentPath}"`
+        : 'Nome del nuovo gruppo / categoria (usa / per sottogruppi, es. Aula 1 / Animali):';
+    const raw = await themedPrompt(title, '');
+    if (!raw) return;
+    const fullPath = parentPath
+        ? window.normalizeCatPath(`${parentPath} / ${raw}`, '')
+        : window.normalizeCatPath(raw, '');
+    if (!fullPath) return;
+    const folders = getCustomLibFolders();
+    if (!folders.includes(fullPath)) {
+        folders.push(fullPath);
+        saveCustomLibFolders(folders);
+    }
+    expandCatAncestors(fullPath);
+    renderLibList();
+};
+
+window.renameLibCategory = async (oldPath) => {
+    if (!oldPath) return;
+    const raw = await themedPrompt('Nuovo nome o percorso del gruppo (usa / per spostarlo):', oldPath);
+    if (!raw) return;
+    const newPath = window.normalizeCatPath(raw, '');
+    if (!newPath || newPath === oldPath) return;
+
+    const toUpdate = (state.savedSets || []).filter(s => matchesCatFilter(s.category, oldPath));
+    for (const s of toUpdate) {
+        const cur = window.normalizeCatPath(s.category, 'Altri');
+        const suffix = cur === oldPath ? '' : cur.slice(oldPath.length);
+        s.category = window.normalizeCatPath(newPath + suffix, 'Personale');
+        await DB.saveSet(s);
+    }
+
+    const folders = getCustomLibFolders().map(f => {
+        if (f === oldPath) return newPath;
+        if (f.startsWith(oldPath + ' / ')) return window.normalizeCatPath(newPath + f.slice(oldPath.length), '');
+        return f;
+    });
+    saveCustomLibFolders(folders);
+
+    if (state._libCategory === oldPath) state._libCategory = newPath;
+    else if (state._libCategory && state._libCategory.startsWith(oldPath + ' / ')) {
+        state._libCategory = window.normalizeCatPath(newPath + state._libCategory.slice(oldPath.length), '');
+    }
+    if (state._libCollapsed[oldPath] !== undefined) {
+        state._libCollapsed[newPath] = state._libCollapsed[oldPath];
+        delete state._libCollapsed[oldPath];
+    }
+    expandCatAncestors(newPath);
+    await reloadLibrary();
+};
+
+window.deleteEmptyLibFolder = async (folderPath) => {
+    if (!folderPath) return;
+    const hasSets = (state.savedSets || []).some(s => matchesCatFilter(s.category, folderPath));
+    if (hasSets) {
+        await themedConfirm('Questo gruppo contiene dei set: spostali prima di eliminarlo.');
+        return;
+    }
+    if (!(await themedConfirm(`Eliminare il gruppo vuoto "${folderPath}"?`))) return;
+    const remaining = getCustomLibFolders().filter(f => f !== folderPath && !f.startsWith(folderPath + ' / '));
+    saveCustomLibFolders(remaining);
+    if (state._libCategory === folderPath || (state._libCategory && state._libCategory.startsWith(folderPath + ' / '))) {
+        state._libCategory = '';
+    }
+    renderLibList();
+};
+
+window.changeSetCategory = async (setId) => {
+    const s = (state.savedSets || []).find(x => x.id === setId);
+    if (!s) return;
+    const res = await openSetCategoryDialog({
+        title: `Sposta "${s.name}"`,
+        showName: false,
+        defaultCategory: s.category || 'Personale',
+        confirmLabel: 'Sposta'
+    });
+    if (!res) return;
+    s.category = window.normalizeCatPath(res.category, 'Personale');
+    await DB.saveSet(s);
+    expandCatAncestors(s.category);
+    if (typeof refreshLibraryView === 'function') refreshLibraryView();
+    else renderLibList();
+};
+
+window.duplicateSet = async (setId) => {
+    const s = (state.savedSets || []).find(x => x.id === setId);
+    if (!s) return;
+    const res = await openSetCategoryDialog({
+        title: 'Duplica set',
+        showName: true,
+        defaultName: `${s.name} (copia)`,
+        defaultCategory: s.category || 'Personale',
+        showOpenEditor: false,
+        confirmLabel: 'Duplica'
+    });
+    if (!res || !res.name) return;
+    const cloned = {
+        ...s,
+        id: Date.now().toString(),
+        name: res.name,
+        category: window.normalizeCatPath(res.category, 'Personale'),
+        date: new Date().toLocaleDateString('it-IT'),
+        isClinical: false,
+        items: JSON.parse(JSON.stringify(s.items || [])),
+        modes: Array.isArray(s.modes) ? [...s.modes] : [],
+        tags: Array.isArray(s.tags) ? [...s.tags] : []
+    };
+    if (Array.isArray(s.variantNames)) cloned.variantNames = [...s.variantNames];
+    await DB.saveSet(cloned);
+    expandCatAncestors(cloned.category);
     await reloadLibrary();
 };
 

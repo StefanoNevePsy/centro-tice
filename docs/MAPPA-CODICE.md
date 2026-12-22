@@ -23,11 +23,12 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 ## 2. Archivio dei Set (`#modal-library`)
 
 - **Struttura HTML**: `index.html` (`#modal-library`)
-  - Azioni principali (`.lib-actions-bar`): *Nuovo set*, *Genera con AI*, menu popover *Importa / Condividi* (`#lib-transfer-menu`: Backup ZIP, Importa, Quick Share, Sync P2P, Condivisione Offline).
-  - Ricerca e filtri (`.lib-filter-row`): input ricerca (`#lib-search-input`), barra ordinamento (`#lib-sort-bar`), filtro rapido *Foto mancanti* (`#lib-filter-missing`).
-  - Elenco schede: `#lib-list`.
+  - Azioni principali (`.lib-actions-bar`): *Nuovo set*, *Nuovo gruppo* (`createLibFolder`), *Genera con AI*, menu popover *Importa / Condividi* (`#lib-transfer-menu`: Backup ZIP, Importa, Quick Share, Sync P2P, Condivisione Offline).
+  - Ricerca e filtri (`.lib-filter-row`): input ricerca (`#lib-search-input`) con pulsante `#lib-search-clear`, barra ordinamento (`#lib-sort-bar`: *Albero*, *Nome*, *Recenti*, *Carte*, *Modalità*), filtro rapido *Foto mancanti* (`#lib-filter-missing`), barra pillole categorie/sottogruppi (`#lib-cat-bar`), barra riepilogo filtri (`#lib-active-filters` con *Azzera filtri*, *Espandi tutto*, *Comprimi tutto*).
+  - Elenco schede / albero: `#lib-list`.
 - **Logica JS**: `js/app.js`
-  - `onLibSearchInput`, `toggleLibFilterMissing`, `renderLibSortBar`, `changeLibSort`, `toggleLibCategory`, `refreshLibraryView` (aggiorna vista senza rileggere IndexedDB su `openLibrary` quando già caricato), `renderLibList`, `renderLibCard` (`loading="lazy" decoding="async"`, 3 azioni dirette: *Gioca*, *Modifica*, menu `⋮` con Scontorna set, Copertina, Esporta, Quick Share, P2P, Elimina).
+  - Albero e percorsi (`set.category` con separatore ` / ` + cartelle vuote in `localStorage` `tice_lib_folders`): `normalizeCatPath`, `getAllLibPaths`, `openSetCategoryDialog`, `createEmptySet`, `createLibFolder`, `renameLibCategory`, `deleteEmptyLibFolder`, `changeSetCategory`, `duplicateSet`, `setLibCategoryFilter`, `clearLibFilters`, `toggleAllLibCategories`, `renderLibCatBar`, `buildLibTree`, `renderLibTreeNode`.
+  - `onLibSearchInput`, `toggleLibFilterMissing`, `renderLibSortBar`, `changeLibSort`, `toggleLibCategory`, `refreshLibraryView` (aggiorna vista senza rileggere IndexedDB su `openLibrary` quando già caricato), `renderLibList`, `renderLibCard` (`loading="lazy" decoding="async"`, 3 azioni dirette: *Gioca*, *Modifica*, menu `⋮` con Cambia categoria, Duplica set, Scontorna set, Copertina, Esporta, Quick Share, P2P, Elimina).
   - **Accesso tirocinanti**: `openLibrary`, `createEmptySet` e `openGeminiGenerator` non sono più in `VIETATE` (`js/tice-centro.js`); la voce *Archivio set* in `azioni.menu` (`js/tice-home.js`) e i pulsanti `[onclick^="openLibrary"]` (`css/tice.css`) sono visibili anche con ruolo `tirocinante` (le modifiche restano locali finché non vengono inviate per approvazione da *Materiali del centro*).
 
 ---
@@ -37,7 +38,7 @@ Indice sintetico delle sezioni principali del codice (file, funzioni e ID DOM) p
 - **Struttura HTML**: `index.html` (`#modal-editor`)
   - Segmento a 2 schede (`.ed-seg`):
     - **Carte** (`#ed-tab-carte` / `#editor-panel-carte`): barra varianti (`#edit-variant-container`), toolbar compatta (`Aggiungi carta`, `Carica foto (Bulk)`, menu `#ed-ai-menu` per strumenti AI/scontorno/testo bulk, filtro `#ed-filter-missing-btn`), elenco carte (`#editor-list`), pannello aggiunta da elenco testo (`#bulk-add-panel`).
-    - **Impostazioni set** (`#ed-tab-impostazioni` / `#editor-panel-impostazioni`): copertina (`#edit-cover-slot`), nome (`#edit-set-name`), categoria (`#edit-set-category`), tag semantici (`#edit-tags-container`), qualità immagini (`#edit-image-quality-container`), modalità compatibili raggruppate (`#edit-modes-container`).
+    - **Impostazioni set** (`#ed-tab-impostazioni` / `#editor-panel-impostazioni`): copertina (`#edit-cover-slot`), nome (`#edit-set-name`), categoria ad albero (`#edit-set-category`, `#edit-set-category-custom`, badge rapido `#ed-cat-badge` in `.ed-top-bar`), tag semantici (`#edit-tags-container`), qualità immagini (`#edit-image-quality-container`), modalità compatibili raggruppate (`#edit-modes-container`).
 - **Logica JS**: `js/editor.js`
   - `switchEditorTab`, `toggleEditorFilterMissing`, `editSet` (clona via `cloneSetItems`), `toggleEditMode`, `saveEditorChanges` (legge/aggiorna il singolo set via `DB.getSet` + `refreshLibraryView`).
   - `js/db.js` (branch `perf/blob-immagini-idb`): `DB_VERSION = 6` con store `media` per `Blob` binari deduplicati e riferimenti `idb-blob://<id>` in `sets`, cache `DB._urlCache` / `DB._blobUrlToId` / `DB._blobSizeCache` / `DB._blobTypeCache`, `DB.getMediaMime`, `DB.getMediaSize`, `DB.resolveToDataUrl`, `DB.materializeSetDataUrls` (usata da `js/backup.js`, `js/p2p-sync.js`, `js/quick-share.js`, `js/tice-centro.js`), `DB.estimateSetBytes`, `DB.migrateAllSetsToBlobs` (avviata lazy da `js/app.js` dopo `migrateSetPngsToWebp`), e `DB.pruneUnusedMedia` (lanciata da `DB.deleteSet` e da `migrateSetPngsToWebp`).

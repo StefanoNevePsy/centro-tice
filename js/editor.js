@@ -298,7 +298,7 @@ window.saveEditorChanges = () => {
             // Category
             let cat = document.getElementById('edit-set-category').value;
             if (cat === '__new__') cat = document.getElementById('edit-set-category-custom').value.trim() || 'Personale';
-            s.category = cat;
+            s.category = typeof window.normalizeCatPath === 'function' ? window.normalizeCatPath(cat, 'Personale') : cat;
             // Se il set contiene carte divise in Soggetti / Complementi, attiva automaticamente la modalità chi_cosa
             s.items = state.editingItems;
             if (state.editingItems.some(i => i && (i.ruolo === 'soggetto' || i.ruolo === 'complemento'))) {
@@ -1498,32 +1498,62 @@ window.closeZoomEditor = () => {
 };
 
 // --- CATEGORY EDITOR ---
+function updateEditorCategoryBadge(val) {
+    const badge = document.getElementById('ed-cat-badge');
+    if (!badge) return;
+    const label = typeof window.normalizeCatPath === 'function'
+        ? window.normalizeCatPath(val, 'Personale')
+        : ((val || '').trim() || 'Personale');
+    badge.innerHTML = `<i class="fa-solid fa-folder"></i> <span>${escapeHtml(label)}</span>`;
+}
+
 function populateEditorCategory(current) {
     const sel = document.getElementById('edit-set-category');
     if (!sel) return;
-    const cats = [...new Set(state.savedSets.map(s => s.category).filter(Boolean))].sort();
-    sel.innerHTML = '';
-    if (!cats.includes(current) && current) {
-        const opt = document.createElement('option');
-        opt.value = current; opt.text = current; opt.selected = true;
-        sel.appendChild(opt);
+    const normCurrent = typeof window.normalizeCatPath === 'function'
+        ? window.normalizeCatPath(current, 'Personale')
+        : (current || 'Personale');
+    const paths = typeof window.getAllLibPaths === 'function'
+        ? window.getAllLibPaths()
+        : [...new Set(state.savedSets.map(s => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
+    if (!paths.includes(normCurrent) && normCurrent) {
+        paths.push(normCurrent);
+        paths.sort((a, b) => a.localeCompare(b, 'it'));
     }
-    cats.forEach(c => {
+    sel.innerHTML = '';
+    paths.forEach(c => {
         const opt = document.createElement('option');
-        opt.value = c; opt.text = c;
-        if (c === current) opt.selected = true;
+        const parts = c.split(' / ');
+        const depth = Math.max(0, parts.length - 1);
+        opt.value = c;
+        opt.text = depth > 0 ? `${'\u00A0'.repeat(depth * 2)}\u21B3 ${parts[parts.length - 1]}` : c;
+        if (c === normCurrent) opt.selected = true;
         sel.appendChild(opt);
     });
     const optNew = document.createElement('option');
-    optNew.value = '__new__'; optNew.text = '+ Nuova categoria...';
+    optNew.value = '__new__'; optNew.text = '+ Nuova categoria / percorso...';
     sel.appendChild(optNew);
-    document.getElementById('edit-set-category-custom').style.display = 'none';
+    const custom = document.getElementById('edit-set-category-custom');
+    if (custom) {
+        custom.style.display = 'none';
+        custom.value = '';
+        if (!custom._catBadgeBound) {
+            custom._catBadgeBound = true;
+            custom.addEventListener('input', () => updateEditorCategoryBadge(custom.value || 'Personale'));
+        }
+    }
+    updateEditorCategoryBadge(normCurrent);
 }
 
 window.onEditCategoryChange = (sel) => {
     const custom = document.getElementById('edit-set-category-custom');
-    if (sel.value === '__new__') { custom.style.display = ''; custom.focus(); }
-    else { custom.style.display = 'none'; }
+    if (sel.value === '__new__') {
+        if (custom) { custom.style.display = ''; custom.focus(); }
+        updateEditorCategoryBadge((custom && custom.value) || 'Nuova categoria...');
+    } else {
+        if (custom) custom.style.display = 'none';
+        updateEditorCategoryBadge(sel.value);
+    }
 };
 
 // --- SET COVER (thumb beside the set name; paste target like the items) ---

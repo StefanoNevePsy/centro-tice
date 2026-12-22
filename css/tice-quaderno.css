@@ -228,6 +228,8 @@
 
 /* archivio: intestazioni di categoria come etichette con la riga, schede a matita */
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-category-header { background: none !important; border: 0 !important; border-bottom: 1px solid var(--q-matita) !important; border-radius: 0 !important; }
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-tree-children,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-subcat-row { border-left-color: var(--q-matita) !important; }
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-category-header h3, :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-category-header span:first-of-type { font-family: var(--f-testo) !important; font-size: .78rem !important; letter-spacing: .12em; text-transform: uppercase; font-weight: 600; }
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .set-card, :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-card { background: transparent !important; border: 1px solid var(--q-matita) !important; box-shadow: none !important; border-radius: 14px !important; }
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .set-card h3, :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .set-card h4, :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-card h3, :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-card h4 { font-family: var(--f-display); font-weight: 400 !important; font-size: 1.3rem !important; }
@@ -282,6 +284,7 @@
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-sort-bar button.active,
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .ed-seg button.active,
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-pill-toggle.active,
+:root[data-theme^="taccuino"][data-tice-stile="quaderno"] .lib-cat-pill.active,
 :root[data-theme^="taccuino"][data-tice-stile="quaderno"] .gl-cat-pill.active {
     background: var(--text-primary) !important; color: var(--q-carta) !important; border-color: var(--text-primary) !important;
 }
