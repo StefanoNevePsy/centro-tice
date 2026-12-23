@@ -132,6 +132,12 @@
         const out = clona(remoto);
         if (locale.name && String(locale.name).trim()) out.name = locale.name;
         if (locale.category && String(locale.category).trim()) out.category = locale.category;
+        if (locale.folder !== undefined) {
+            if (locale.folder && String(locale.folder).trim()) out.folder = locale.folder;
+            else delete out.folder;
+        } else if (remoto.folder !== undefined) {
+            out.folder = remoto.folder;
+        }
         if (locale.imageQuality) out.imageQuality = locale.imageQuality;
         if (locale.sortOrder !== undefined) out.sortOrder = locale.sortOrder;
         if (locale.coverImage || remoto.coverImage) out.coverImage = locale.coverImage || remoto.coverImage;

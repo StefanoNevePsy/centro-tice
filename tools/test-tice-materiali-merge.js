@@ -92,6 +92,18 @@ prova('match legacy senza id distingue ruolo soggetto/complemento (Chi fa cosa)'
     assert.strictEqual(f.items[2].url, 'loc-sogg');
 });
 
+prova('folder e category restano separati durante la fusione', () => {
+    const remoto = { id: 's1', name: 'Animali', category: 'Animali', folder: 'Aula 1', items: [{ id: 'i1', label: 'Cane', url: 'u1' }] };
+    const locale = { id: 's1', name: 'Animali', category: 'Animali', folder: 'Aula 2', items: [{ id: 'i1', label: 'Cane', url: 'u1' }, { id: 'i2', label: 'Gatto', url: 'u2' }] };
+    const f = unisciSet(remoto, locale);
+    assert.strictEqual(f.category, 'Animali');
+    assert.strictEqual(f.folder, 'Aula 2');
+    assert.strictEqual(f.items.length, 2);
+
+    const rimosso = unisciSet(remoto, { id: 's1', name: 'Animali', category: 'Animali', folder: '', items: [] });
+    assert.strictEqual(rimosso.folder, undefined);
+});
+
 prova('caso nullo: ritorna copia dell altro set', () => {
     const a = { id: 's1', name: 'Solo', items: [{ id: '1', label: 'A', url: 'u' }] };
     assert.deepStrictEqual(unisciSet(null, a), a);

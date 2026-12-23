@@ -81,8 +81,8 @@ window.editSet = async (id) => {
         </div>
     `).join('');
 
-    // Category editor
-    populateEditorCategory(set.category || 'Personale');
+    // Category & folder editor
+    populateEditorCategory(set.category || 'Personale', set.folder || '');
 
     // Tag editor
     renderTagEditor(set.tags || []);
@@ -304,6 +304,13 @@ window.saveEditorChanges = () => {
                     : (rawNew.trim() || 'Personale');
             }
             s.category = typeof window.normalizeCatPath === 'function' ? window.normalizeCatPath(cat, 'Personale') : cat;
+            // Folder (independent from category)
+            const folderSel = document.getElementById('edit-set-folder');
+            if (folderSel) {
+                const fVal = typeof window.normalizeCatPath === 'function' ? window.normalizeCatPath(folderSel.value, '') : (folderSel.value || '').trim();
+                if (fVal) s.folder = fVal;
+                else delete s.folder;
+            }
             // Se il set contiene carte divise in Soggetti / Complementi, attiva automaticamente la modalità chi_cosa
             s.items = state.editingItems;
             if (state.editingItems.some(i => i && (i.ruolo === 'soggetto' || i.ruolo === 'complemento'))) {
@@ -1505,63 +1512,94 @@ window.closeZoomEditor = () => {
     if (modal) modal.remove();
 };
 
-// --- CATEGORY EDITOR ---
-function updateEditorCategoryBadge(val) {
+// --- CATEGORY & FOLDER EDITOR ---
+function updateEditorCategoryBadge(catVal, folderVal) {
     const badge = document.getElementById('ed-cat-badge');
     if (!badge) return;
-    const label = typeof window.formatCatBreadcrumbs === 'function'
-        ? window.formatCatBreadcrumbs(val || 'Personale')
-        : ((val || '').trim() || 'Personale');
-    badge.innerHTML = `<i class="fa-solid fa-folder"></i> <span>${escapeHtml(label)}</span>`;
+    const cat = ((catVal !== undefined ? catVal : ((document.getElementById('edit-set-category') || {}).value === '__new__' ? ((document.getElementById('edit-set-category-custom') || {}).value || 'Nuova categoria...') : ((document.getElementById('edit-set-category') || {}).value || 'Personale')))).trim() || 'Personale';
+    const rawFolder = folderVal !== undefined ? folderVal : ((document.getElementById('edit-set-folder') || {}).value || '');
+    const folder = typeof window.normalizeCatPath === 'function' ? window.normalizeCatPath(rawFolder, '') : rawFolder.trim();
+    if (folder) {
+        const fLabel = typeof window.formatCatBreadcrumbs === 'function' ? window.formatCatBreadcrumbs(folder) : folder;
+        badge.innerHTML = `<i class="fa-solid fa-folder"></i> <span>${escapeHtml(fLabel)} &middot; ${escapeHtml(cat)}</span>`;
+    } else {
+        badge.innerHTML = `<i class="fa-solid fa-tag"></i> <span>${escapeHtml(cat)}</span>`;
+    }
 }
 
-function populateEditorCategory(current) {
+function populateEditorCategory(currentCat, currentFolder) {
     const sel = document.getElementById('edit-set-category');
     if (!sel) return;
-    const normCurrent = typeof window.normalizeCatPath === 'function'
-        ? window.normalizeCatPath(current, 'Personale')
-        : (current || 'Personale');
-    const paths = typeof window.getAllLibPaths === 'function'
-        ? window.getAllLibPaths()
+    const normCat = (currentCat || '').trim() || 'Personale';
+    const cats = typeof window.getAllLibCategories === 'function'
+        ? window.getAllLibCategories()
         : [...new Set(state.savedSets.map(s => s.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
-    if (!paths.includes(normCurrent) && normCurrent) {
-        paths.push(normCurrent);
-        paths.sort((a, b) => a.localeCompare(b, 'it'));
+    if (!cats.includes(normCat)) {
+        cats.push(normCat);
+        cats.sort((a, b) => a.localeCompare(b, 'it'));
     }
     sel.innerHTML = '';
-    paths.forEach(c => {
+    cats.forEach(c => {
         const opt = document.createElement('option');
-        const parts = c.split(' / ');
-        const depth = Math.max(0, parts.length - 1);
-        opt.value = c;
-        opt.text = depth > 0 ? `${'\u00A0'.repeat(depth * 2)}\u21B3 ${parts[parts.length - 1]}` : c;
-        if (c === normCurrent) opt.selected = true;
+        opt.value = c; opt.text = c;
+        if (c === normCat) opt.selected = true;
         sel.appendChild(opt);
     });
     const optNew = document.createElement('option');
-    optNew.value = '__new__'; optNew.text = '+ Crea nuova cartella...';
+    optNew.value = '__new__'; optNew.text = '+ Nuova categoria...';
     sel.appendChild(optNew);
+
     const custom = document.getElementById('edit-set-category-custom');
     if (custom) {
         custom.style.display = 'none';
         custom.value = '';
         if (!custom._catBadgeBound) {
             custom._catBadgeBound = true;
-            custom.addEventListener('input', () => updateEditorCategoryBadge(custom.value || 'Personale'));
+            custom.addEventListener('input', () => updateEditorCategoryBadge(custom.value || 'Nuova categoria...'));
         }
     }
-    updateEditorCategoryBadge(normCurrent);
+
+    const folderSel = document.getElementById('edit-set-folder');
+    const normFolder = typeof window.normalizeCatPath === 'function'
+        ? window.normalizeCatPath(currentFolder, '')
+        : ((currentFolder || '').trim());
+    if (folderSel) {
+        const folders = typeof window.getAllLibFolders === 'function' ? window.getAllLibFolders() : [];
+        if (normFolder && !folders.includes(normFolder)) {
+            folders.push(normFolder);
+            folders.sort((a, b) => a.localeCompare(b, 'it'));
+        }
+        folderSel.innerHTML = '';
+        const optNone = document.createElement('option');
+        optNone.value = ''; optNone.text = 'Nessuna cartella';
+        if (!normFolder) optNone.selected = true;
+        folderSel.appendChild(optNone);
+        folders.forEach(f => {
+            const opt = document.createElement('option');
+            const parts = f.split(' / ');
+            const depth = Math.max(0, parts.length - 1);
+            opt.value = f;
+            opt.text = depth > 0 ? `${'\u00A0'.repeat(depth * 2)}\u21B3 ${parts[parts.length - 1]}` : f;
+            if (f === normFolder) opt.selected = true;
+            folderSel.appendChild(opt);
+        });
+    }
+    updateEditorCategoryBadge(normCat, normFolder);
 }
 
 window.onEditCategoryChange = (sel) => {
     const custom = document.getElementById('edit-set-category-custom');
     if (sel.value === '__new__') {
         if (custom) { custom.style.display = ''; custom.focus(); }
-        updateEditorCategoryBadge((custom && custom.value) || 'Nuova cartella...');
+        updateEditorCategoryBadge((custom && custom.value) || 'Nuova categoria...');
     } else {
         if (custom) custom.style.display = 'none';
         updateEditorCategoryBadge(sel.value);
     }
+};
+
+window.onEditFolderChange = () => {
+    updateEditorCategoryBadge();
 };
 
 // --- SET COVER (thumb beside the set name; paste target like the items) ---

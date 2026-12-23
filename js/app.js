@@ -2645,12 +2645,15 @@ window.renderGamesLaunchpad = () => {
         </div>`;
 };
 
-// --- LIBRARY LIST (navigazione visiva a cartelle, breadcrumb e drag & drop) ---
+// --- LIBRARY LIST (cartelle set.folder + categorie set.category indipendenti) ---
 const LIB_FOLDERS_KEY = 'tice_lib_folders';
 if (!state._libSort) state._libSort = 'category';
 if (state._libSearch === undefined) state._libSearch = '';
-if (state._libPath === undefined) state._libPath = '';
+if (state._libFolder === undefined) state._libFolder = '';
+if (state._libCategory === undefined) state._libCategory = '';
 if (state._libOnlyMissing === undefined) state._libOnlyMissing = false;
+if (state._libOnlyUnfiled === undefined) state._libOnlyUnfiled = false;
+if (!state._libCollapsedCats) state._libCollapsedCats = {};
 state._libDrag = null;
 
 function encJsArg(v) {
@@ -2670,13 +2673,9 @@ window.normalizeCatPath = (raw, fallback = 'Personale') => {
 };
 
 window.formatCatBreadcrumbs = (raw) => {
-    const norm = window.normalizeCatPath(raw, 'Personale');
-    return norm.split(' / ').join(' \u203A ');
+    const norm = window.normalizeCatPath(raw, '');
+    return norm ? norm.split(' / ').join(' \u203A ') : '';
 };
-
-function splitCatPath(cat) {
-    return window.normalizeCatPath(cat, 'Altri').split(' / ');
-}
 
 function parentCatPath(path) {
     const norm = window.normalizeCatPath(path, '');
@@ -2686,10 +2685,12 @@ function parentCatPath(path) {
     return parts.join(' / ');
 }
 
-function matchesCatFilter(setCat, filterPath) {
-    if (!filterPath) return true;
-    const norm = window.normalizeCatPath(setCat, 'Altri');
-    return norm === filterPath || norm.startsWith(filterPath + ' / ');
+function matchesFolderFilter(setFolder, targetFolder, exact = false) {
+    const norm = window.normalizeCatPath(setFolder, '');
+    const target = window.normalizeCatPath(targetFolder, '');
+    if (!target) return true;
+    if (exact) return norm === target;
+    return norm === target || norm.startsWith(target + ' / ');
 }
 
 function getCustomLibFolders() {
@@ -2709,7 +2710,7 @@ function saveCustomLibFolders(list) {
     } catch (e) { /* storage non disponibile */ }
 }
 
-window.getAllLibPaths = () => {
+window.getAllLibFolders = () => {
     const set = new Set();
     const addWithParents = (raw) => {
         const norm = window.normalizeCatPath(raw, '');
@@ -2722,10 +2723,19 @@ window.getAllLibPaths = () => {
         });
     };
     (state.savedSets || []).forEach(s => {
-        if (s && s.category) addWithParents(s.category);
+        if (s && s.folder) addWithParents(s.folder);
     });
     getCustomLibFolders().forEach(addWithParents);
-    addWithParents('Personale');
+    return [...set].sort((a, b) => a.localeCompare(b, 'it'));
+};
+
+window.getAllLibPaths = window.getAllLibFolders;
+
+window.getAllLibCategories = () => {
+    const set = new Set(['Personale']);
+    (state.savedSets || []).forEach(s => {
+        if (s && s.category && String(s.category).trim()) set.add(String(s.category).trim());
+    });
     return [...set].sort((a, b) => a.localeCompare(b, 'it'));
 };
 
@@ -2740,7 +2750,7 @@ function getDirectSubfolders(parentPath, allPaths) {
 function getFolderPreviews(folderPath, sets) {
     const urls = [];
     for (const s of sets) {
-        if (!matchesCatFilter(s.category, folderPath)) continue;
+        if (!matchesFolderFilter(s.folder, folderPath, false)) continue;
         if (s.coverImage) urls.push(s.coverImage);
         else {
             for (const it of (s.items || [])) {
@@ -2752,9 +2762,9 @@ function getFolderPreviews(folderPath, sets) {
     return urls.slice(0, 4);
 }
 
-function buildFolderOptionsHtml(paths, selectedValue, includeRoot) {
+function buildFolderOptionsHtml(paths, selectedValue, includeRoot, rootLabel = 'Archivio principale') {
     let html = includeRoot
-        ? `<option value=""${selectedValue === '' ? ' selected' : ''}>Archivio principale</option>`
+        ? `<option value=""${selectedValue === '' ? ' selected' : ''}>${escapeHtml(rootLabel)}</option>`
         : '';
     html += paths.map(p => {
         const parts = p.split(' / ');
@@ -2771,17 +2781,27 @@ function openSetCategoryDialog(opts = {}) {
         showName = true,
         defaultName = '',
         defaultCategory = 'Personale',
+        defaultFolder = '',
+        showFolder = true,
         showOpenEditor = false,
         confirmLabel = 'Conferma'
     } = opts;
-    const normDefaultCat = window.normalizeCatPath(defaultCategory, 'Personale');
-    const paths = window.getAllLibPaths();
-    if (!paths.includes(normDefaultCat)) {
-        paths.push(normDefaultCat);
-        paths.sort((a, b) => a.localeCompare(b, 'it'));
+    const normDefaultCat = (defaultCategory || '').trim() || 'Personale';
+    const normDefaultFolder = window.normalizeCatPath(defaultFolder, '');
+    const cats = window.getAllLibCategories();
+    if (!cats.includes(normDefaultCat)) {
+        cats.push(normDefaultCat);
+        cats.sort((a, b) => a.localeCompare(b, 'it'));
     }
-    const optionsHtml = buildFolderOptionsHtml(paths, normDefaultCat, false)
-        + `<option value="__new__">+ Nuova cartella...</option>`;
+    const folders = window.getAllLibFolders();
+    if (normDefaultFolder && !folders.includes(normDefaultFolder)) {
+        folders.push(normDefaultFolder);
+        folders.sort((a, b) => a.localeCompare(b, 'it'));
+    }
+    const catOptionsHtml = cats.map(c =>
+        `<option value="${escapeHtml(c)}"${c === normDefaultCat ? ' selected' : ''}>${escapeHtml(c)}</option>`
+    ).join('') + `<option value="__new__">+ Nuova categoria...</option>`;
+    const folderOptionsHtml = buildFolderOptionsHtml(folders, normDefaultFolder, true, 'Nessuna cartella');
 
     return new Promise(resolve => {
         const overlay = document.createElement('div');
@@ -2795,10 +2815,15 @@ function openSetCategoryDialog(opts = {}) {
                     <input id="tice-dlg-name" class="themed-dialog-input" type="text" value="${escapeHtml(defaultName)}" placeholder="es. Animali della fattoria" />
                 </div>` : ''}
                 <div class="themed-dialog-field">
-                    <label class="themed-dialog-label" for="tice-dlg-cat">Cartella <span style="font-weight:400; opacity:0.75;">(facoltativa)</span></label>
-                    <select id="tice-dlg-cat" class="themed-dialog-input">${optionsHtml}</select>
-                    <input id="tice-dlg-cat-custom" class="themed-dialog-input" type="text" placeholder="Nome della nuova cartella..." style="display:none; margin-top:8px;" />
+                    <label class="themed-dialog-label" for="tice-dlg-cat">Categoria <span style="font-weight:400; opacity:0.75;">(facoltativa)</span></label>
+                    <select id="tice-dlg-cat" class="themed-dialog-input">${catOptionsHtml}</select>
+                    <input id="tice-dlg-cat-custom" class="themed-dialog-input" type="text" placeholder="Nome della nuova categoria..." style="display:none; margin-top:8px;" />
                 </div>
+                ${showFolder ? `
+                <div class="themed-dialog-field">
+                    <label class="themed-dialog-label" for="tice-dlg-folder">Cartella <span style="font-weight:400; opacity:0.75;">(facoltativa, es. Aula 1)</span></label>
+                    <select id="tice-dlg-folder" class="themed-dialog-input">${folderOptionsHtml}</select>
+                </div>` : ''}
                 ${showOpenEditor ? `
                 <label class="themed-dialog-check">
                     <input id="tice-dlg-open-ed" type="checkbox" checked />
@@ -2815,6 +2840,7 @@ function openSetCategoryDialog(opts = {}) {
         const nameInp = overlay.querySelector('#tice-dlg-name');
         const catSel = overlay.querySelector('#tice-dlg-cat');
         const catCustom = overlay.querySelector('#tice-dlg-cat-custom');
+        const folderSel = overlay.querySelector('#tice-dlg-folder');
         const openEdChk = overlay.querySelector('#tice-dlg-open-ed');
         const okBtn = overlay.querySelector('.themed-dialog-ok');
         const cancelBtn = overlay.querySelector('.themed-dialog-cancel');
@@ -2842,19 +2868,13 @@ function openSetCategoryDialog(opts = {}) {
                 const n = nameInp.value.trim();
                 if (!n) { nameInp.focus(); return; }
             }
-            let finalCat = normDefaultCat;
-            if (catSel.value === '__new__') {
-                const seg = window.sanitizeFolderSegment(catCustom.value);
-                if (seg) {
-                    const base = state._libPath ? `${state._libPath} / ${seg}` : seg;
-                    finalCat = window.normalizeCatPath(base, 'Personale');
-                }
-            } else {
-                finalCat = window.normalizeCatPath(catSel.value, 'Personale');
-            }
+            const rawCat = catSel.value === '__new__' ? catCustom.value : catSel.value;
+            const finalCat = window.sanitizeFolderSegment(rawCat) || normDefaultCat || 'Personale';
+            const finalFolder = folderSel ? window.normalizeCatPath(folderSel.value, '') : normDefaultFolder;
             close({
                 name: showName ? nameInp.value.trim() : undefined,
                 category: finalCat,
+                folder: finalFolder,
                 openEditor: showOpenEditor ? !!(openEdChk && openEdChk.checked) : false
             });
         };
@@ -2879,9 +2899,10 @@ function openFolderPickerDialog(opts = {}) {
         title = 'Sposta in una cartella',
         currentPath = '',
         excludePath = '',
-        allowRoot = false
+        allowRoot = true,
+        rootLabel = 'Nessuna cartella (solo archivio)'
     } = opts;
-    const paths = window.getAllLibPaths().filter(p => {
+    const paths = window.getAllLibFolders().filter(p => {
         if (!excludePath) return true;
         return p !== excludePath && !p.startsWith(excludePath + ' / ');
     });
@@ -2891,7 +2912,7 @@ function openFolderPickerDialog(opts = {}) {
         overlay.className = 'themed-dialog-overlay';
         const rowsHtml = (allowRoot ? `
             <button type="button" class="lib-picker-row${currentPath === '' ? ' is-current' : ''}" data-pick="">
-                <span class="lib-picker-row-left"><i class="fa-solid fa-house"></i><span>Archivio principale</span></span>
+                <span class="lib-picker-row-left"><i class="fa-solid fa-house"></i><span>${escapeHtml(rootLabel)}</span></span>
                 ${currentPath === '' ? '<i class="fa-solid fa-check" style="color:var(--accent-color);"></i>' : ''}
             </button>` : '')
             + paths.map(p => {
@@ -2935,7 +2956,20 @@ function openFolderPickerDialog(opts = {}) {
 window.openLibFolder = (path) => {
     if (state._libSelected) state._libSelected.clear();
     state._libLastSelectedId = null;
-    state._libPath = window.normalizeCatPath(path, '');
+    state._libFolder = window.normalizeCatPath(path, '');
+    if (state._libFolder) state._libOnlyUnfiled = false;
+    renderLibList();
+};
+
+window.toggleLibCategory = (catName) => {
+    state._libCollapsedCats[catName] = !state._libCollapsedCats[catName];
+    renderLibList();
+};
+
+window.toggleLibFilterUnfiled = () => {
+    state._libOnlyUnfiled = !state._libOnlyUnfiled;
+    const btn = document.getElementById('lib-filter-unfiled');
+    if (btn) btn.classList.toggle('active', state._libOnlyUnfiled);
     renderLibList();
 };
 
@@ -3034,14 +3068,15 @@ window.clearLibSelection = () => {
 };
 
 window.moveSetsToFolder = async (ids, targetPath) => {
-    const dest = window.normalizeCatPath(targetPath, 'Personale');
+    const dest = window.normalizeCatPath(targetPath, '');
     const uniqueIds = [...new Set((ids || []).filter(Boolean))];
     let moved = 0;
     for (const id of uniqueIds) {
         const s = (state.savedSets || []).find(x => x.id === id);
         if (!s) continue;
-        if (window.normalizeCatPath(s.category, 'Altri') === dest) continue;
-        s.category = dest;
+        if (window.normalizeCatPath(s.folder, '') === dest) continue;
+        if (dest) s.folder = dest;
+        else delete s.folder;
         await DB.saveSet(s);
         if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
         moved++;
@@ -3060,13 +3095,14 @@ window.openMoveSelectedSetsPicker = async () => {
     const ids = [...(state._libSelected || [])];
     if (!ids.length) return;
     const picked = await openFolderPickerDialog({
-        title: `Sposta ${ids.length} ${ids.length === 1 ? 'set' : 'set'} in…`,
-        currentPath: state._libPath || '',
-        allowRoot: false
+        title: `Sposta ${ids.length} ${ids.length === 1 ? 'set' : 'set'} in cartella…`,
+        currentPath: state._libFolder || '',
+        allowRoot: true,
+        rootLabel: 'Nessuna cartella (solo archivio)'
     });
     if (picked === null) return;
     if (picked === '__new__') {
-        const created = await window.createLibFolder(state._libPath || '');
+        const created = await window.createLibFolder(state._libFolder || '');
         if (created) await window.moveSetsToFolder(ids, created);
         return;
     }
@@ -3085,19 +3121,16 @@ window.toggleLibFilterMissing = () => {
     if (btn) btn.classList.toggle('active', state._libOnlyMissing);
     renderLibList();
 };
-window.setLibCategoryFilter = (catPath) => {
-    const next = window.normalizeCatPath(catPath, '');
-    if ((state._libSort || 'category') === 'category') {
-        state._libPath = next;
-    } else {
-        state._libPath = (state._libPath === next && next !== '') ? '' : next;
-    }
+window.setLibCategoryFilter = (cat) => {
+    const next = (cat || '').trim();
+    state._libCategory = (state._libCategory === next && next !== '') ? '' : next;
     renderLibList();
 };
 window.clearLibFilters = () => {
     state._libSearch = '';
+    state._libCategory = '';
     state._libOnlyMissing = false;
-    if ((state._libSort || 'category') !== 'category') state._libPath = '';
+    state._libOnlyUnfiled = false;
     const inp = document.getElementById('lib-search-input');
     if (inp) inp.value = '';
     const clearBtn = document.getElementById('lib-search-clear');
@@ -3140,7 +3173,6 @@ window.onLibDragOver = (ev, targetPath) => {
     const drag = state._libDrag;
     if (!drag) return;
     if (drag.type === 'folder' && (targetPath === drag.idOrPath || (targetPath && targetPath.startsWith(drag.idOrPath + ' / ')))) return;
-    if ((drag.type === 'set' || drag.type === 'sets') && !targetPath) return;
     ev.preventDefault();
     try { ev.dataTransfer.dropEffect = 'move'; } catch (e) {}
     if (ev.currentTarget) ev.currentTarget.classList.add('is-drop-target');
@@ -3156,13 +3188,11 @@ window.onLibDrop = async (ev, targetPath) => {
     document.querySelectorAll('.is-dragging').forEach(el => el.classList.remove('is-dragging'));
     if (!drag) return;
     if (drag.type === 'sets') {
-        if (!targetPath) return;
-        await window.moveSetsToFolder(drag.ids, targetPath);
+        await window.moveSetsToFolder(drag.ids, targetPath || '');
     } else if (drag.type === 'set') {
-        if (!targetPath) return;
-        await window.moveSetToFolder(drag.idOrPath, targetPath);
+        await window.moveSetToFolder(drag.idOrPath, targetPath || '');
     } else if (drag.type === 'folder') {
-        await window.moveFolderToParent(drag.idOrPath, targetPath);
+        await window.moveFolderToParent(drag.idOrPath, targetPath || '');
     }
 };
 
@@ -3171,7 +3201,7 @@ function renderLibSortBar() {
     if (!bar) return;
     const sortBy = state._libSort || 'category';
     const opts = [
-        { key: 'category', icon: 'fa-folder-open', label: 'Cartelle' },
+        { key: 'category', icon: 'fa-tags', label: 'Per categoria' },
         { key: 'name', icon: 'fa-font', label: 'Nome' },
         { key: 'recent', icon: 'fa-clock', label: 'Recenti' },
         { key: 'items-desc', icon: 'fa-arrow-down-9-1', label: 'Carte' },
@@ -3184,6 +3214,12 @@ function renderLibSortBar() {
     ).join('');
     const fBtn = document.getElementById('lib-filter-missing');
     if (fBtn) fBtn.classList.toggle('active', !!state._libOnlyMissing);
+    const uBtn = document.getElementById('lib-filter-unfiled');
+    if (uBtn) {
+        const hasFolders = window.getAllLibFolders().length > 0;
+        uBtn.classList.toggle('hidden', !hasFolders || !!state._libFolder);
+        uBtn.classList.toggle('active', !!state._libOnlyUnfiled);
+    }
 }
 
 window.changeLibSort = (sortBy) => {
@@ -3191,92 +3227,48 @@ window.changeLibSort = (sortBy) => {
     renderLibList();
 };
 
-function renderLibCatBar() {
+function renderLibCatBar(baseSets) {
     const bar = document.getElementById('lib-cat-bar');
     if (!bar) return;
-    const sets = state.savedSets || [];
-    const customFolders = getCustomLibFolders();
-
-    if (state._libPath) {
-        const stillExists = sets.some(s => matchesCatFilter(s.category, state._libPath))
-            || customFolders.some(f => f === state._libPath || f.startsWith(state._libPath + ' / '));
-        if (!stillExists) state._libPath = '';
+    const sets = Array.isArray(baseSets) ? baseSets : (state.savedSets || []);
+    const counts = new Map();
+    sets.forEach(s => {
+        const c = (s.category || '').trim() || 'Altri';
+        counts.set(c, (counts.get(c) || 0) + 1);
+    });
+    const cats = [...counts.keys()].sort((a, b) => a.localeCompare(b, 'it'));
+    if (state._libCategory && !counts.has(state._libCategory)) {
+        state._libCategory = '';
     }
-
-    const allPaths = new Set();
-    const addPath = (raw) => {
-        const norm = window.normalizeCatPath(raw, 'Altri');
-        const parts = norm.split(' / ');
-        let cur = '';
-        parts.forEach(p => { cur = cur ? `${cur} / ${p}` : p; allPaths.add(cur); });
-    };
-    sets.forEach(s => addPath(s.category || 'Altri'));
-    customFolders.forEach(addPath);
-
-    if (allPaths.size === 0) { bar.innerHTML = ''; return; }
-
-    const countInPath = (path) => sets.filter(s => matchesCatFilter(s.category, path)).length;
-    const active = state._libPath || '';
-    const activeParts = active ? active.split(' / ') : [];
-    const roots = [...allPaths].filter(p => !p.includes(' / ')).sort((a, b) => a.localeCompare(b, 'it'));
-
-    let html = `<div class="lib-cat-row">
-        <button type="button" class="lib-cat-pill ${!active ? 'active' : ''}" onclick="setLibCategoryFilter('')"
-            ondragover="onLibDragOver(event, '')" ondragleave="onLibDragLeave(event)" ondrop="onLibDrop(event, '')">
+    if (cats.length <= 1) { bar.innerHTML = ''; return; }
+    const active = state._libCategory || '';
+    bar.innerHTML = `<div class="lib-cat-row">
+        <button type="button" class="lib-cat-pill ${!active ? 'active' : ''}" onclick="setLibCategoryFilter('')">
             Tutte <span class="cnt">${sets.length}</span>
         </button>
-        ${roots.map(r => {
-            const isAct = activeParts[0] === r;
-            const encR = encJsArg(r);
-            return `<button type="button" class="lib-cat-pill ${isAct ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encR}'))"
-                ondragover="onLibDragOver(event, decodeURIComponent('${encR}'))" ondragleave="onLibDragLeave(event)" ondrop="onLibDrop(event, decodeURIComponent('${encR}'))">
-                ${escapeHtml(r)} <span class="cnt">${countInPath(r)}</span>
+        ${cats.map(c => {
+            const encC = encJsArg(c);
+            return `<button type="button" class="lib-cat-pill ${active === c ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encC}'))">
+                ${escapeHtml(c)} <span class="cnt">${counts.get(c)}</span>
             </button>`;
         }).join('')}
     </div>`;
-
-    // Sotto-riga filtro solo nelle viste piatte (in vista Cartelle navighi cliccando direttamente le cartelle!)
-    if ((state._libSort || 'category') !== 'category' && activeParts.length > 0) {
-        let prefix = '';
-        for (let d = 0; d < activeParts.length; d++) {
-            prefix = prefix ? `${prefix} / ${activeParts[d]}` : activeParts[d];
-            const children = [...allPaths]
-                .filter(p => p.startsWith(prefix + ' / ') && p.split(' / ').length === d + 2)
-                .sort((a, b) => a.localeCompare(b, 'it'));
-            if (!children.length) break;
-            const curPrefix = prefix;
-            const curLeaf = activeParts[d];
-            html += `<div class="lib-cat-row lib-subcat-row">
-                <button type="button" class="lib-cat-pill ${active === curPrefix ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encJsArg(curPrefix)}'))">
-                    Tutto ${escapeHtml(curLeaf)} <span class="cnt">${countInPath(curPrefix)}</span>
-                </button>
-                ${children.map(ch => {
-                    const leaf = ch.split(' / ').pop();
-                    const isAct = active === ch || active.startsWith(ch + ' / ');
-                    return `<button type="button" class="lib-cat-pill ${isAct ? 'active' : ''}" onclick="setLibCategoryFilter(decodeURIComponent('${encJsArg(ch)}'))">
-                        ${escapeHtml(leaf)} <span class="cnt">${countInPath(ch)}</span>
-                    </button>`;
-                }).join('')}
-            </div>`;
-        }
-    }
-
-    bar.innerHTML = html;
 }
 
-function renderLibBreadcrumb(show) {
+function renderLibBreadcrumb() {
     const nav = document.getElementById('lib-breadcrumb');
     if (!nav) return;
-    const curPath = state._libPath || '';
-    if (!show || !curPath) {
+    const curFolder = window.normalizeCatPath(state._libFolder, '');
+    if (!curFolder) {
         nav.classList.add('hidden');
         nav.innerHTML = '';
         return;
     }
-    const parts = curPath.split(' / ');
-    const parent = parentCatPath(curPath);
+    const parts = curFolder.split(' / ');
+    const parent = parentCatPath(curFolder);
     let trail = `<button type="button" class="lib-crumb" onclick="openLibFolder('')"
-        ondragover="onLibDragOver(event, '')" ondragleave="onLibDragLeave(event)" ondrop="onLibDrop(event, '')">
+        ondragover="onLibDragOver(event, '')" ondragleave="onLibDragLeave(event)" ondrop="onLibDrop(event, '')"
+        title="Trascina qui per togliere dalla cartella">
         <i class="fa-solid fa-house"></i> Archivio
     </button>`;
     let acc = '';
@@ -3301,11 +3293,11 @@ function renderLibBreadcrumb(show) {
         </button>`;
 }
 
-function renderLibFolderCard(fullPath, allSets, allPaths) {
+function renderLibFolderCard(fullPath, allSets, allFolders) {
     const name = fullPath.split(' / ').pop();
     const enc = encJsArg(fullPath);
-    const subCount = getDirectSubfolders(fullPath, allPaths).length;
-    const setCount = allSets.filter(s => matchesCatFilter(s.category, fullPath)).length;
+    const subCount = getDirectSubfolders(fullPath, allFolders).length;
+    const setCount = allSets.filter(s => matchesFolderFilter(s.folder, fullPath, false)).length;
     const previews = getFolderPreviews(fullPath, allSets);
     const metaParts = [];
     if (subCount > 0) metaParts.push(`${subCount} ${subCount === 1 ? 'cartella' : 'cartelle'}`);
@@ -3343,7 +3335,7 @@ function renderLibFolderCard(fullPath, allSets, allPaths) {
                 <div class="app-popover-sep"></div>
                 <button type="button" onclick="closeAppPopovers(); renameLibFolder(decodeURIComponent('${enc}'))"><i class="fa-solid fa-pen"></i> Rinomina</button>
                 <button type="button" onclick="closeAppPopovers(); openMoveFolderPicker(decodeURIComponent('${enc}'))"><i class="fa-solid fa-arrow-right-arrow-left"></i> Sposta cartella</button>
-                ${setCount === 0 ? `<div class="app-popover-sep"></div><button type="button" class="pericolo" onclick="closeAppPopovers(); deleteEmptyLibFolder(decodeURIComponent('${enc}'))"><i class="fa-solid fa-trash"></i> Elimina cartella</button>` : ''}
+                ${setCount === 0 && subCount === 0 ? `<div class="app-popover-sep"></div><button type="button" class="pericolo" onclick="closeAppPopovers(); deleteEmptyLibFolder(decodeURIComponent('${enc}'))"><i class="fa-solid fa-trash"></i> Elimina cartella</button>` : ''}
             </div>
         </div>
     </div>`;
@@ -3352,138 +3344,143 @@ function renderLibFolderCard(fullPath, allSets, allPaths) {
 function renderLibList() {
     const container = document.getElementById('lib-list');
     if (!container) return;
+    const allSets = state.savedSets || [];
+    const allFolders = window.getAllLibFolders();
+    if (state._libFolder && !allFolders.includes(state._libFolder)) {
+        state._libFolder = '';
+    }
+    const curFolder = state._libFolder || '';
+    const q = (state._libSearch || '').trim().toLowerCase();
+    const hasSearch = !!(q || state._libOnlyMissing);
+    const sortBy = state._libSort || 'category';
+
+    // Set visibili nell'ambito corrente (radice = tutti o solo senza cartella; cartella = i suoi set)
+    const baseSets = curFolder
+        ? allSets.filter(s => matchesFolderFilter(s.folder, curFolder, !hasSearch))
+        : (state._libOnlyUnfiled ? allSets.filter(s => !window.normalizeCatPath(s.folder, '')) : allSets);
+
     renderLibSortBar();
-    renderLibCatBar();
+    renderLibCatBar(baseSets);
+    renderLibBreadcrumb();
     const clearBtn = document.getElementById('lib-search-clear');
     if (clearBtn) clearBtn.classList.toggle('hidden', !(state._libSearch || '').length);
     const lp = document.getElementById('games-launchpad');
     if (lp && lp.offsetParent !== null) renderGamesLaunchpad();
 
-    const allSets = state.savedSets || [];
-    const customFolders = getCustomLibFolders();
     const activeFiltersEl = document.getElementById('lib-active-filters');
-    const sortBy = state._libSort || 'category';
-    const isFolderView = sortBy === 'category';
-    const q = (state._libSearch || '').trim().toLowerCase();
-    const curPath = state._libPath || '';
-    const hasSearchFilter = !!(q || state._libOnlyMissing);
-
-    renderLibBreadcrumb(isFolderView && !hasSearchFilter);
-
-    if (allSets.length === 0 && customFolders.length === 0) {
+    if (allSets.length === 0 && allFolders.length === 0) {
         if (activeFiltersEl) activeFiltersEl.classList.add('hidden');
+        state._libVisibleSetIds = [];
+        renderLibBulkBar();
         container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set in archivio.</p>';
         return;
     }
+
+    const catFilter = state._libCategory || '';
+    const sets = baseSets.filter(s => {
+        if (catFilter && ((s.category || '').trim() || 'Altri') !== catFilter) return false;
+        const matchQ = !q
+            || (s.name || '').toLowerCase().includes(q)
+            || (s.category || '').toLowerCase().includes(q)
+            || (s.folder || '').toLowerCase().includes(q)
+            || (s.tags || []).some(t => t.toLowerCase().includes(q));
+        if (!matchQ) return false;
+        if (state._libOnlyMissing && !(s.items || []).some(i => !i.url)) return false;
+        return true;
+    });
 
     const sortFn = {
         'name': (a, b) => a.name.localeCompare(b.name, 'it'),
         'recent': (a, b) => (b.date || '').localeCompare(a.date || ''),
         'items-desc': (a, b) => b.items.length - a.items.length,
         'modes': (a, b) => ((a.modes || []).join(',') || 'zzz').localeCompare((b.modes || []).join(',') || 'zzz'),
-        'category': (a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.name.localeCompare(b.name, 'it')
+        'category': (a, b) => (a.category || 'ZZZ').localeCompare(b.category || 'ZZZ', 'it') || (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.name.localeCompare(b.name, 'it')
     };
+    sets.sort(sortFn[sortBy] || sortFn['category']);
 
-    // Modalità ricerca / "Foto mancanti" oppure ordinamento piatto
-    if (!isFolderView || hasSearchFilter) {
-        const sets = allSets.filter(s => {
-            if (curPath && !matchesCatFilter(s.category, curPath)) return false;
-            const matchQ = !q
-                || (s.name || '').toLowerCase().includes(q)
-                || (s.category || '').toLowerCase().includes(q)
-                || (s.tags || []).some(t => t.toLowerCase().includes(q));
-            if (!matchQ) return false;
-            if (state._libOnlyMissing && !(s.items || []).some(i => !i.url)) return false;
-            return true;
-        });
-        sets.sort(sortFn[sortBy] || sortFn['name']);
+    const showFolders = !hasSearch && !catFilter && !state._libOnlyUnfiled;
+    const subfolders = showFolders ? getDirectSubfolders(curFolder, allFolders) : [];
 
-        if (activeFiltersEl) {
-            const showBar = hasSearchFilter || !!curPath;
-            activeFiltersEl.classList.toggle('hidden', !showBar);
-            if (showBar) {
-                const label = `Mostrati <b>${sets.length}</b> di ${allSets.length} set${curPath ? ` in <b>${escapeHtml(window.formatCatBreadcrumbs(curPath))}</b>` : ''}`;
-                activeFiltersEl.innerHTML = `<span>${label}</span>
-                    <div class="lib-active-filters-actions">
-                        <button type="button" class="lib-link-btn" onclick="clearLibFilters()"><i class="fa-solid fa-xmark"></i> Azzera filtri</button>
-                    </div>`;
-            }
+    if (activeFiltersEl) {
+        const hasAnyFilter = !!(q || catFilter || state._libOnlyMissing || state._libOnlyUnfiled);
+        activeFiltersEl.classList.toggle('hidden', !hasAnyFilter);
+        if (hasAnyFilter) {
+            const label = `Mostrati <b>${sets.length}</b> di ${baseSets.length} set${curFolder ? ` in <b>${escapeHtml(window.formatCatBreadcrumbs(curFolder))}</b>` : ''}`;
+            activeFiltersEl.innerHTML = `<span>${label}</span>
+                <div class="lib-active-filters-actions">
+                    <button type="button" class="lib-link-btn" onclick="clearLibFilters()"><i class="fa-solid fa-xmark"></i> Azzera filtri</button>
+                </div>`;
         }
-        if (sets.length === 0) {
-            state._libVisibleSetIds = [];
-            if (state._libSelected) state._libSelected.clear();
-            renderLibBulkBar();
-            container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set corrisponde ai filtri attuali.</p>';
-            return;
-        }
-        state._libVisibleSetIds = sets.map(s => s.id);
-        if (state._libSelected) {
-            const validSet = new Set(state._libVisibleSetIds);
-            [...state._libSelected].forEach(id => { if (!validSet.has(id)) state._libSelected.delete(id); });
-        }
-        container.innerHTML = `<div class="lib-grid">${sets.map(s => renderLibCard(s, undefined, undefined, true)).join('')}</div>`;
-        renderLibBulkBar();
-        return;
     }
 
-    // Navigazione visiva a cartelle dentro curPath
-    if (activeFiltersEl) activeFiltersEl.classList.add('hidden');
-
-    const pathSet = new Set();
-    const addPath = (raw) => {
-        const norm = window.normalizeCatPath(raw, 'Altri');
-        const parts = norm.split(' / ');
-        let acc = '';
-        parts.forEach(p => { acc = acc ? `${acc} / ${p}` : p; pathSet.add(acc); });
-    };
-    allSets.forEach(s => addPath(s.category || 'Altri'));
-    customFolders.forEach(addPath);
-    const allPaths = [...pathSet];
-
-    const subfolders = getDirectSubfolders(curPath, allPaths);
-    const directSets = curPath
-        ? allSets.filter(s => window.normalizeCatPath(s.category, 'Altri') === curPath).sort(sortFn['category'])
-        : [];
-
-    if (subfolders.length === 0 && directSets.length === 0) {
+    if (subfolders.length === 0 && sets.length === 0) {
         state._libVisibleSetIds = [];
         if (state._libSelected) state._libSelected.clear();
         renderLibBulkBar();
-        const encCur = encJsArg(curPath);
-        container.innerHTML = `<div class="lib-folder-empty">
-            <i class="fa-regular fa-folder-open fa-2x" style="opacity:0.45;"></i>
-            <p>${curPath ? `La cartella <b>${escapeHtml(curPath.split(' / ').pop())}</b> è vuota.` : 'Nessun set o cartella in archivio.'}</p>
-            <div class="lib-folder-empty-btns">
-                <button type="button" class="btn btn-primary" onclick="createEmptySet(decodeURIComponent('${encCur}'))"><i class="fa-solid fa-plus"></i> Nuovo set qui</button>
-                <button type="button" class="btn btn-ghost" onclick="createLibFolder(decodeURIComponent('${encCur}'))"><i class="fa-solid fa-folder-plus"></i> Nuova sottocartella</button>
-            </div>
-        </div>`;
+        if (curFolder && !hasSearch && !catFilter) {
+            const encCur = encJsArg(curFolder);
+            container.innerHTML = `<div class="lib-folder-empty">
+                <i class="fa-regular fa-folder-open fa-2x" style="opacity:0.45;"></i>
+                <p>La cartella <b>${escapeHtml(curFolder.split(' / ').pop())}</b> è vuota. Trascina qui i set oppure creane uno nuovo.</p>
+                <div class="lib-folder-empty-btns">
+                    <button type="button" class="btn btn-primary" onclick="createEmptySet(decodeURIComponent('${encCur}'))"><i class="fa-solid fa-plus"></i> Nuovo set qui</button>
+                    <button type="button" class="btn btn-ghost" onclick="createLibFolder(decodeURIComponent('${encCur}'))"><i class="fa-solid fa-folder-plus"></i> Nuova sottocartella</button>
+                </div>
+            </div>`;
+        } else {
+            container.innerHTML = '<p style="text-align:center; opacity:0.6; padding:40px;">Nessun set corrisponde ai filtri attuali.</p>';
+        }
         return;
     }
 
     let html = '';
     if (subfolders.length > 0) {
-        if (directSets.length > 0 || curPath) {
-            html += `<div class="lib-section-label"><i class="fa-solid fa-folder"></i> Cartelle</div>`;
-        }
-        html += `<div class="lib-folders-grid">${subfolders.map(f => renderLibFolderCard(f, allSets, allPaths)).join('')}</div>`;
+        html += `<div class="lib-section-label"><i class="fa-solid fa-folder"></i> Cartelle</div>`;
+        html += `<div class="lib-folders-grid">${subfolders.map(f => renderLibFolderCard(f, allSets, allFolders)).join('')}</div>`;
     }
-    if (directSets.length > 0) {
+
+    if (sets.length > 0) {
         if (subfolders.length > 0) {
-            html += `<div class="lib-section-label"><i class="fa-solid fa-layer-group"></i> Set in questa cartella</div>`;
+            html += `<div class="lib-section-label"><i class="fa-solid fa-layer-group"></i> ${curFolder ? 'Set in questa cartella' : 'Tutti i set'}</div>`;
         }
-        html += `<div class="lib-grid">${directSets.map((s, idx) => renderLibCard(s, idx, directSets.length, false)).join('')}</div>`;
+        if (sortBy === 'category') {
+            const categories = {};
+            sets.forEach(s => {
+                const cat = (s.category || '').trim() || 'Altri';
+                if (!categories[cat]) categories[cat] = [];
+                categories[cat].push(s);
+            });
+            Object.keys(categories).sort((a, b) => a.localeCompare(b, 'it')).forEach(catName => {
+                const catSets = categories[catName];
+                const collapsed = !!state._libCollapsedCats[catName];
+                const encCat = encJsArg(catName);
+                html += `<div class="lib-category-header" onclick="toggleLibCategory(decodeURIComponent('${encCat}'))">
+                    <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${escapeHtml(catName)}</h3>
+                    <span class="cat-count">${catSets.length} set</span>
+                </div>`;
+                if (!collapsed) {
+                    html += '<div class="lib-grid">';
+                    catSets.forEach((s, idx) => {
+                        html += renderLibCard(s, idx, catSets.length, curFolder);
+                    });
+                    html += '</div>';
+                }
+            });
+        } else {
+            html += `<div class="lib-grid">${sets.map(s => renderLibCard(s, undefined, undefined, curFolder)).join('')}</div>`;
+        }
     }
-    state._libVisibleSetIds = directSets.map(s => s.id);
+
+    state._libVisibleSetIds = sets.map(s => s.id);
     if (state._libSelected) {
-        const validDirect = new Set(state._libVisibleSetIds);
-        [...state._libSelected].forEach(id => { if (!validDirect.has(id)) state._libSelected.delete(id); });
+        const validSet = new Set(state._libVisibleSetIds);
+        [...state._libSelected].forEach(id => { if (!validSet.has(id)) state._libSelected.delete(id); });
     }
     container.innerHTML = html;
     renderLibBulkBar();
 }
 
-function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
+function renderLibCard(s, idxInCat, catLength, curFolder = '') {
     const previews = s.items.filter(i => i.url).slice(0, 4);
     let previewHtml = '';
 
@@ -3547,10 +3544,11 @@ function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
         }
     });
     const menuId = 'lib-card-menu-' + String(s.id).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const pathEnc = encJsArg(window.normalizeCatPath(s.category, 'Altri'));
-    const pathBadgeHtml = showPathBadge
-        ? `<button type="button" class="lib-card-path-pill" onclick="event.stopPropagation(); state._libSort='category'; openLibFolder(decodeURIComponent('${pathEnc}'))" title="Apri cartella">
-            <i class="fa-solid fa-folder"></i> ${escapeHtml(window.formatCatBreadcrumbs(s.category || 'Altri'))}
+    const normFolder = window.normalizeCatPath(s.folder, '');
+    const folderEnc = encJsArg(normFolder);
+    const folderBadgeHtml = (normFolder && normFolder !== window.normalizeCatPath(curFolder, ''))
+        ? `<button type="button" class="lib-card-path-pill" onclick="event.stopPropagation(); openLibFolder(decodeURIComponent('${folderEnc}'))" title="Apri cartella">
+            <i class="fa-solid fa-folder"></i> ${escapeHtml(window.formatCatBreadcrumbs(normFolder))}
            </button>`
         : '';
 
@@ -3568,7 +3566,7 @@ function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
             <h4 class="lib-title">${escapeHtml(s.name)}</h4>
             ${warningHtml}
         </div>
-        ${pathBadgeHtml}
+        ${folderBadgeHtml}
         <div class="lib-meta-line">
             <span>${s.items.length} carte</span>
             <span>&middot;</span>
@@ -3590,7 +3588,8 @@ function renderLibCard(s, idxInCat, catLength, showPathBadge = false) {
                     <i class="fa-solid fa-ellipsis-vertical"></i>
                 </button>
                 <div id="${menuId}" class="app-popover app-popover-up hidden">
-                    <button type="button" onclick="closeAppPopovers(); openMoveSetPicker('${s.id}')"><i class="fa-solid fa-folder-open"></i> Sposta in…</button>
+                    <button type="button" onclick="closeAppPopovers(); openMoveSetPicker('${s.id}')"><i class="fa-solid fa-folder-open"></i> Sposta in cartella…</button>
+                    <button type="button" onclick="closeAppPopovers(); openChangeSetCategoryDialog('${s.id}')"><i class="fa-solid fa-tag"></i> Cambia categoria…</button>
                     <button type="button" onclick="closeAppPopovers(); duplicateSet('${s.id}')"><i class="fa-solid fa-clone"></i> Duplica set</button>
                     <div class="app-popover-sep"></div>
                     <button type="button" onclick="closeAppPopovers(); scontornaSet('${s.id}')"><i class="fa-solid fa-eraser"></i> Scontorna set (${maskedCount}/${imgCount})</button>
@@ -3688,12 +3687,14 @@ window.loadSet = async (id) => {
 };
 
 // FIX: No more page reload for create/delete
-window.createEmptySet = async (preselectedCat) => {
+window.createEmptySet = async (preselectedFolder) => {
     const res = await openSetCategoryDialog({
         title: 'Nuovo set',
         showName: true,
         defaultName: '',
-        defaultCategory: preselectedCat || state._libPath || 'Personale',
+        defaultCategory: state._libCategory || 'Personale',
+        defaultFolder: preselectedFolder !== undefined ? preselectedFolder : (state._libFolder || ''),
+        showFolder: true,
         showOpenEditor: true,
         confirmLabel: 'Crea set'
     });
@@ -3701,16 +3702,16 @@ window.createEmptySet = async (preselectedCat) => {
     const newSet = {
         id: Date.now().toString(),
         name: res.name,
-        category: window.normalizeCatPath(res.category, 'Personale'),
+        category: res.category || 'Personale',
         items: [],
         modes: [],
         tags: [],
         date: new Date().toLocaleDateString('it-IT'),
         isClinical: false
     };
+    if (res.folder) newSet.folder = res.folder;
     await DB.saveSet(newSet);
     if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(newSet.id);
-    state._libPath = newSet.category;
     await reloadLibrary();
     if (res.openEditor && typeof editSet === 'function') {
         editSet(newSet.id);
@@ -3718,11 +3719,11 @@ window.createEmptySet = async (preselectedCat) => {
 };
 
 window.createLibFolder = async (parentPath) => {
-    const defaultParent = parentPath !== undefined ? window.normalizeCatPath(parentPath, '') : (state._libPath || '');
-    const paths = window.getAllLibPaths();
-    if (defaultParent && !paths.includes(defaultParent)) {
-        paths.push(defaultParent);
-        paths.sort((a, b) => a.localeCompare(b, 'it'));
+    const defaultParent = parentPath !== undefined ? window.normalizeCatPath(parentPath, '') : (state._libFolder || '');
+    const foldersList = window.getAllLibFolders();
+    if (defaultParent && !foldersList.includes(defaultParent)) {
+        foldersList.push(defaultParent);
+        foldersList.sort((a, b) => a.localeCompare(b, 'it'));
     }
     const res = await new Promise(resolve => {
         const overlay = document.createElement('div');
@@ -3732,11 +3733,11 @@ window.createLibFolder = async (parentPath) => {
                 <div class="themed-dialog-msg">Nuova cartella</div>
                 <div class="themed-dialog-field">
                     <label class="themed-dialog-label" for="tice-folder-name">Nome della cartella</label>
-                    <input id="tice-folder-name" class="themed-dialog-input" type="text" placeholder="es. Aula 1, Animali, Verbi..." />
+                    <input id="tice-folder-name" class="themed-dialog-input" type="text" placeholder="es. Aula 1, Aula 2..." />
                 </div>
                 <div class="themed-dialog-field">
                     <label class="themed-dialog-label" for="tice-folder-parent">Posizione</label>
-                    <select id="tice-folder-parent" class="themed-dialog-input">${buildFolderOptionsHtml(paths, defaultParent, true)}</select>
+                    <select id="tice-folder-parent" class="themed-dialog-input">${buildFolderOptionsHtml(foldersList, defaultParent, true)}</select>
                 </div>
                 <div class="themed-dialog-btns">
                     <button type="button" class="btn btn-ghost themed-dialog-cancel">Annulla</button>
@@ -3769,7 +3770,7 @@ window.createLibFolder = async (parentPath) => {
         folders.push(fullPath);
         saveCustomLibFolders(folders);
     }
-    state._libPath = res.parent;
+    state._libFolder = res.parent;
     renderLibList();
     return fullPath;
 };
@@ -3783,11 +3784,11 @@ window.renameLibFolder = async (oldPath) => {
     if (!newLeaf || newLeaf === oldLeaf) return;
     const newPath = parent ? `${parent} / ${newLeaf}` : newLeaf;
 
-    const toUpdate = (state.savedSets || []).filter(s => matchesCatFilter(s.category, oldPath));
+    const toUpdate = (state.savedSets || []).filter(s => matchesFolderFilter(s.folder, oldPath, false));
     for (const s of toUpdate) {
-        const cur = window.normalizeCatPath(s.category, 'Altri');
+        const cur = window.normalizeCatPath(s.folder, '');
         const suffix = cur === oldPath ? '' : cur.slice(oldPath.length);
-        s.category = window.normalizeCatPath(newPath + suffix, 'Personale');
+        s.folder = window.normalizeCatPath(newPath + suffix, '');
         await DB.saveSet(s);
         if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     }
@@ -3799,9 +3800,9 @@ window.renameLibFolder = async (oldPath) => {
     });
     saveCustomLibFolders(folders);
 
-    if (state._libPath === oldPath) state._libPath = newPath;
-    else if (state._libPath && state._libPath.startsWith(oldPath + ' / ')) {
-        state._libPath = window.normalizeCatPath(newPath + state._libPath.slice(oldPath.length), '');
+    if (state._libFolder === oldPath) state._libFolder = newPath;
+    else if (state._libFolder && state._libFolder.startsWith(oldPath + ' / ')) {
+        state._libFolder = window.normalizeCatPath(newPath + state._libFolder.slice(oldPath.length), '');
     }
     await reloadLibrary();
 };
@@ -3814,11 +3815,11 @@ window.moveFolderToParent = async (oldPath, targetParentPath) => {
     const newPath = targetParent ? `${targetParent} / ${leaf}` : leaf;
     if (newPath === oldPath) return;
 
-    const toUpdate = (state.savedSets || []).filter(s => matchesCatFilter(s.category, oldPath));
+    const toUpdate = (state.savedSets || []).filter(s => matchesFolderFilter(s.folder, oldPath, false));
     for (const s of toUpdate) {
-        const cur = window.normalizeCatPath(s.category, 'Altri');
+        const cur = window.normalizeCatPath(s.folder, '');
         const suffix = cur === oldPath ? '' : cur.slice(oldPath.length);
-        s.category = window.normalizeCatPath(newPath + suffix, 'Personale');
+        s.folder = window.normalizeCatPath(newPath + suffix, '');
         await DB.saveSet(s);
         if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     }
@@ -3828,9 +3829,9 @@ window.moveFolderToParent = async (oldPath, targetParentPath) => {
         return f;
     });
     saveCustomLibFolders(folders);
-    if (state._libPath === oldPath) state._libPath = newPath;
-    else if (state._libPath && state._libPath.startsWith(oldPath + ' / ')) {
-        state._libPath = window.normalizeCatPath(newPath + state._libPath.slice(oldPath.length), '');
+    if (state._libFolder === oldPath) state._libFolder = newPath;
+    else if (state._libFolder && state._libFolder.startsWith(oldPath + ' / ')) {
+        state._libFolder = window.normalizeCatPath(newPath + state._libFolder.slice(oldPath.length), '');
     }
     await reloadLibrary();
 };
@@ -3843,7 +3844,8 @@ window.openMoveFolderPicker = async (folderPath) => {
         title: `Sposta cartella "${leaf}"`,
         currentPath: curParent,
         excludePath: folderPath,
-        allowRoot: true
+        allowRoot: true,
+        rootLabel: 'Archivio principale'
     });
     if (picked === null) return;
     if (picked === '__new__') {
@@ -3858,7 +3860,7 @@ window.openMoveFolderPicker = async (folderPath) => {
 
 window.deleteEmptyLibFolder = async (folderPath) => {
     if (!folderPath) return;
-    const hasSets = (state.savedSets || []).some(s => matchesCatFilter(s.category, folderPath));
+    const hasSets = (state.savedSets || []).some(s => matchesFolderFilter(s.folder, folderPath, false));
     if (hasSets) {
         await themedConfirm('Questa cartella contiene dei set: spostali prima di eliminarla.');
         return;
@@ -3867,8 +3869,8 @@ window.deleteEmptyLibFolder = async (folderPath) => {
     if (!(await themedConfirm(`Eliminare la cartella vuota "${leaf}"?`))) return;
     const remaining = getCustomLibFolders().filter(f => f !== folderPath && !f.startsWith(folderPath + ' / '));
     saveCustomLibFolders(remaining);
-    if (state._libPath === folderPath || (state._libPath && state._libPath.startsWith(folderPath + ' / '))) {
-        state._libPath = parentCatPath(folderPath);
+    if (state._libFolder === folderPath || (state._libFolder && state._libFolder.startsWith(folderPath + ' / '))) {
+        state._libFolder = parentCatPath(folderPath);
     }
     renderLibList();
 };
@@ -3876,9 +3878,10 @@ window.deleteEmptyLibFolder = async (folderPath) => {
 window.moveSetToFolder = async (setId, targetPath) => {
     const s = (state.savedSets || []).find(x => x.id === setId);
     if (!s) return;
-    const dest = window.normalizeCatPath(targetPath, 'Personale');
-    if (window.normalizeCatPath(s.category, 'Altri') === dest) return;
-    s.category = dest;
+    const dest = window.normalizeCatPath(targetPath, '');
+    if (window.normalizeCatPath(s.folder, '') === dest) return;
+    if (dest) s.folder = dest;
+    else delete s.folder;
     await DB.saveSet(s);
     if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
     if (typeof refreshLibraryView === 'function') refreshLibraryView();
@@ -3888,19 +3891,38 @@ window.moveSetToFolder = async (setId, targetPath) => {
 window.openMoveSetPicker = async (setId) => {
     const s = (state.savedSets || []).find(x => x.id === setId);
     if (!s) return;
-    const curCat = window.normalizeCatPath(s.category, 'Personale');
+    const curFolder = window.normalizeCatPath(s.folder, '');
     const picked = await openFolderPickerDialog({
-        title: `Sposta "${s.name}"`,
-        currentPath: curCat,
-        allowRoot: false
+        title: `Sposta "${s.name}" in cartella…`,
+        currentPath: curFolder,
+        allowRoot: true,
+        rootLabel: 'Nessuna cartella (solo archivio)'
     });
     if (picked === null) return;
     if (picked === '__new__') {
-        const created = await window.createLibFolder(state._libPath || '');
+        const created = await window.createLibFolder(state._libFolder || '');
         if (created) await window.moveSetToFolder(setId, created);
         return;
     }
     await window.moveSetToFolder(setId, picked);
+};
+
+window.openChangeSetCategoryDialog = async (setId) => {
+    const s = (state.savedSets || []).find(x => x.id === setId);
+    if (!s) return;
+    const res = await openSetCategoryDialog({
+        title: `Categoria di "${s.name}"`,
+        showName: false,
+        defaultCategory: s.category || 'Personale',
+        showFolder: false,
+        confirmLabel: 'Salva'
+    });
+    if (!res) return;
+    s.category = res.category || 'Personale';
+    await DB.saveSet(s);
+    if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(s.id);
+    if (typeof refreshLibraryView === 'function') refreshLibraryView();
+    else renderLibList();
 };
 
 window.duplicateSet = async (setId) => {
@@ -3911,6 +3933,8 @@ window.duplicateSet = async (setId) => {
         showName: true,
         defaultName: `${s.name} (copia)`,
         defaultCategory: s.category || 'Personale',
+        defaultFolder: s.folder || '',
+        showFolder: true,
         showOpenEditor: false,
         confirmLabel: 'Duplica'
     });
@@ -3919,13 +3943,15 @@ window.duplicateSet = async (setId) => {
         ...s,
         id: Date.now().toString(),
         name: res.name,
-        category: window.normalizeCatPath(res.category, 'Personale'),
+        category: res.category || 'Personale',
         date: new Date().toLocaleDateString('it-IT'),
         isClinical: false,
         items: JSON.parse(JSON.stringify(s.items || [])),
         modes: Array.isArray(s.modes) ? [...s.modes] : [],
         tags: Array.isArray(s.tags) ? [...s.tags] : []
     };
+    if (res.folder) cloned.folder = res.folder;
+    else delete cloned.folder;
     if (Array.isArray(s.variantNames)) cloned.variantNames = [...s.variantNames];
     await DB.saveSet(cloned);
     if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(cloned.id);

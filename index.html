@@ -342,6 +342,7 @@
                 </div>
                 <div class="lib-filter-controls">
                     <div id="lib-sort-bar" class="lib-sort-bar"></div>
+                    <button type="button" id="lib-filter-unfiled" class="lib-pill-toggle hidden" onclick="toggleLibFilterUnfiled()">Senza cartella</button>
                     <button type="button" id="lib-filter-missing" class="lib-pill-toggle" onclick="toggleLibFilterMissing()">Foto mancanti</button>
                 </div>
             </div>
@@ -443,11 +444,16 @@
                         </div>
 
                         <div class="ed-field-block">
-                            <label class="ed-field-label"><i class="fa-solid fa-folder"></i> Categoria</label>
+                            <label class="ed-field-label"><i class="fa-solid fa-tag"></i> Categoria</label>
                             <div style="display:flex; gap:8px;">
                                 <select id="edit-set-category" onchange="onEditCategoryChange(this)" style="flex:1; margin-bottom:0;"></select>
-                                <input type="text" id="edit-set-category-custom" placeholder="Nome della nuova cartella..." style="flex:1; margin-bottom:0; display:none;">
+                                <input type="text" id="edit-set-category-custom" placeholder="Nome della nuova categoria..." style="flex:1; margin-bottom:0; display:none;">
                             </div>
+                        </div>
+
+                        <div class="ed-field-block">
+                            <label class="ed-field-label"><i class="fa-solid fa-folder-open"></i> Cartella <span class="ed-field-hint">(facoltativa, es. Aula 1)</span></label>
+                            <select id="edit-set-folder" onchange="onEditFolderChange()" style="width:100%; margin-bottom:0;"></select>
                         </div>
 
                         <div class="ed-field-block">
