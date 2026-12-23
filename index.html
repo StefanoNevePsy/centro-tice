@@ -342,6 +342,7 @@
                 </div>
                 <div class="lib-filter-controls">
                     <div id="lib-sort-bar" class="lib-sort-bar"></div>
+                    <button type="button" id="lib-cat-grid-toggle" class="lib-pill-toggle" onclick="toggleLibCatGrid()" title="Mostra le categorie come schede a griglia"><i class="fa-solid fa-grip"></i> Categorie a griglia</button>
                     <button type="button" id="lib-filter-unfiled" class="lib-pill-toggle hidden" onclick="toggleLibFilterUnfiled()">Senza cartella</button>
                     <button type="button" id="lib-filter-missing" class="lib-pill-toggle" onclick="toggleLibFilterMissing()">Foto mancanti</button>
                 </div>
@@ -353,6 +354,11 @@
             <div id="lib-bulk-bar" class="lib-bulk-bar hidden" role="region" aria-label="Azioni sui set selezionati"></div>
 
             <div id="lib-list"></div>
+        </div>
+        <div id="lib-floating-dock" class="modal-floating-dock" aria-label="Azioni rapide archivio">
+            <button type="button" class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo set</button>
+            <button type="button" class="btn btn-ghost" onclick="createLibFolder()"><i class="fa-solid fa-folder-plus"></i> Cartella</button>
+            <button type="button" class="btn btn-ghost dock-top-btn" onclick="scrollModalBodyTop('modal-library')" title="Torna in cima" aria-label="Torna in cima"><i class="fa-solid fa-arrow-up"></i></button>
         </div>
     </div>
 
@@ -410,6 +416,7 @@
                     </div>
 
                     <button type="button" id="ed-filter-missing-btn" class="lib-pill-toggle" onclick="toggleEditorFilterMissing()">Solo senza foto</button>
+                    <button type="button" id="ed-view-toggle" class="lib-pill-toggle" onclick="toggleEditorViewMode()" title="Passa tra vista elenco e vista a griglia"><i class="fa-solid fa-grip"></i> Griglia</button>
                 </div>
 
                 <div id="bulk-add-panel" class="hidden ed-bulk-add-box">
@@ -481,6 +488,11 @@
                     </div>
                 </div>
             </div>
+        </div>
+        <div id="ed-floating-dock" class="modal-floating-dock" aria-label="Azioni rapide editor">
+            <button type="button" class="btn btn-primary" onclick="addNewItem()"><i class="fa-solid fa-plus"></i> Carta</button>
+            <button type="button" class="btn btn-success" onclick="saveEditorChanges()"><i class="fa-solid fa-check"></i> Salva</button>
+            <button type="button" class="btn btn-ghost dock-top-btn" onclick="scrollModalBodyTop('modal-editor')" title="Torna in cima" aria-label="Torna in cima"><i class="fa-solid fa-arrow-up"></i></button>
         </div>
     </div>
 

@@ -2038,10 +2038,34 @@ input[type="text"] { width: 100%; padding: 10px; background: rgba(var(--shade-rg
     background: var(--accent-color); border-color: var(--accent-color); color: #fff; transform: scale(1.05);
 }
 .lib-bulk-bar {
+    position: sticky; top: 0; z-index: 20; backdrop-filter: blur(8px);
     display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
     padding: 10px 14px; margin-bottom: 14px; border-radius: 12px;
-    background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.45);
+    background: rgba(var(--accent-rgb), 0.14); border: 1px solid rgba(var(--accent-rgb), 0.45);
     color: var(--text-primary); font-size: 0.86rem;
+}
+.lib-cat-back-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px; padding: 6px 2px;
+}
+.lib-cat-back-bar .btn { min-height: 34px; padding: 0 12px; font-size: 0.82rem; }
+.lib-cat-back-title { font-size: 1.05rem; font-weight: 700; color: var(--text-primary); }
+.lib-cat-back-count { font-size: 0.8rem; color: var(--text-secondary); }
+.lib-folder-card.is-cat-card .lib-folder-thumb { background: rgba(var(--ink-rgb), 0.08); color: var(--text-primary); }
+.modal-floating-dock {
+    position: fixed; right: 20px; bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); z-index: 60;
+    display: flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 999px;
+    background: var(--modal-bg); border: 1px solid var(--glass-border);
+    box-shadow: 0 10px 30px rgba(var(--shadow-rgb), 0.45);
+    opacity: 0; transform: translateY(14px); pointer-events: none;
+    transition: opacity 180ms ease, transform 180ms ease;
+}
+.modal-floating-dock.is-visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.modal-floating-dock .btn { min-height: 36px; padding: 0 14px; font-size: 0.82rem; border-radius: 999px; white-space: nowrap; }
+.modal-floating-dock .dock-top-btn { width: 36px; height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 520px) {
+    .modal-floating-dock { right: 50%; transform: translate(50%, 14px); max-width: calc(100vw - 24px); }
+    .modal-floating-dock.is-visible { transform: translate(50%, 0); }
 }
 .lib-bulk-bar.hidden { display: none; }
 .lib-bulk-info { display: flex; align-items: center; gap: 8px; font-weight: 600; flex-wrap: wrap; }
@@ -2186,6 +2210,29 @@ input[type="text"] { width: 100%; padding: 10px; background: rgba(var(--shade-rg
 .lib-sync-status.is-ok { color: var(--success-color); border-color: rgba(16, 185, 129, 0.3); }
 .ed-mode-group-title { font-size: 0.76rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
 .ed-mode-group-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.ed-items-wrap.is-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; padding-bottom: 8px;
+}
+.ed-items-wrap.is-grid .editor-item {
+    flex-direction: column; align-items: stretch; gap: 8px; padding: 10px;
+    border: 1px solid var(--glass-border); border-radius: 14px; background: rgba(var(--ink-rgb), 0.035);
+    overflow: visible;
+}
+.ed-items-wrap.is-grid .editor-item.selected {
+    border-color: var(--accent-color); background: rgba(var(--accent-rgb), 0.08);
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.22);
+}
+.ed-items-wrap.is-grid .editor-thumb { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.ed-items-wrap.is-grid .ed-testi { flex: 0 0 auto; min-width: 0; }
+.ed-items-wrap.is-grid .ed-label-input { font-size: 0.9rem; text-align: center; padding: 3px 4px; }
+.ed-items-wrap.is-grid .ed-status-row { justify-content: center; gap: 4px; margin-top: 2px; }
+.ed-items-wrap.is-grid .ed-row-actions { justify-content: space-between; gap: 4px; padding-top: 6px; border-top: 1px solid var(--glass-border); }
+.ed-items-wrap.is-grid .ed-act-lbl { display: none; }
+.ed-items-wrap.is-grid .ed-act-btn { flex: 1; min-height: 34px; padding: 0 6px; justify-content: center; }
+.ed-items-wrap.is-grid .ed-act-more { width: 34px; height: 34px; }
+@media (max-width: 520px) {
+    .ed-items-wrap.is-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 9px; }
+}
 
 @media (max-width: 720px) {
     .ed-act-lbl { display: none; }

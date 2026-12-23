@@ -2500,6 +2500,7 @@ window.openLibrary = async () => {
         window.refreshLibraryView();
     }
     document.getElementById('modal-library').classList.add('open');
+    if (typeof initModalFloatingDocks === 'function') initModalFloatingDocks();
     if (window.TiceMaterialiSync && window.TiceMaterialiSync.controllaAggiornamenti) {
         window.TiceMaterialiSync.controllaAggiornamenti();
     }
@@ -2508,6 +2509,8 @@ window.openLibrary = async () => {
 window.closeLibrary = () => {
     if (state._libSelected) state._libSelected.clear();
     state._libLastSelectedId = null;
+    const dock = document.getElementById('lib-floating-dock');
+    if (dock) dock.classList.remove('is-visible');
     document.getElementById('modal-library').classList.remove('open');
 };
 
@@ -3220,6 +3223,79 @@ function renderLibSortBar() {
         uBtn.classList.toggle('hidden', !hasFolders || !!state._libFolder);
         uBtn.classList.toggle('active', !!state._libOnlyUnfiled);
     }
+    const gBtn = document.getElementById('lib-cat-grid-toggle');
+    if (gBtn) {
+        gBtn.classList.toggle('hidden', sortBy !== 'category');
+        gBtn.classList.toggle('active', !!state._libCatGrid);
+    }
+}
+
+if (state._libCatGrid === undefined) {
+    try { state._libCatGrid = localStorage.getItem('tice_lib_cat_grid') === '1'; }
+    catch (e) { state._libCatGrid = false; }
+}
+
+window.toggleLibCatGrid = () => {
+    state._libCatGrid = !state._libCatGrid;
+    try { localStorage.setItem('tice_lib_cat_grid', state._libCatGrid ? '1' : '0'); } catch (e) {}
+    renderLibList();
+};
+
+function getCategoryPreviews(catSets) {
+    const urls = [];
+    for (const s of (catSets || [])) {
+        if (s.coverImage) urls.push(s.coverImage);
+        else {
+            for (const it of (s.items || [])) {
+                if (it && it.url) { urls.push(it.url); if (urls.length >= 4) break; }
+            }
+        }
+        if (urls.length >= 4) break;
+    }
+    return urls.slice(0, 4);
+}
+
+function renderLibCategoryCard(catName, catSets) {
+    const enc = encJsArg(catName);
+    const previews = getCategoryPreviews(catSets);
+    const thumbHtml = previews.length > 0
+        ? `<div class="lib-folder-mosaic">
+            ${previews.map(u => `<img src="${u}" loading="lazy" decoding="async" alt="">`).join('')}
+            ${previews.length < 4 ? Array(4 - previews.length).fill('<div class="empty"></div>').join('') : ''}
+           </div>`
+        : `<div class="lib-folder-thumb"><i class="fa-solid fa-tag"></i></div>`;
+    return `<div class="lib-folder-card is-cat-card" onclick="setLibCategoryFilter(decodeURIComponent('${enc}'))">
+        ${thumbHtml}
+        <div class="lib-folder-info">
+            <div class="lib-folder-name">${escapeHtml(catName)}</div>
+            <div class="lib-folder-meta">${catSets.length} set</div>
+        </div>
+    </div>`;
+}
+
+window.scrollModalBodyTop = (modalId) => {
+    const body = document.querySelector(`#${modalId} .modal-body`);
+    if (body) body.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+function initModalFloatingDocks() {
+    const pairs = [
+        { modalId: 'modal-library', dockId: 'lib-floating-dock', check: () => true },
+        { modalId: 'modal-editor', dockId: 'ed-floating-dock', check: () => (state._editorTab || 'carte') === 'carte' }
+    ];
+    pairs.forEach(({ modalId, dockId, check }) => {
+        const body = document.querySelector(`#${modalId} .modal-body`);
+        const dock = document.getElementById(dockId);
+        if (!body || !dock || body._dockBound) return;
+        body._dockBound = true;
+        body.addEventListener('scroll', () => {
+            dock.classList.toggle('is-visible', check() && body.scrollTop > 140);
+        }, { passive: true });
+    });
+}
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initModalFloatingDocks);
+    else initModalFloatingDocks();
 }
 
 window.changeLibSort = (sortBy) => {
@@ -3440,8 +3516,9 @@ function renderLibList() {
     }
 
     if (sets.length > 0) {
+        const isCatGridActive = sortBy === 'category' && !!state._libCatGrid && !catFilter && !hasSearch;
         if (subfolders.length > 0) {
-            html += `<div class="lib-section-label"><i class="fa-solid fa-layer-group"></i> ${curFolder ? 'Set in questa cartella' : 'Tutti i set'}</div>`;
+            html += `<div class="lib-section-label"><i class="fa-solid ${isCatGridActive ? 'fa-tags' : 'fa-layer-group'}"></i> ${isCatGridActive ? 'Categorie' : (curFolder ? 'Set in questa cartella' : 'Tutti i set')}</div>`;
         }
         if (sortBy === 'category') {
             const categories = {};
@@ -3450,28 +3527,44 @@ function renderLibList() {
                 if (!categories[cat]) categories[cat] = [];
                 categories[cat].push(s);
             });
-            Object.keys(categories).sort((a, b) => a.localeCompare(b, 'it')).forEach(catName => {
-                const catSets = categories[catName];
-                const collapsed = !!state._libCollapsedCats[catName];
-                const encCat = encJsArg(catName);
-                html += `<div class="lib-category-header" onclick="toggleLibCategory(decodeURIComponent('${encCat}'))">
-                    <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${escapeHtml(catName)}</h3>
-                    <span class="cat-count">${catSets.length} set</span>
-                </div>`;
-                if (!collapsed) {
-                    html += '<div class="lib-grid">';
-                    catSets.forEach((s, idx) => {
-                        html += renderLibCard(s, idx, catSets.length, curFolder);
-                    });
-                    html += '</div>';
+            const catNames = Object.keys(categories).sort((a, b) => a.localeCompare(b, 'it'));
+            if (isCatGridActive) {
+                html += `<div class="lib-folders-grid">${catNames.map(catName => renderLibCategoryCard(catName, categories[catName])).join('')}</div>`;
+            } else {
+                if (state._libCatGrid && catFilter) {
+                    html += `<div class="lib-cat-back-bar">
+                        <button type="button" class="btn btn-ghost" onclick="setLibCategoryFilter('')"><i class="fa-solid fa-arrow-left"></i> Tutte le categorie</button>
+                        <span class="lib-cat-back-title">${escapeHtml(catFilter)}</span>
+                        <span class="lib-cat-back-count">(${sets.length} set)</span>
+                    </div>`;
                 }
-            });
+                catNames.forEach(catName => {
+                    const catSets = categories[catName];
+                    const collapsed = !!state._libCollapsedCats[catName];
+                    const encCat = encJsArg(catName);
+                    if (!(state._libCatGrid && catFilter)) {
+                        html += `<div class="lib-category-header" onclick="toggleLibCategory(decodeURIComponent('${encCat}'))">
+                            <h3><i class="fa-solid fa-chevron-${collapsed ? 'right' : 'down'}" style="font-size:0.7rem; margin-right:6px;"></i>${escapeHtml(catName)}</h3>
+                            <span class="cat-count">${catSets.length} set</span>
+                        </div>`;
+                    }
+                    if (!collapsed || (state._libCatGrid && catFilter)) {
+                        html += '<div class="lib-grid">';
+                        catSets.forEach((s, idx) => {
+                            html += renderLibCard(s, idx, catSets.length, curFolder);
+                        });
+                        html += '</div>';
+                    }
+                });
+            }
         } else {
             html += `<div class="lib-grid">${sets.map(s => renderLibCard(s, undefined, undefined, curFolder)).join('')}</div>`;
         }
     }
 
-    state._libVisibleSetIds = sets.map(s => s.id);
+    state._libVisibleSetIds = (sortBy === 'category' && !!state._libCatGrid && !catFilter && !hasSearch)
+        ? []
+        : sets.map(s => s.id);
     if (state._libSelected) {
         const validSet = new Set(state._libVisibleSetIds);
         [...state._libSelected].forEach(id => { if (!validSet.has(id)) state._libSelected.delete(id); });

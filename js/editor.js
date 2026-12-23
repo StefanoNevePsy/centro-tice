@@ -10,6 +10,23 @@ window.switchEditorTab = (tab) => {
     if (pImp) pImp.classList.toggle('hidden', state._editorTab !== 'impostazioni');
     if (tCarte) { tCarte.classList.toggle('active', state._editorTab === 'carte'); tCarte.setAttribute('aria-selected', state._editorTab === 'carte' ? 'true' : 'false'); }
     if (tImp) { tImp.classList.toggle('active', state._editorTab === 'impostazioni'); tImp.setAttribute('aria-selected', state._editorTab === 'impostazioni' ? 'true' : 'false'); }
+    const dock = document.getElementById('ed-floating-dock');
+    const body = document.querySelector('#modal-editor .modal-body');
+    if (dock) {
+        const show = state._editorTab === 'carte' && body && body.scrollTop > 140;
+        dock.classList.toggle('is-visible', !!show);
+    }
+};
+
+if (!state._editorViewMode) {
+    try { state._editorViewMode = localStorage.getItem('tice_editor_view') === 'grid' ? 'grid' : 'list'; }
+    catch (e) { state._editorViewMode = 'list'; }
+}
+
+window.toggleEditorViewMode = () => {
+    state._editorViewMode = state._editorViewMode === 'grid' ? 'list' : 'grid';
+    try { localStorage.setItem('tice_editor_view', state._editorViewMode); } catch (e) {}
+    renderEditorList();
 };
 
 window.toggleEditorFilterMissing = () => {
@@ -472,13 +489,27 @@ function renderEditorList() {
         </div>`;
     };
 
-    const listHtml = state._chiCosaEditor
+    const isGridView = !state._chiCosaEditor && state._editorViewMode === 'grid';
+    const viewBtn = document.getElementById('ed-view-toggle');
+    if (viewBtn) {
+        viewBtn.classList.toggle('hidden', !!state._chiCosaEditor);
+        viewBtn.classList.toggle('active', isGridView);
+        viewBtn.innerHTML = isGridView
+            ? '<i class="fa-solid fa-list"></i> Elenco'
+            : '<i class="fa-solid fa-grip"></i> Griglia';
+    }
+
+    const listInner = state._chiCosaEditor
         ? chiCosaEditorListHtml()
         : state.editingItems
             .map((item, idx) => ({ item, idx }))
             .filter(({ item }) => !state._editorFilterMissing || !hasOwnVariantImage(item, editVariant))
             .map(({ item, idx }) => rigaHtml(item, idx))
             .join('') || '<p style="text-align:center; opacity:0.6; padding:30px;">Nessuna carta corrisponde al filtro.</p>';
+
+    const listHtml = state._chiCosaEditor
+        ? listInner
+        : `<div class="ed-items-wrap${isGridView ? ' is-grid' : ''}">${listInner}</div>`;
 
     container.innerHTML = counterHtml + soggettoHtml + listHtml;
 }
