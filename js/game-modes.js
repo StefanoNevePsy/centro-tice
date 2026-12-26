@@ -3840,14 +3840,13 @@ const TOPO_CATEGORIES = {
 const TOPO_POSITIONS = {
     'sopra':      { label: 'Sopra',      cat: 'vert', icon: 'fa-arrow-up',          charPos: [0.5, 0.18], refPos: [0.5, 0.68] },
     'sotto':      { label: 'Sotto',      cat: 'vert', icon: 'fa-arrow-down',        charPos: [0.5, 0.78], refPos: [0.5, 0.28] },
-    'davanti':    { label: 'Davanti',    cat: 'prof', icon: 'fa-person-walking',    charPos: [0.5, 0.58], refPos: [0.5, 0.38], charScale: 1.1, refScale: 0.85, drawCharLast: true },
-    'dietro':     { label: 'Dietro',     cat: 'prof', icon: 'fa-eye-slash',         charPos: [0.5, 0.35], refPos: [0.5, 0.58], charScale: 0.8, refScale: 1.0, drawCharLast: false },
+    'davanti':    { label: 'Davanti',    cat: 'prof', icon: 'fa-person-walking', scena: 'davanti' },
+    'dietro':     { label: 'Dietro',     cat: 'prof', icon: 'fa-eye-slash', scena: 'dietro' },
     'vicino':     { label: 'Vicino',     cat: 'dist', icon: 'fa-arrows-left-right', charPos: [0.35, 0.5], refPos: [0.65, 0.5] },
     'lontano':    { label: 'Lontano',    cat: 'dist', icon: 'fa-expand',            charPos: [0.12, 0.5], refPos: [0.88, 0.5], charScale: 0.65, refScale: 0.65 },
-    // dentro/fuori use a DRAWN generic box as the container, so the relation is
-    // unambiguous with any image pool (a random ref image isn't a container).
-    'dentro':     { label: 'Dentro',     cat: 'cont', icon: 'fa-box-open',            charPos: [0.5, 0.45],  charScale: 0.45, container: true, inside: true },
-    'fuori':      { label: 'Fuori',      cat: 'cont', icon: 'fa-arrow-up-from-bracket', charPos: [0.2, 0.55], charScale: 0.7,  container: true, inside: false },
+    // dentro/fuori e davanti/dietro: la scena la compone TopoScena (js/topo-scena.js) sulle sagome vere
+    'dentro':     { label: 'Dentro',     cat: 'cont', icon: 'fa-box-open', scena: 'dentro', container: true, inside: true },
+    'fuori':      { label: 'Fuori',      cat: 'cont', icon: 'fa-arrow-up-from-bracket', scena: 'fuori', container: true, inside: false },
     'a destra':   { label: 'A destra',   cat: 'lat', icon: 'fa-arrow-right',       charPos: [0.72, 0.5], refPos: [0.28, 0.5] },
     'a sinistra': { label: 'A sinistra', cat: 'lat', icon: 'fa-arrow-left',        charPos: [0.28, 0.5], refPos: [0.72, 0.5] },
     'grande':     { label: 'Grande',     cat: 'dim', icon: 'fa-up-right-and-down-left-from-center', charPos: [0.32, 0.5],  refPos: [0.74, 0.6], charScale: 1.45, refScale: 0.55 },
@@ -3946,9 +3945,10 @@ function _topoCompPrepareRound() {
         tc.currentRef = tc.items[i2];
     }
 
-    // dentro/fuori: rotate the container so the concept generalizes. Pool =
-    // drawn shapes (scatola, casa, cesta...) + any set item whose "front mask"
-    // was painted in the editor (real-object containers).
+    tc.seme = 1 + Math.floor(Math.random() * 1e9); // stessa scena se si ridisegna lo stesso turno
+
+    // dentro/fuori: il contenitore cambia a ogni turno, così il concetto si generalizza: i disegni di TopoScena
+    // più gli oggetti del set di cui è stata dipinta la «parte davanti» nell'editor.
     const posCfg = TOPO_POSITIONS[tc.currentPosition];
     if (posCfg && posCfg.container) {
         const itemConts = tc.items.filter(i => i.frontMaskUrl && i.url &&
@@ -3958,10 +3958,27 @@ function _topoCompPrepareRound() {
             if (!it.maskedUrl) _topoCompPreScontorno([it]); // background cut-out for next rounds
             tc.currentContainer = { type: 'item', item: it };
         } else {
-            const ck = Object.keys(TOPO_CONTAINERS);
-            tc.currentContainer = ck[Math.floor(Math.random() * ck.length)];
+            tc.currentContainer = _topoPesca('contenitori', Object.keys(TopoScena.CONTENITORI));
         }
     }
+    // davanti/dietro: un oggetto disegnato che copre bene (siepe, albero, casa…), o un'altra immagine se lo si è scelto
+    if (posCfg && posCfg.cat === 'prof') {
+        tc.currentSchermo = _topoSchermiImmagini() ? { item: tc.currentRef } : _topoPesca('schermi', Object.keys(TopoScena.SCHERMI));
+    }
+}
+
+const _topoPesca = TopoScena.sacchetto();
+function _topoSchermiImmagini() {
+    try { return localStorage.getItem('topo_comp_schermi') === 'immagini'; } catch (e) { return false; }
+}
+// Il nome dell'altro elemento della scena, per chi somministra
+function _topoCompNomeRef(tc, posConfig) {
+    if (posConfig.container) {
+        const c = tc.currentContainer;
+        return c && c.type === 'item' ? (c.item.label || 'Contenitore') : (TopoScena.CONTENITORI[c] || TopoScena.CONTENITORI.scatola).label;
+    }
+    if (posConfig.cat === 'prof' && typeof tc.currentSchermo === 'string') return (TopoScena.SCHERMI[tc.currentSchermo] || TopoScena.SCHERMI.siepe).label;
+    return tc.currentRef.label || '?';
 }
 
 function _topoCompGetImgUrl(item) {
@@ -4016,199 +4033,46 @@ function _topoCompRender(stage) {
         <div id="topo-comp-canvas-area" style="flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:10px; background:rgba(var(--ink-rgb),0.03);"></div>
         <div style="text-align:center; padding:6px; color:var(--text-secondary); font-size:0.7rem; opacity:0.6; border-top:1px solid #ffffff10; display:flex; gap:16px; justify-content:center;">
             <span><i class="fa-solid fa-child"></i> ${tc.currentChar.label || '?'}</span>
-            <span><i class="fa-solid ${posConfig.container ? 'fa-box' : 'fa-cube'}"></i> ${posConfig.container ? ((tc.currentContainer && tc.currentContainer.type === 'item') ? (tc.currentContainer.item.label || 'Contenitore') : ((TOPO_CONTAINERS[tc.currentContainer] || {}).label || 'Scatola')) : (tc.currentRef.label || '?')}</span>
+            <span><i class="fa-solid ${posConfig.container ? 'fa-box' : 'fa-cube'}"></i> ${_topoCompNomeRef(tc, posConfig)}</span>
         </div>
     </div>`;
 
     _topoCompDrawCanvas();
 }
 
-// Drawn containers for dentro/fuori: rotating shapes helps the child
-// generalize the concept beyond a single container. Each draw(ctx, g, drawChar)
-// renders its own back parts, calls drawChar (only when the round is "dentro")
-// so the front parts occlude it, then finishes the foreground.
-const TOPO_CONTAINERS = {
-    scatola: {
-        label: 'Scatola',
-        draw(ctx, g, drawChar) {
-            const { cx, cy, w, h } = g; const x = cx - w / 2, y = cy - h / 2;
-            const rr = (a, b, c, d, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(a, b, c, d, r); else ctx.rect(a, b, c, d); };
-            ctx.fillStyle = '#8a6a3f'; rr(x + w * 0.04, y, w * 0.92, h * 0.5, 6); ctx.fill();
-            ctx.fillStyle = '#6e5330'; rr(x + w * 0.09, y + h * 0.07, w * 0.82, h * 0.4, 5); ctx.fill();
-            if (drawChar) drawChar(cx, cy - h * 0.16, 0.45);
-            ctx.fillStyle = '#c9974f'; rr(x, y + h * 0.32, w, h * 0.62, 8); ctx.fill();
-            ctx.strokeStyle = '#8a6a3f'; ctx.lineWidth = 3; rr(x, y + h * 0.32, w, h * 0.62, 8); ctx.stroke();
-            ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(cx - w * 0.06, y + h * 0.32, w * 0.12, h * 0.62);
-        }
-    },
-    casa: {
-        label: 'Casa',
-        draw(ctx, g, drawChar) {
-            const { cx, cy, w, h } = g; const x = cx - w / 2, y = cy - h / 2;
-            const rr = (a, b, c, d, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(a, b, c, d, r); else ctx.rect(a, b, c, d); };
-            // roof
-            ctx.fillStyle = '#c0563c'; ctx.beginPath();
-            ctx.moveTo(x - w * 0.08, y + h * 0.3); ctx.lineTo(cx, y - h * 0.14); ctx.lineTo(x + w * 1.08, y + h * 0.3); ctx.closePath(); ctx.fill();
-            // walls
-            ctx.fillStyle = '#e8c17e'; ctx.fillRect(x, y + h * 0.3, w, h * 0.72);
-            ctx.strokeStyle = '#b08850'; ctx.lineWidth = 2.5; ctx.strokeRect(x, y + h * 0.3, w, h * 0.72);
-            // window
-            ctx.fillStyle = '#9ad2e8'; ctx.fillRect(x + w * 0.66, y + h * 0.44, w * 0.22, h * 0.22);
-            ctx.strokeRect(x + w * 0.66, y + h * 0.44, w * 0.22, h * 0.22);
-            // doorway: the char is seen THROUGH the opening (clipped inside it)
-            const dw = w * 0.42, dh = h * 0.58, dx = x + w * 0.1, dy = y + h * 1.02 - dh;
-            ctx.fillStyle = '#3a2a18'; rr(dx, dy, dw, dh, 8); ctx.fill();
-            if (drawChar) {
-                ctx.save(); rr(dx + 2, dy + 2, dw - 4, dh - 4, 7); ctx.clip();
-                drawChar(dx + dw / 2, dy + dh * 0.6, 0.42);
-                ctx.restore();
-            }
-            ctx.strokeStyle = '#8a6236'; ctx.lineWidth = 3; rr(dx, dy, dw, dh, 8); ctx.stroke();
-        }
-    },
-    cesta: {
-        label: 'Cesta',
-        draw(ctx, g, drawChar) {
-            const { cx, cy, w, h } = g;
-            const rimRx = w * 0.44, rimRy = h * 0.13, topY = cy - h * 0.24, botY = cy + h * 0.42;
-            // interior + thin back rim (behind the subject)
-            ctx.fillStyle = '#5f462a'; ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = '#8a6a3f'; ctx.lineWidth = 3;
-            ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, false); ctx.stroke();
-            if (drawChar) drawChar(cx, topY - h * 0.09, 0.5);
-            // body: the top edge follows the FRONT rim arc, so the subject is
-            // occluded cleanly with no gaps.
-            ctx.fillStyle = '#c9974f';
-            ctx.beginPath();
-            ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true);
-            ctx.lineTo(cx + w * 0.36, botY);
-            ctx.quadraticCurveTo(cx, botY + h * 0.1, cx - w * 0.36, botY);
-            ctx.closePath(); ctx.fill();
-            // weave lines
-            ctx.strokeStyle = 'rgba(110,83,48,0.6)'; ctx.lineWidth = 2.5;
-            for (let i = 1; i < 4; i++) {
-                const yy = topY + rimRy + (botY - topY - rimRy) * i / 4;
-                const inset = rimRx - (rimRx - w * 0.36) * i / 4 - 4;
-                ctx.beginPath(); ctx.moveTo(cx - inset, yy);
-                ctx.quadraticCurveTo(cx, yy + h * 0.05, cx + inset, yy); ctx.stroke();
-            }
-            // front rim
-            ctx.strokeStyle = '#8a6a3f'; ctx.lineWidth = 6;
-            ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true); ctx.stroke();
-        }
-    },
-    tazza: {
-        label: 'Tazza',
-        draw(ctx, g, drawChar) {
-            const { cx, cy, w, h } = g;
-            const rimRx = w * 0.3, rimRy = h * 0.1, topY = cy - h * 0.26, botY = cy + h * 0.36;
-            // interior + back rim
-            ctx.fillStyle = '#2e4468'; ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = '#3d6cb0'; ctx.lineWidth = 3;
-            ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, false); ctx.stroke();
-            if (drawChar) drawChar(cx, topY - h * 0.08, 0.44);
-            // handle (attached to the body side)
-            ctx.strokeStyle = '#4a7cc4'; ctx.lineWidth = 10; ctx.lineCap = 'round';
-            ctx.beginPath(); ctx.arc(cx + rimRx + 4, topY + (botY - topY) * 0.45, w * 0.13, -Math.PI / 2.6, Math.PI / 2.6); ctx.stroke();
-            ctx.lineCap = 'butt';
-            // body from the front rim arc down
-            ctx.fillStyle = '#5b8dd9';
-            ctx.beginPath();
-            ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true);
-            ctx.lineTo(cx + rimRx * 0.92, botY - 10);
-            ctx.quadraticCurveTo(cx, botY + h * 0.08, cx - rimRx * 0.92, botY - 10);
-            ctx.closePath(); ctx.fill();
-            // decorative stripe, clipped to the body
-            ctx.save();
-            ctx.beginPath();
-            ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true);
-            ctx.lineTo(cx + rimRx * 0.92, botY - 10);
-            ctx.quadraticCurveTo(cx, botY + h * 0.08, cx - rimRx * 0.92, botY - 10);
-            ctx.closePath(); ctx.clip();
-            ctx.fillStyle = 'rgba(255,255,255,0.22)';
-            ctx.fillRect(cx - rimRx, topY + (botY - topY) * 0.42, rimRx * 2, (botY - topY) * 0.18);
-            ctx.restore();
-            // front rim
-            ctx.strokeStyle = '#3d6cb0'; ctx.lineWidth = 5;
-            ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true); ctx.stroke();
-        }
-    },
-    pentola: {
-        label: 'Pentola',
-        draw(ctx, g, drawChar) {
-            const { cx, cy, w, h } = g;
-            const rimRx = w * 0.37, rimRy = h * 0.11, topY = cy - h * 0.22, botY = cy + h * 0.38;
-            // interior + back rim
-            ctx.fillStyle = '#44505c'; ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = '#6b7683'; ctx.lineWidth = 3;
-            ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, false); ctx.stroke();
-            if (drawChar) drawChar(cx, topY - h * 0.08, 0.46);
-            // side handles (attached at rim level, behind the body edge)
-            ctx.strokeStyle = '#6b7683'; ctx.lineWidth = 9; ctx.lineCap = 'round';
-            ctx.beginPath(); ctx.arc(cx - rimRx - 3, topY + h * 0.1, w * 0.09, Math.PI * 0.55, Math.PI * 1.45); ctx.stroke();
-            ctx.beginPath(); ctx.arc(cx + rimRx + 3, topY + h * 0.1, w * 0.09, -Math.PI * 0.45, Math.PI * 0.45); ctx.stroke();
-            ctx.lineCap = 'butt';
-            // body from the front rim arc down
-            ctx.fillStyle = '#9aa5b1';
-            ctx.beginPath();
-            ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true);
-            ctx.lineTo(cx + rimRx * 0.96, botY - 8);
-            ctx.quadraticCurveTo(cx, botY + h * 0.07, cx - rimRx * 0.96, botY - 8);
-            ctx.closePath(); ctx.fill();
-            // darker base band, clipped to the body
-            ctx.save();
-            ctx.beginPath();
-            ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true);
-            ctx.lineTo(cx + rimRx * 0.96, botY - 8);
-            ctx.quadraticCurveTo(cx, botY + h * 0.07, cx - rimRx * 0.96, botY - 8);
-            ctx.closePath(); ctx.clip();
-            ctx.fillStyle = 'rgba(0,0,0,0.16)';
-            ctx.fillRect(cx - rimRx, botY - (botY - topY) * 0.28, rimRx * 2, (botY - topY) * 0.3);
-            ctx.restore();
-            // front rim
-            ctx.strokeStyle = '#6b7683'; ctx.lineWidth = 5;
-            ctx.beginPath(); ctx.ellipse(cx, topY, rimRx, rimRy, 0, Math.PI, 0, true); ctx.stroke();
-        }
-    }
-};
+// Contenitori (dentro/fuori), oggetti per davanti/dietro e calcolo delle posizioni: js/topo-scena.js
 
-// Where does the painted "front part" begin? Scan the mask's central columns
-// top-down for the first opaque row: that's the container's opening edge, so
-// the subject can peek out above it regardless of the specific image.
-// Analyze the painted "front part" mask: where its top edge sits (the
-// container's opening) and the horizontal centre/width of that opening — so
-// the subject can be sized and centred on the REAL container, wherever it
-// lies inside the photo. All values are fractions of the image.
-function _frontMaskOpening(img) {
-    const fallback = { top: 0.35, cx: 0.5, w: 0.55 };
-    try {
-        const iw = img.naturalWidth, ih = img.naturalHeight;
-        if (!iw || !ih) return fallback;
-        const scale = Math.min(1, 256 / Math.max(iw, ih));
-        const w = Math.max(8, Math.round(iw * scale)), h = Math.max(8, Math.round(ih * scale));
-        const c = document.createElement('canvas'); c.width = w; c.height = h;
-        const cx2 = c.getContext('2d', { willReadFrequently: true });
-        cx2.drawImage(img, 0, 0, w, h);
-        const d = cx2.getImageData(0, 0, w, h).data;
-        const alphaAt = (x, y) => d[(y * w + x) * 4 + 3] > 40;
-        // topmost painted row (any column: the front may be off-centre)
-        let topRow = -1;
-        for (let y = 0; y < h && topRow < 0; y++) {
-            for (let x = 0; x < w; x++) { if (alphaAt(x, y)) { topRow = y; break; } }
-        }
-        if (topRow < 0) return fallback;
-        // horizontal extent of the front in a band just under the opening edge
-        const band = Math.max(2, Math.round(h * 0.1));
-        let left = w, right = -1;
-        for (let y = topRow; y < Math.min(h, topRow + band); y++) {
-            for (let x = 0; x < w; x++) {
-                if (alphaAt(x, y)) { if (x < left) left = x; if (x > right) right = x; }
-            }
-        }
-        if (right <= left) return { top: topRow / h, cx: 0.5, w: 0.55 };
-        return { top: topRow / h, cx: (left + right) / 2 / w, w: (right - left) / w };
-    } catch (e) { /* tainted or broken: fall through */ }
-    return fallback;
+// dentro/fuori, davanti/dietro: scena composta da TopoScena
+async function _topoCompDrawScena(tc, posConfig, area) {
+    const rect = area.getBoundingClientRect(), stile = getComputedStyle(area);
+    const W = Math.round(rect.width - parseFloat(stile.paddingLeft) - parseFloat(stile.paddingRight)) || 600;
+    const H = Math.round(rect.height - parseFloat(stile.paddingTop) - parseFloat(stile.paddingBottom)) || 500;
+    const c = tc.currentContainer, sch = tc.currentSchermo;
+    const opz = {
+        rel: posConfig.scena, W, H, seme: tc.seme, sogUrl: _topoCompGetImgUrl(tc.currentChar),
+        contenitore: c && c.type === 'item' ? { item: c.item } : c,
+        schermo: sch && sch.item ? { url: _topoCompGetImgUrl(sch.item) } : sch
+    };
+    const giro = area._giro = (area._giro || 0) + 1;
+    let r;
+    try { r = await TopoScena.disegna(opz); }
+    catch (e) { r = await TopoScena.disegna({ ...opz, sogUrl: getPlaceholderUrl(tc.currentChar.label) }); } // immagine del soggetto rotta
+    if (giro !== area._giro) return;                    // nel frattempo si è ridisegnato
+    r.canvas.style.cssText = `width:${W}px; height:${H}px; border-radius:var(--radius-md); display:block;`;
+    r.canvas.dataset.relazione = posConfig.scena;
+    area.replaceChildren(r.canvas);
+    // Se lo spazio cambia (rotazione, barra che si apre) la scena si ricompone
+    if (!area._oss && typeof ResizeObserver === 'function') {
+        let w0 = rect.width, h0 = rect.height, attesa = 0;
+        area._oss = new ResizeObserver(() => {
+            if (!area.isConnected) { area._oss.disconnect(); return; }
+            const n = area.getBoundingClientRect();
+            if (Math.abs(n.width - w0) < 4 && Math.abs(n.height - h0) < 4) return;
+            w0 = n.width; h0 = n.height; clearTimeout(attesa);
+            attesa = setTimeout(() => { if (area.isConnected) _topoCompDrawScena(tc, posConfig, area); }, 120);
+        });
+        area._oss.observe(area);
+    }
 }
 
 function _topoCompDrawCanvas() {
@@ -4218,21 +4082,15 @@ function _topoCompDrawCanvas() {
     if (!area) return;
 
     const posConfig = TOPO_POSITIONS[tc.currentPosition] || TOPO_POSITIONS['sopra'];
+    if (posConfig.scena) { _topoCompDrawScena(tc, posConfig, area); return; }
     const charUrl = _topoCompGetImgUrl(tc.currentChar);
     const refUrl = _topoCompGetImgUrl(tc.currentRef);
-
-    const isContainer = !!posConfig.container;
-    const cc = tc.currentContainer;
-    const isItemCont = isContainer && cc && typeof cc === 'object' && cc.type === 'item';
     const charImg = new Image();
     const refImg = new Image();
-    const contBaseImg = new Image();
-    const contFrontImg = new Image();
     let loaded = 0;
-    const needed = isContainer ? (isItemCont ? (posConfig.inside ? 3 : 2) : 1) : 2;
 
     const onBothLoaded = () => {
-        if (++loaded < needed) return;
+        if (++loaded < 2) return;
         const areaRect = area.getBoundingClientRect();
         const cw = Math.round(areaRect.width) || 600;
         const ch = Math.round(areaRect.height) || 500;
@@ -4242,81 +4100,16 @@ function _topoCompDrawCanvas() {
         canvas.height = ch;
         canvas.style.cssText = 'max-width:100%; max-height:100%; border-radius:var(--radius-md);';
         const ctx = canvas.getContext('2d');
-
         const baseSize = Math.min(cw, ch) * 0.38;
-        const charScale = posConfig.charScale || 1.0;
-        const refScale = posConfig.refScale || 1.0;
-        const drawCharLast = posConfig.drawCharLast !== false;
 
-        const fitRect = (img, cx, cy, scale) => {
-            const maxW = baseSize * scale, maxH = baseSize * scale;
-            let w = img.naturalWidth || img.width || 1;
-            let h = img.naturalHeight || img.height || 1;
-            const ratio = Math.min(maxW / w, maxH / h);
-            w = Math.round(w * ratio); h = Math.round(h * ratio);
-            return { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2), w, h };
+        const fitAndDraw = (img, pos, scale) => {
+            if (!img.naturalWidth) return; // failed/absent image: skip
+            const ratio = baseSize * scale / Math.max(img.naturalWidth, img.naturalHeight);
+            const w = Math.round(img.naturalWidth * ratio), h = Math.round(img.naturalHeight * ratio);
+            ctx.drawImage(img, Math.round(pos[0] * cw - w / 2), Math.round(pos[1] * ch - h / 2), w, h);
         };
-        const fitAndDraw = (img, cx, cy, scale) => {
-            if (!img || !img.naturalWidth) return; // failed/absent image: skip
-            const r = fitRect(img, cx, cy, scale);
-            ctx.drawImage(img, r.x, r.y, r.w, r.h);
-        };
-
-        const charCx = posConfig.charPos[0] * cw;
-        const charCy = posConfig.charPos[1] * ch;
-
-        if (isContainer) {
-            if (isItemCont) {
-                // Real-object container: CUT-OUT image behind (no photo
-                // background), subject, then the painted "front part" overlay
-                // on top — drawn at the same rect so it aligns pixel-perfect.
-                const contScale = 1.2;
-                const ccx = (posConfig.inside ? 0.5 : 0.66) * cw;
-                const ccy = 0.55 * ch;
-                fitAndDraw(contBaseImg, ccx, ccy, contScale);
-                if (posConfig.inside) {
-                    if (!cc.item._frontOpening) cc.item._frontOpening = _frontMaskOpening(contFrontImg);
-                    const op = cc.item._frontOpening;
-                    const contRect = fitRect(contBaseImg, ccx, ccy, contScale);
-                    // real opening in canvas coords (from the painted mask)
-                    const rimY = contRect.y + contRect.h * op.top;
-                    const openCx = contRect.x + contRect.w * op.cx;
-                    const openW = Math.max(24, contRect.w * op.w);
-                    // size the subject to ~68% of the opening width
-                    const nw = charImg.naturalWidth || 1, nh = charImg.naturalHeight || 1;
-                    let chScale = (openW * 0.68) * Math.max(nw, nh) / (baseSize * nw);
-                    chScale = Math.max(0.25, Math.min(1.0, chScale));
-                    const charH = fitRect(charImg, 0, 0, chScale).h;
-                    fitAndDraw(charImg, openCx, rimY - charH * 0.28, chScale);
-                    fitAndDraw(contFrontImg, ccx, ccy, contScale);
-                } else {
-                    fitAndDraw(charImg, charCx, charCy, charScale);
-                }
-            } else {
-                const cont = TOPO_CONTAINERS[cc] || TOPO_CONTAINERS.scatola;
-                const g = {
-                    cx: (posConfig.inside ? 0.5 : 0.64) * cw,
-                    cy: 0.56 * ch,
-                    w: baseSize * 1.3,
-                    h: baseSize * 1.05
-                };
-                const drawChar = posConfig.inside
-                    ? ((px, py, sc) => fitAndDraw(charImg, px, py, sc))
-                    : null;
-                cont.draw(ctx, g, drawChar);
-                if (!posConfig.inside) fitAndDraw(charImg, charCx, charCy, charScale);
-            }
-        } else {
-            const refCx = posConfig.refPos[0] * cw;
-            const refCy = posConfig.refPos[1] * ch;
-            if (drawCharLast) {
-                fitAndDraw(refImg, refCx, refCy, refScale);
-                fitAndDraw(charImg, charCx, charCy, charScale);
-            } else {
-                fitAndDraw(charImg, charCx, charCy, charScale);
-                fitAndDraw(refImg, refCx, refCy, refScale);
-            }
-        }
+        fitAndDraw(refImg, posConfig.refPos, posConfig.refScale || 1);
+        fitAndDraw(charImg, posConfig.charPos, posConfig.charScale || 1);
 
         area.innerHTML = '';
         area.appendChild(canvas);
@@ -4329,17 +4122,7 @@ function _topoCompDrawCanvas() {
     charImg.onerror = () => { charImg.src = getPlaceholderUrl(tc.currentChar.label); };
     refImg.onerror = () => { refImg.src = getPlaceholderUrl(tc.currentRef.label); };
     charImg.src = charUrl;
-    if (!isContainer) refImg.src = refUrl;
-    if (isItemCont) {
-        contBaseImg.crossOrigin = 'anonymous';
-        contFrontImg.crossOrigin = 'anonymous';
-        contBaseImg.onload = onBothLoaded;
-        contFrontImg.onload = onBothLoaded;
-        contBaseImg.onerror = onBothLoaded;  // count anyway; fitAndDraw skips broken images
-        contFrontImg.onerror = onBothLoaded;
-        contBaseImg.src = cc.item.maskedUrl || cc.item.url;
-        if (posConfig.inside) contFrontImg.src = cc.item.frontMaskUrl;
-    }
+    refImg.src = refUrl;
 }
 
 function _topoCompAdvance() {
@@ -4481,6 +4264,10 @@ window.topoCompOpenSettings = async () => {
             <div style="display:flex; flex-direction:column; max-height:50vh; overflow-y:auto;">
                 ${checkboxes}
             </div>
+            <label style="display:flex; align-items:center; gap:8px; padding:10px 0 0; margin-top:6px; border-top:1px solid rgba(var(--ink-rgb),0.12); cursor:pointer;">
+                <input type="checkbox" data-schermi ${_topoSchermiImmagini() ? 'checked' : ''} style="width:18px; height:18px;">
+                <span>Davanti/dietro con un'altra immagine del set<br><small style="color:var(--text-secondary);">Altrimenti usa oggetti disegnati (siepe, albero, casa&hellip;)</small></span>
+            </label>
             <div class="themed-dialog-btns" style="margin-top:12px;">
                 <button class="btn btn-ghost themed-dialog-cancel">Annulla</button>
                 <button class="btn btn-primary themed-dialog-ok">OK</button>
@@ -4494,7 +4281,8 @@ window.topoCompOpenSettings = async () => {
 
     const close = (save) => {
         if (save) {
-            const checked = [...overlay.querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
+            try { localStorage.setItem('topo_comp_schermi', overlay.querySelector('[data-schermi]').checked ? 'immagini' : 'disegni'); } catch (e) {}
+            const checked = [...overlay.querySelectorAll('input[type=checkbox]:not([data-schermi]):checked')].map(cb => cb.value);
             if (checked.length > 0) {
                 tc.enabledPositions = checked;
                 try { localStorage.setItem('topo_comp_positions', JSON.stringify({ v: 2, enabled: checked })); } catch(e) {}

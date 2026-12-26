@@ -226,6 +226,15 @@ Modalità `intensive_tact` («Intensive tact» in `BUILTIN_MODES`, quindi ovunqu
 - **Suggerimenti**: stesso nome, nome contenuto, o stesso numero finale (non confonde 1 con 10); il numero da solo richiede la categoria dei set già collegati nell'attività; a pari punti nessuna proposta. Mai applicati senza conferma.
 - Prove: `tools/test-tice-collega.js` (logica) e il passo «collegare attività e target ai set» in `tools/test-app-browser.js`.
 
+### Topologia compositiva: scene di dentro/fuori e davanti/dietro (`js/topo-scena.js`)
+
+- **Dove sta cosa.** `TopoScena` ha tre parti: i disegni SVG, la geometria pura (provabile in Node), il disegno su canvas. `game-modes.js` sceglie turno, contenitore e oggetto e chiama `TopoScena.disegna`; sopra/sotto, vicino/lontano, destra/sinistra e grande/piccolo restano a coordinate fisse in `_topoCompDrawCanvas`.
+- **Contenitori** (`CONTENITORI`, 10): ognuno ha uno strato `dietro` e uno `davanti`, il soggetto passa in mezzo. `bocca` = recipiente aperto in alto (il soggetto spunta per circa due terzi); `zona` = spazio a vista (casetta, gabbia, acquario, armadio: ci sta tutto dentro). `interno` è il ritaglio oltre cui il soggetto non si vede. Per aggiungerne uno: viewBox `w`×`h`, `base` (riga d'appoggio), `box` (ingombro), i due strati.
+- **Oggetti per davanti/dietro** (`SCHERMI`, 8). In «Posizioni attive» si può scegliere di usare un'altra immagine del set (`localStorage topo_comp_schermi = 'immagini'`).
+- **Soggetto** (`figura`): usa `maskedUrl` se c'è; toglie uno sfondo uniforme partendo dai bordi, i puntini lasciati dallo scontorno e i margini vuoti; una foto intera diventa una carta con il bordo bianco.
+- **Posizioni.** `scenaProfondita` prova molte misure e posizioni e misura sulle sagome quanto uno copre l'altro: dietro resta visibile circa metà, testa compresa (da sopra se l'oggetto è basso, di lato se è alto); davanti il soggetto è intero e copre circa un quarto dell'oggetto. `tc.seme` rende la scena ripetibile se si ridisegna lo stesso turno.
+- **Prove.** `tools/test-topo-scena.js` (in `test-tutti.sh`) e `tools/test-topo-browser.js` (nel browser, misura i pixel; a mano).
+
 ### Cerca-trova con qualsiasi set e giochi senza set (topologia, pool, memoria di lavoro)
 
 - **Cerca-trova (`search_find`) vale con tutti i set.** Il gioco mostra l'immagine del set come scena, quindi non chiede una modalità particolare: `TiceProgramma.GIOCHI_OGNI_SET` / `eOgniSet(mode)`. In `js/tice-home-modulo-attivita.js`: `modiDi` aggiunge sempre `search_find` quando l'archivio ha dei set (prima compariva solo se un set lo aveva fra le sue modalità), `modoPerSet` non lo cambia mai in un altro gioco, il controllo «non adatto a questo gioco» (`agganciaElencoSet`, `abbinaSet`) non scatta. Se un set scelto non ha immagini (`data-img="0"`) compare un avviso (`[data-img-nota]`), ma si può collegare lo stesso. In `app.js` `filterSetsByMode` (menu dei set dentro il gioco) è rimasto com'era: l'elenco del gioco mostra solo i set con la modalità `search_find`; `lancia` carica comunque il set scelto dal programma (`loadSelectedSet` non controlla la compatibilità). Il nome del target resta libero.
