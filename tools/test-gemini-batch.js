@@ -101,10 +101,13 @@ const piano = (sets, o) => G.pianifica(sets, o || {}).richieste;
   const s3 = set('c', ['Cane', { label: 'Nonno', ruolo: 'soggetto', url: null }, { label: 'Nonno', ruolo: 'soggetto', url: null }]);
   ok(G.mancanti(s2).length === 4 && G.mancanti(s1).length === 2, 'mancante = come il badge dell\'archivio (senza url)');
   const pn = G.pianifica([s1, s2, s3], { stili: [{ id: 'x', prompt: 'stileX' }, { id: 'y', prompt: 'stileY' }] });
-  const cane = pn.richieste.find((q) => /^Cane,/.test(q.prompt));
+  const cane = pn.richieste.find((q) => q.base === 'Cane');
   ok(cane.destinazioni.length === 3 && pn.risparmiate === 2 && pn.senzaNome === 1 && pn.totale === 8 && pn.richieste.length === 6, 'la parola in comune fra set si genera una volta sola');
-  ok(pn.richieste.filter((q) => /^Nonno,/.test(q.prompt)).length === 2, 'le varianti dentro un set restano immagini diverse');
-  ok(pn.richieste[0].stile === 'x' && pn.richieste[1].stile === 'y' && /studio lighting.*stileX$/.test(cane.prompt), 'stili a rotazione nel prompt');
+  ok(pn.richieste.filter((q) => q.base === 'Nonno').length === 2, 'le varianti dentro un set restano immagini diverse');
+  ok(pn.richieste[0].stile === 'x' && pn.richieste[1].stile === 'y' && /Style: stileX\./.test(cane.prompt), 'stili a rotazione nel prompt');
+  ok(/pure white \(#FFFFFF\)/.test(cane.prompt) && /No text/.test(cane.prompt) && /clearly shows: Cane\./.test(cane.prompt) && /Italian word on the card: "Cane"/.test(cane.prompt), 'il testo chiede sfondo bianco, niente scritte e dà il senso della parola');
+  { const p = G.pianifica([{ id: 'z', name: 'Set di Marco R.', category: 'Azioni', items: [{ label: 'pesca', url: null }, { label: 'nuota', url: 'x' }, { label: 'corre', url: 'x' }] }], {}).richieste[0].prompt;
+    ok(/category: "Azioni"/.test(p) && /nuota, corre/.test(p) && !/Marco/.test(p), 'parole ambigue: contano categoria e altre carte; il nome del set non esce mai'); }
   ok(G.pianifica([s1, s2, s3], { unaVolta: false }).richieste.length === 8, 'senza deduplica');
   ok(G.pianifica([s1], { inArrivo: new Set([G.chiaveDest(cane.destinazioni[0])]) }).giaInArrivo === 1, 'ciò che è già in arrivo non si richiede di nuovo');
 

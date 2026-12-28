@@ -2270,6 +2270,10 @@ input[type="text"] { width: 100%; padding: 10px; background: rgba(var(--shade-rg
 .gi-elenco { margin-top: 8px; border: 1px solid var(--glass-border); border-radius: 12px; max-height: 34vh; overflow-y: auto; }
 .gi-set { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 12px; cursor: pointer; border-bottom: 1px solid var(--glass-border); }
 .gi-set[hidden] { display: none; }
+.gi-descrizioni { max-height: none; }
+.gi-descr { display: block; padding: 10px 12px; border-bottom: 1px solid var(--glass-border); }
+.gi-descr:last-child { border-bottom: 0; }
+.gi-descr textarea { resize: vertical; margin-top: 4px; }
 .gi-set:last-child { border-bottom: 0; }
 .gi-set input, .gi-spunta input { width: 20px; height: 20px; flex: 0 0 auto; margin: 0; accent-color: var(--accent-color); }
 .gi-set-nome { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-size: 0.9rem; }

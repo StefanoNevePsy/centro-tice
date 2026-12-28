@@ -18,7 +18,6 @@
   const PER_BLOCCO = 20;                 // le risposte pesano 1–2 MB a immagine: pochi per volta in memoria
   const MARGINE_INCERTO = 2 * 60000;     // prima di dire «non è partito» si aspetta che compaia nell'elenco
   const SCADENZA = 48 * 3600000;
-  const CODA_PROMPT = 'isolated on pure white background, centered, studio lighting, no shadow, single subject';
   const ATTIVI = ['da-inviare', 'in-invio', 'inviato', 'incerto'];
 
   const modelloValido = (id) => (MODELLI.some((m) => m.id === id) ? id : PREDEFINITO);
@@ -26,7 +25,33 @@
 
   // ---- richieste ----------------------------------------------------------------------------------
   const imageConfig = (modello) => (/flash-lite/.test(modello) ? { aspectRatio: '1:1' } : { aspectRatio: '1:1', imageSize: '1K' });
-  const componiPrompt = (testo, stile) => [testo, CODA_PROMPT, stile || null].filter(Boolean).join(', ');
+  // Il testo per Gemini: una carta da mostrare a un bambino, che si capisce al primo sguardo. Parole come «triste»,
+  // «correre» o «pesca» da sole sono ambigue: si danno anche la parola italiana, la categoria e altre carte del set.
+  // ctx (facoltativo): { parola, soggetto, azione, categoria, vicine: [] }. Mai il nome del set (può contenere un nome proprio).
+  const breve = (t, n) => String(t == null ? '' : t).replace(/["\s]+/g, ' ').trim().slice(0, n || 120);
+  function componiPrompt(testo, stile, ctx) {
+    const c = ctx || {}, senso = [];
+    if (breve(c.parola)) senso.push('Italian word on the card: "' + breve(c.parola) + '"');
+    if (breve(c.soggetto)) senso.push('who or what: "' + breve(c.soggetto) + '"');
+    if (breve(c.azione)) senso.push('action: "' + breve(c.azione) + '"');
+    if (breve(c.categoria)) senso.push('category: "' + breve(c.categoria) + '"');
+    const vicine = (c.vicine || []).map((t) => breve(t)).filter(Boolean).slice(0, 6);
+    if (vicine.length) senso.push('other cards of the same group: ' + vicine.join(', '));
+    return [
+      'Create a picture card for a young child that clearly shows: ' + breve(testo, 400).replace(/\.+$/, '') + '.',
+      senso.length ? 'Meaning, only to choose the right sense (do not draw the other cards): ' + senso.join('; ') + '.' : '',
+      'If it is an object or animal, show that one alone. If it is an action, show one person clearly doing it, with only the object needed. If it is an emotion or quality, make it obvious through one person or object. If it is a place, weather or time, show one small self-contained vignette.',
+      stile ? 'Style: ' + stile + '.' : '',
+      'Whole subject visible and not cropped, centered, filling most of the square frame, with nothing extra that could distract.',
+      'Background: plain pure white (#FFFFFF), with no scenery, floor, border or cast shadow.',
+      'No text, letters, numbers, labels, logos or watermarks, unless the word itself is a letter or a number.'
+    ].filter(Boolean).join(' ');
+  }
+  function contesto(set, item) {
+    const mia = pulito(item.label), viste = new Set([mia]);
+    const vicine = (set.items || []).map((x) => x && x.label).filter((t) => { const k = pulito(t); if (!k || viste.has(k)) return false; viste.add(k); return true; }).slice(0, 6);
+    return { parola: item.label, soggetto: item.soggetto, azione: item.azione, categoria: /^generale$/i.test(String(set.category || '').trim()) ? '' : set.category, vicine };
+  }
   const corpoSubito = (modello, prompt) => ({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: imageConfig(modello) } });
   function corpoBatch(modello, nome, richieste) {
     return {
@@ -149,7 +174,8 @@
       if (!r) {
         const stile = stili[richieste.length % stili.length];
         const base = o.testo ? o.testo(m.item, m.ord) : (m.item.label || m.item.azione || m.item.soggetto);
-        r = { k: 'r' + (richieste.length + 1), prompt: componiPrompt(base, stile && stile.prompt), stile: stile ? stile.id : null, destinazioni: [] };
+        const ctx = contesto(set, m.item);
+        r = { k: 'r' + (richieste.length + 1), base, ctx, stilePrompt: stile && stile.prompt, prompt: componiPrompt(base, stile && stile.prompt, ctx), stile: stile ? stile.id : null, destinazioni: [] };
         gruppi.set(g, r); richieste.push(r);
       }
       r.destinazioni.push(destinazione(set, m, o.v));
@@ -484,7 +510,7 @@
   }
 
   return {
-    BASE, MODELLI, PREDEFINITO, PER_BLOCCO, MARGINE_INCERTO, ATTIVI, modelloValido, errore, imageConfig, componiPrompt, corpoSubito, corpoBatch,
+    BASE, MODELLI, PREDEFINITO, PER_BLOCCO, MARGINE_INCERTO, ATTIVI, modelloValido, errore, imageConfig, componiPrompt, contesto, corpoSubito, corpoBatch,
     leggiImmagine, erroreHttp, statoDi, risultatiDi, fileDi, leggiJsonl, chiaveItem, chiaveDest, haFoto, mancanti, destinazione, pianifica, blocchi, trovaItem, applica, serve, crea
   };
 });

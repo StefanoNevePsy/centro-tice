@@ -338,13 +338,13 @@
     }
     if (tipo === 'azione') {
       const d = descrittoriAzione(k);
-      return d[0] + ' ' + ing(azione) + ', ' + d[1] + ', ' + d[2];
+      return [d[0] + ' ' + ing(azione), d[1], o.senzaLuogo ? '' : d[2]].filter(Boolean).join(', '); // senzaLuogo: per le carte a sfondo bianco
     }
     if (tipo === 'coppia') {
       const p = pers(soggetto);
       if (p) return p.en + ' ' + ing(azione) + ', ' + descrittoriPersona(p, k);
       const d = descrittoriAzione(k);
-      return ing(soggetto) + ' ' + ing(azione) + ', ' + d[2] + ', ' + ANGOLI[(k * 5) % ANGOLI.length];
+      return [ing(soggetto) + ' ' + ing(azione), o.senzaLuogo ? '' : d[2], ANGOLI[(k * 5) % ANGOLI.length]].filter(Boolean).join(', ');
     }
     return ing(lab || soggetto || azione) + ', ' + descrittoriOggetto(k);
   }

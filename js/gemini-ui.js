@@ -124,7 +124,7 @@
     // stesso costruttore delle varianti per soggetto/azione (e per le immagini in più della stessa parola)
     const testoPer = (trad) => (it, ord) => {
         const ing = (t) => trad[t] || trad[String(t).trim()] || t;
-        if (window.ImmaginiAI && (it.soggetto || it.azione || ord > 0)) return window.ImmaginiAI.descriviConcetto(it, ord, { ingl: ing });
+        if (window.ImmaginiAI && (it.soggetto || it.azione || ord > 0)) return window.ImmaginiAI.descriviConcetto(it, ord, { ingl: ing, senzaLuogo: true });
         return ing(String(it.label || '').trim());
     };
     const stiliDa = (ids) => POLL_STYLES.filter((s) => ids.includes(s.id)).map((s) => ({ id: s.id, prompt: s.prompt }));
@@ -247,7 +247,7 @@
                 const p = piano(sets, await traduzioni(sets));
                 const richieste = p.richieste.slice(0, Sp.quante(spesa.riepilogo(m).disponibile, m, md));
                 if (!richieste.length) { avanz.textContent = 'Niente da generare.'; return; }
-                if (!await chiediConferma(`${md === 'batch' ? 'Economico' : 'Subito'}: ${immagini(richieste.length)}, circa ${Sp.dollari(costoMc(richieste.length, m, md))}. Restano ${Sp.dollari(spesa.riepilogo(m).disponibile)}. Procedo?`)) { avanz.textContent = ''; return; }
+                if (!await rivediDescrizioni(richieste, m, md)) { avanz.textContent = ''; return; }
                 if (md === 'batch') {
                     avanz.textContent = 'Invio a Gemini...';
                     const l = await motore.avvia(richieste, m, plurale(sets.length, 'set', 'set') + ': ' + sets.map((s) => s.name).join(', ').slice(0, 80));
@@ -268,6 +268,27 @@
         });
         aggiorna();
     };
+
+    // Ultimo sguardo prima di spendere: per ogni parola, che cosa si chiede di disegnare. Si può correggere, anche in italiano.
+    function rivediDescrizioni(richieste, m, md) {
+        return new Promise((fine) => {
+            const nomi = (r) => { const d = r.destinazioni[0], t = d.azione && d.soggetto ? d.soggetto + ' · ' + d.azione : d.soggetto && d.etichetta && d.soggetto !== d.etichetta ? d.soggetto + ' · ' + d.etichetta : d.etichetta || d.azione || d.soggetto; return t; };
+            const v = velo('modal-gemini-descrizioni', 'Che cosa disegnare', `
+                <p class="gi-nota">Controlla le parole con più significati o difficili da disegnare: scrivi meglio che cosa vuoi vedere, anche in italiano. Sfondo bianco, formato quadrato 1K, stile e niente scritte sono già compresi.</p>
+                <div class="gi-elenco gi-descrizioni">${richieste.map((r, i) => `<label class="gi-descr"><span class="gi-set-nome">${esc(nomi(r))}${r.destinazioni.length > 1 ? ` <span class="gi-debole">in ${r.destinazioni.length} set</span>` : ''}</span>
+                    <textarea class="gi-campo" rows="${r.base.length > 60 ? 3 : 1}" maxlength="400" data-i="${i}">${esc(r.base)}</textarea></label>`).join('')}</div>`,
+            `<div class="gi-totale">${stima(richieste.length, m, md)}</div>
+                <div class="gi-riga"><button type="button" class="btn btn-primary gi-largo" id="gi-invia">${md === 'batch' ? 'Invia' : 'Genera'} ${immagini(richieste.length)}</button><button type="button" class="btn btn-ghost" id="gi-indietro">Indietro</button></div>`);
+            let deciso = false;
+            const chiudi = (si) => { if (deciso) return; deciso = true; v.remove(); fine(si); };
+            $('#gi-indietro', v).addEventListener('click', () => chiudi(false));
+            v.addEventListener('gi-chiuso', () => chiudi(false));
+            $('#gi-invia', v).addEventListener('click', () => {
+                $$('textarea[data-i]', v).forEach((t) => { const r = richieste[+t.dataset.i], x = t.value.trim(); if (x && x !== r.base) { r.base = x; r.prompt = G.componiPrompt(x, r.stilePrompt, r.ctx); } });
+                chiudi(true);
+            });
+        });
+    }
 
     async function generaSubitoNeiSet(richieste, m, progresso, fermato) {
         let riuscite = 0, errori = 0, filaRete = 0, stop = '';
@@ -313,7 +334,7 @@
             if (!ci) return 'Tetto di spesa raggiunto (Impostazioni › API).';
             p = G.pianifica([pseudo()], Object.assign({ testo: testoPer(await traduzioni([pseudo()])) }, opz));
             const richieste = p.richieste.slice(0, ci);
-            if (!await chiediConferma(`Economico: ${immagini(richieste.length)}, circa ${Sp.dollari(costoMc(richieste.length, m, 'batch'))}. Restano ${Sp.dollari(spesa.riepilogo(m).disponibile)}. Procedo?`)) return '';
+            if (!await rivediDescrizioni(richieste, m, 'batch')) return '';
             return this.invia(richieste, m, 'Set: ' + pseudo().name);
         },
         // una variante per descrizione: la carta nuova si aggiunge quando arriva l'immagine
@@ -326,7 +347,7 @@
             const richieste = compiti.map((c, i) => {
                 const o = items[c.base];
                 return {
-                    prompt: G.componiPrompt(c.testo, stilePrompt()),
+                    prompt: G.componiPrompt(c.testo, stilePrompt(), { parola: o.label, soggetto: o.soggetto, azione: o.azione }),
                     destinazioni: [{ tipo: 'nuovo', setId, setNome, idNuovo: 'gv-' + marca + '-' + i, v, etichetta: o.label || '', soggetto: o.soggetto || '', azione: o.azione || '', ruolo: o.ruolo || '' }]
                 };
             }).slice(0, Sp.quante(spesa.riepilogo(m).disponibile, m, 'batch'));
