@@ -328,4 +328,66 @@ if (typeof document !== 'undefined') (function () {
       S.ridisegnaArchivio(); return n;
     });
   };
+
+  // ---- Scontorno di più set: tutte le immagini (base e varianti) che non hanno ancora una versione scontornata ----
+  const daScontornare = (set) => (set.items || []).flatMap((item, i) => [0].concat(Object.keys(item.variantUrls || {}).map(Number).filter((n) => n > 0))
+    .filter((v) => hasOwnVariantImage(item, v) && !getItemVariantMasked(item, v)).map((v) => ({ set: set.id, i, v, nome: item.label, era: getItemVariantUrl(item, v) })));
+  // rapido: { url } oppure null se lo sfondo non è uniforme. Un'immagine già trasparente è già il suo scontorno.
+  async function rapido(url) {
+    const a = await apri(url), s = P.sfondo(a.dati.data, a.w, a.h);
+    if (s && s.trasparente) return esporta(a.c);
+    return s ? removeBackground(url, getScontornoTolerance()) : null;
+  }
+  window.scontornaPiuSet = async (ids) => {
+    const S = window.SetImmagini, sets = (await Promise.all(ids.map((id) => DB.getSet(id)))).filter((s) => s && S.puoModificare(s));
+    const compiti = sets.flatMap(daScontornare), nSet = new Set(compiti.map((c) => c.set)).size;
+    if (!compiti.length) { alert('Nei set scelti non c\'è niente da scontornare: le immagini che puoi modificare lo sono già tutte.'); return; }
+    const v = velo('modal-scontorna-set', 'Scontorna immagini', `
+      <p class="gi-nota" id="sc-stato" aria-live="polite">${plur(compiti.length, 'immagine', 'immagini')} da scontornare in ${plur(nSet, 'set', 'set')}. Quelle già scontornate non si toccano, e l'immagine originale resta.</p>
+      <div id="sc-scelte"><label class="gi-spunta"><input type="radio" name="sc-modo" value="misto" checked><span><b>Rapido, con l'AI dove serve</b><br><span class="gi-debole">Toglie lo sfondo uniforme; per gli altri sfondi usa l'AI sul dispositivo.</span></span></label>
+      <label class="gi-spunta"><input type="radio" name="sc-modo" value="rapido"><span><b>Solo rapido</b><br><span class="gi-debole">Salta le immagini con lo sfondo non uniforme.</span></span></label>
+      <label class="gi-spunta"><input type="radio" name="sc-modo" value="ai"><span><b>AI per tutte</b><br><span class="gi-debole">Più lento. Utile se il soggetto è chiaro come lo sfondo.</span></span></label></div>`,
+    '<div class="gi-riga"><button type="button" class="btn btn-primary gi-largo" id="sc-vai">Scontorna</button><button type="button" class="btn btn-ghost" data-chiudi>Annulla</button></div>');
+    const $ = (q) => v.querySelector(q), stato = $('#sc-stato'), esci = v.querySelector('.gi-piede [data-chiudi]');
+    let corre = false, ferma = false;
+    const chiudi = () => { if (corre) { ferma = true; stato.textContent = 'Mi fermo dopo questa immagine...'; } else v.remove(); };
+    v.addEventListener('click', (e) => { if (e.target.closest('[data-chiudi]')) chiudi(); });
+    v.addEventListener('keydown', (e) => { if (e.key === 'Escape') chiudi(); });
+    // il set si rilegge: si scrive solo dove l'immagine è ancora quella e manca ancora lo scontorno
+    const salva = (id, fatti) => S.inFila(async () => {
+      const set = await DB.getSet(id); let n = 0; if (!set) return 0;
+      for (const t of fatti) {
+        const va = (it) => it && hasOwnVariantImage(it, t.v) && !getItemVariantMasked(it, t.v) && S.stessaImmagine(getItemVariantUrl(it, t.v), t.era);
+        const it = va(set.items[t.i]) ? set.items[t.i] : set.items.find(va);
+        if (it) { setItemVariantMasked(it, t.v, t.url); n++; }
+      }
+      if (n) { await DB.saveSet(set); await S.dopoSalvataggio(set); }
+      return n;
+    });
+    $('#sc-vai').addEventListener('click', async () => {
+      const modo = $('[name="sc-modo"]:checked').value; let k = 0, riuscite = 0, saltate = 0, errori = 0, aiRotta = '';
+      corre = true; $('#sc-vai').hidden = true; $('#sc-scelte').hidden = true; esci.textContent = 'Ferma';
+      try {
+        for (const set of sets) {
+          const fatti = [];
+          for (const c of compiti.filter((x) => x.set === set.id)) {
+            if (ferma) break;
+            const pre = `${++k} di ${compiti.length} · ${set.name}`; stato.textContent = pre;
+            try {
+              let url = modo === 'ai' ? null : await rapido(c.era);
+              if (!url && modo !== 'rapido' && !aiRotta) {
+                try { url = await aiCutoutDataUrl(c.era, (t) => { if (!ferma) stato.textContent = pre + ' · ' + t; }); } catch (e) { aiRotta = e.message || String(e); if (modo === 'ai') ferma = true; }
+              }
+              if (url) fatti.push(Object.assign({}, c, { url })); else saltate++;
+            } catch (e) { errori++; }
+            await new Promise((r) => setTimeout(r, 0));
+          }
+          if (fatti.length) riuscite += await salva(set.id, fatti);           // set per set: se si ferma o si chiude, il fatto resta
+          if (ferma) break;
+        }
+        stato.textContent = `${ferma ? 'Fermato' : 'Fatto'}: ${plur(riuscite, 'immagine scontornata', 'immagini scontornate')}.` + (saltate ? ` ${plur(saltate, 'saltata', 'saltate')}: scontornale a mano dalla carta.` : '') + (errori ? ` ${errori} non leggibili.` : '') + (aiRotta ? ' L\'AI non è disponibile: ' + aiRotta : '');
+      } catch (e) { stato.textContent = `Non riuscito: ${e.message || e}. ${plur(riuscite, 'immagine già salvata', 'immagini già salvate')}.`; }
+      corre = false; esci.textContent = 'Chiudi'; S.ridisegnaArchivio();
+    });
+  };
 })();

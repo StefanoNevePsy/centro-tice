@@ -605,6 +605,8 @@ Da «Importa quaderni» si scelgono uno o più `.numbers` (anche da Drive). Il f
 
 **Scritte nelle immagini.** Il prompt per Gemini (`componiPrompt` in `js/gemini-batch.js`) descrive solo ciò che si vede e vieta ogni scritta: mai rimetterci «card», parola italiana, categoria o nomi vicini, perché il modello li disegna. Il senso delle parole ambigue lo risolve prima `chiarisciSenso` (`js/gemini-ui.js`) con il modello di testo. Per le immagini già fatte c'è `js/pulisci-immagini.js`: gratis e sul dispositivo; riconosce le file di pezzettini staccate dalla figura in alto o in basso (serve uno sfondo uniforme), con tocco e pennello per il resto. Prove: `tools/test-pulisci-immagini.js`, `tools/test-set-browser.js`.
 
+**Scontorno di più set.** `scontornaPiuSet(ids)` (stesso file, barra di selezione dell'archivio): solo immagini senza scontorno, base e varianti; rapido, misto o AI sul dispositivo; salva set per set.
+
 **Set eliminati.** Un set con `centro` va eliminato con `TiceMaterialiSync.eliminaSet/eliminaLocale` (`js/tice-centro.js`), mai con il solo `DB.deleteSet`, o il controllo automatico lo riscarica. Gli id tolti da un dispositivo stanno in `tice_materiali_tolti` (si riprendono da «Materiali del centro»); quelli eliminati dal centro che qualcuno ha scelto di tenere in `tice_materiali_tenuti`. Un set sparito dal centro non si ripubblica da solo.
 
 ### 8.10 Centro, persone e aule (`tice-centro.js`)

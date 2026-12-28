@@ -61,6 +61,21 @@ const ok = (c, m) => { n++; if (!c) falliti++; console.log((c ? '  ✓ ' : '  �
     ok(await A.locator('#pu-auto').isHidden(), 'il pennello la cancella'); await A.click('#pu-ok');
     ok(await finche(A, () => !document.querySelector('#modal-pulisci')) && await A.evaluate(() => state.editingItems[0].url.startsWith('data:image/')), 'l\'immagine corretta è nella carta');
 
+    // --- scontornare tutte le mancanti in più set
+    const maschere = () => A.evaluate(async () => { const o = []; for (const id of ['s_animali', 's_due', 's_tre', 's_misto']) for (const i of (await DB.getSet(id)).items) o.push(i.maskedUrl || i.variantMaskedUrls ? 1 : 0); return o.join(''); });
+    await A.evaluate(async () => { const c = document.createElement('canvas'); c.width = c.height = 200; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 200, 200); g.addColorStop(0, '#0033aa'); g.addColorStop(1, '#ffee44'); x.fillStyle = g; x.fillRect(0, 0, 200, 200);
+      const gatto = (await DB.getSet('s_due')).items[0].url; await DB.saveSet({ id: 's_misto', name: 'Misto', category: 'x', modes: ['tact'], items: [{ id: 'm0', label: 'Sfumato', url: c.toDataURL() }, { id: 'm1', label: 'Con variante', url: gatto, variantUrls: { 1: gatto } }] }); await reloadLibrary(); });
+    const eraMasc = await A.evaluate(async () => DB._blobUrlToId.get((await DB.getSet('s_animali')).items[1].maskedUrl));
+    ok(await maschere() === '0100000', 'prima: solo una scontornata (' + await maschere() + ')');
+    const scontorna = async (modo) => { A.evaluate(() => scontornaPiuSet(['s_animali', 's_due', 's_tre', 's_misto'])); await A.waitForSelector('#sc-vai'); await A.check(`[value="${modo}"]`); if (modo === 'rapido') await scatta(A, 'scontorna-set'); await A.click('#sc-vai'); await A.waitForFunction(() => /^(Fatto|Fermato|Non riuscito)/.test(document.querySelector('#sc-stato').textContent)); const t = await A.textContent('#sc-stato'); await A.click('#modal-scontorna-set .gi-piede [data-chiudi]'); return t; };
+    const r1 = await scontorna('rapido'); ok(await maschere() === '1111101' && /6 immagini.*1 saltata/.test(r1), 'rapido: tutte le mancanti, varianti comprese; salta lo sfondo sfumato — ' + r1);
+    ok(await A.evaluate(async () => { const i = (await DB.getSet('s_misto')).items[1]; return !!(i.maskedUrl && i.variantMaskedUrls[1]); }), 'base e variante hanno ognuna il suo scontorno');
+    ok(await A.evaluate(async () => DB._blobUrlToId.get((await DB.getSet('s_animali')).items[1].maskedUrl)) === eraMasc, 'quella già scontornata non è stata toccata');
+    ok(await A.evaluate(async () => { const i = new Image(); i.src = (await DB.getSet('s_due')).items[0].maskedUrl; await i.decode(); const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); return x.getImageData(3, 3, 1, 1).data[3] === 0 && x.getImageData(c.width / 2, c.height / 2, 1, 1).data[3] > 240; }), 'sfondo trasparente, figura piena');
+    await A.evaluate(() => { window.__ai = window.aiCutoutDataUrl; window.aiCutoutDataUrl = async (u) => { window.__chiamate = (window.__chiamate || 0) + 1; const c = document.createElement('canvas'); c.width = c.height = 20; c.getContext('2d').fillRect(5, 5, 9, 9); return c.toDataURL(); }; });
+    await scontorna('misto'); ok(await maschere() === '1111111' && await A.evaluate(() => window.__chiamate) === 1, 'con l\'AI (finta): solo per quella rimasta');
+    await A.evaluate(() => { window.aiCutoutDataUrl = window.__ai; return DB.deleteSet('s_misto').then(reloadLibrary); });
+
     // --- eliminare un set del centro
     await A.evaluate(() => TiceSync.Auth.accessoDev('boss@centro.test', 'Boss')); await finche(A, () => TiceSync.S.fase === 'chiave');
     await A.evaluate(async () => { await TiceSync.creaChiave(TiceCifra.generaFrase()); }); ok(await finche(A, () => TiceSync.S.fase === 'pronto'), 'A è nel centro');

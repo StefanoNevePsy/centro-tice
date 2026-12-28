@@ -3004,6 +3004,7 @@ function renderLibBulkBar() {
             <button type="button" class="btn btn-primary" onclick="openMoveSelectedSetsPicker()"><i class="fa-solid fa-folder-open"></i> Sposta in…</button>
             <button type="button" class="btn btn-ghost" onclick="apriMancanti([...state._libSelected])"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera foto mancanti</button>
             <button type="button" class="btn btn-ghost" onclick="pulisciScritteSet([...state._libSelected])"><i class="fa-solid fa-text-slash"></i> Togli scritte</button>
+            <button type="button" class="btn btn-ghost" onclick="scontornaPiuSet([...state._libSelected])"><i class="fa-solid fa-eraser"></i> Scontorna mancanti</button>
             <button type="button" class="btn btn-ghost" onclick="clearLibSelection()">Deseleziona</button>
         </div>`;
 }
