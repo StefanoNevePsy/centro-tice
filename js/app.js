@@ -3002,6 +3002,7 @@ function renderLibBulkBar() {
         <div class="lib-bulk-actions">
             ${visCount > n ? `<button type="button" class="btn btn-ghost" onclick="selectAllVisibleLibSets()">Seleziona tutti (${visCount})</button>` : ''}
             <button type="button" class="btn btn-primary" onclick="openMoveSelectedSetsPicker()"><i class="fa-solid fa-folder-open"></i> Sposta in…</button>
+            <button type="button" class="btn btn-ghost" onclick="apriMancanti([...state._libSelected])"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera foto mancanti</button>
             <button type="button" class="btn btn-ghost" onclick="clearLibSelection()">Deseleziona</button>
         </div>`;
 }

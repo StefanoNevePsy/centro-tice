@@ -443,86 +443,47 @@ async function generateAppleImage(prompt, style, opts) {
 }
 window.generateAppleImage = generateAppleImage;
 
-// Google "Nano Banana 2 Lite" (gemini-3.1-flash-lite-image) via the Gemini API.
-// PAID model (no free tier for image generation) — needs a key with billing on.
-const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
-async function generateGeminiImage(prompt, style) {
-    const key = (typeof getGeminiApiKey === 'function') ? getGeminiApiKey() : '';
-    if (!key) throw ImmaginiAI.errore('chiave', 'Chiave API Gemini non configurata. Vai in Impostazioni > API.');
-
-    const parts = [prompt, 'isolated on pure white background, centered, studio lighting, no shadow, single subject'];
-    if (style) { const s = POLL_STYLES.find(st => st.id === style); if (s) parts.push(s.prompt); }
-    const fullPrompt = parts.join(', ');
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_IMAGE_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
-    let response;
+// Google Gemini (Nano Banana), a pagamento: SOLO con la chiave per le immagini di questo dispositivo (mai quella
+// dei testi) e passando dal tetto di spesa (js/gemini-batch.js, js/gemini-spesa.js).
+async function generateGeminiImage(prompt, style, opts) {
+    opts = opts || {};
+    if (!window.GeminiLavori || !getGeminiImgKey()) throw ImmaginiAI.errore('chiave', 'Manca la chiave Gemini per le immagini (Impostazioni > API).');
+    const s = style && POLL_STYLES.find(st => st.id === style);
     try {
-        response = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                contents: [{ parts: [{ text: fullPrompt }] }],
-                generationConfig: { responseModalities: ['IMAGE'] }
-            })
-        });
+        return await window.GeminiLavori.generaSubito(GeminiBatch.componiPrompt(prompt, s && s.prompt), opts.model || getGeminiImgModello());
     } catch (e) {
-        throw ImmaginiAI.errore('rete', 'Impossibile contattare l\'API Gemini. Verifica la connessione.');
+        // tetto e credito finito fermano i cicli in blocco come una quota
+        if (e.tipo === 'tetto' || e.tipo === 'credito') throw ImmaginiAI.errore('quota', e.message);
+        throw e;
     }
-
-    if (!response.ok) {
-        let msg = '';
-        try { const d = await response.json(); msg = (d.error && d.error.message) || JSON.stringify(d); }
-        catch (_) { msg = await response.text().catch(() => ''); }
-        if (response.status === 429) throw ImmaginiAI.errore('limite', 'Troppe richieste a Gemini (o quota finita): riprova tra poco.');
-        if (response.status === 403 || /billing|FAILED_PRECONDITION|not enabled/i.test(msg)) {
-            throw ImmaginiAI.errore('quota', 'Nano Banana 2 Lite richiede la fatturazione attiva sul progetto Google (modello a pagamento).');
-        }
-        throw new Error(`Errore Gemini (${response.status}): ${String(msg).slice(0, 300)}`);
-    }
-
-    const data = await response.json();
-    const cand = data.candidates && data.candidates[0];
-    const outParts = (cand && cand.content && cand.content.parts) || [];
-    const imgPart = outParts.find(p => p.inlineData || p.inline_data);
-    const inline = imgPart && (imgPart.inlineData || imgPart.inline_data);
-    if (!inline || !inline.data) {
-        const fr = cand && (cand.finishReason || cand.finish_reason);
-        throw new Error('Nessuna immagine restituita da Gemini' + (fr ? ` (${fr})` : '') + '. Il prompt potrebbe essere stato rifiutato.');
-    }
-    const mime = inline.mimeType || inline.mime_type || 'image/png';
-    return `data:${mime};base64,${inline.data}`;
 }
+window.generateGeminiImage = generateGeminiImage;
 
-// Guide: how to get ~8.800 free Nano Banana images via the Google Cloud trial.
+// Guida: usare solo il credito mensile di Google AI Pro, senza sorprese.
 window.showGeminiBulkGuide = () => {
     const existing = document.getElementById('modal-gemini-trial');
     if (existing) existing.remove();
     const modal = document.createElement('div');
     modal.id = 'modal-gemini-trial';
-    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:21000; display:flex; align-items:center; justify-content:center; padding:20px; overflow-y:auto;';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:21000; display:flex; align-items:center; justify-content:center; padding:16px; overflow-y:auto;';
+    const link = (u, t) => `<a href="${u}" target="_blank" rel="noopener" style="color:var(--accent-color); overflow-wrap:anywhere;">${t}</a>`;
     modal.innerHTML = `
-        <div style="width:100%; max-width:520px; background:var(--modal-bg); border-radius:16px; border:1px solid var(--glass-border); padding:22px; max-height:90vh; overflow-y:auto;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h3 style="margin:0; color:var(--text-primary); font-size:1.05rem;"><i class="fa-solid fa-images" style="color:#34d399;"></i> Immagini in blocco gratis (Nano Banana)</h3>
-                <button class="btn btn-ghost" onclick="document.getElementById('modal-gemini-trial').remove()" style="padding:6px 10px;"><i class="fa-solid fa-xmark"></i></button>
+        <div role="dialog" aria-modal="true" aria-label="Guida immagini Gemini" style="width:100%; max-width:520px; background:var(--modal-bg); border-radius:16px; border:1px solid var(--glass-border); padding:20px; max-height:90vh; overflow-y:auto; color:var(--text-primary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                <h3 style="margin:0; font-size:1.05rem;"><i class="fa-solid fa-images"></i> Immagini Gemini col credito di AI Pro</h3>
+                <button class="btn btn-ghost" onclick="document.getElementById('modal-gemini-trial').remove()" style="min-width:44px; min-height:44px;" aria-label="Chiudi"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <p style="color:var(--text-secondary); font-size:0.85rem; margin:0 0 12px;">Il modello immagini di Google (Nano&nbsp;Banana) costa ~0,034$ a immagine, ma i <b>300$ di credito di prova</b> di Google Cloud bastano per <b>~8.800 immagini gratis</b>. Una volta configurato, il generatore in blocco le crea tutte da solo.</p>
-            <ol style="color:#ddd; font-size:0.85rem; line-height:1.6; padding-left:20px; margin:0 0 12px;">
-                <li>Apri <a href="https://console.cloud.google.com/" target="_blank" style="color:#8ab4f8;">console.cloud.google.com</a> e accedi con Google.</li>
-                <li>In alto, <b>crea un nuovo progetto</b> (es. &laquo;stimoli&raquo;).</li>
-                <li>Attiva la <b>prova gratuita</b> (300$ / 90 giorni). Serve una carta per verifica, ma <b>non c'è addebito automatico</b> alla fine della prova.</li>
-                <li>Cerca e <b>abilita</b> &laquo;<b>Generative Language API</b>&raquo; per quel progetto.</li>
-                <li>Vai su <a href="https://aistudio.google.com/apikey" target="_blank" style="color:#8ab4f8;">aistudio.google.com/apikey</a> &rarr; <b>Create API key</b> e scegli <b>il progetto appena creato</b> (quello con la fatturazione attiva).</li>
-                <li>Copia la chiave e incollala in <b>Impostazioni &rarr; API &rarr; Gemini AI</b>.</li>
-                <li>Nell'editor di un set: <b>Genera in blocco</b> &rarr; <b>Nano Banana</b> &rarr; scegli gli stili e avvia. Genera tutti gli item mancanti in automatico.</li>
+            <p style="color:var(--text-secondary); font-size:0.85rem; margin:0 0 10px;">Le immagini di Gemini si pagano: circa 0,034 $ l'una subito, 0,017 $ in modalità Economico. Il piano Google AI Pro include 10 $ al mese di credito. La prova gratuita di Google Cloud non copre più Gemini.</p>
+            <ol style="font-size:0.85rem; line-height:1.6; padding-left:20px; margin:0 0 14px;">
+                <li>Riscuoti il credito mensile di 10 $ su ${link('https://me.developers.google.com/benefits', 'me.developers.google.com/benefits')} con l'account che paga AI Pro, e spunta «Always use this billing account».</li>
+                <li>Usa un account di fatturazione e un progetto <b>separati</b>, solo per le immagini.</li>
+                <li>Metti il saldo prepagato minimo (di solito 5 $): il credito promozionale si consuma per primo, ma se il saldo è zero si ferma tutto.</li>
+                <li>Lascia <b>spenta</b> la ricarica automatica.</li>
+                <li>In AI Studio, alla voce Spend, imposta un tetto mensile (funzione sperimentale: può scattare con circa 10 minuti di ritardo).</li>
+                <li>Crea la chiave su ${link('https://aistudio.google.com/apikey', 'aistudio.google.com/apikey')} scegliendo quel progetto e incollala in Impostazioni › API, nel campo «Chiave Gemini per le immagini».</li>
             </ol>
-            <div style="background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.3); border-radius:10px; padding:10px; font-size:0.8rem; color:#6ee7b7; margin-bottom:8px;">
-                <i class="fa-solid fa-shield-halved"></i> Alla fine dei 300$ (o dei 90 giorni) il servizio si ferma e basta: Google <b>non</b> addebita nulla senza una tua conferma esplicita di passaggio a pagamento.
-            </div>
-            <div style="background:rgba(245,158,11,0.1); border:1px solid rgba(245,158,11,0.3); border-radius:10px; padding:10px; font-size:0.8rem; color:#fcd34d; margin-bottom:14px;">
-                <i class="fa-solid fa-circle-info"></i> La stessa chiave serve sia per le immagini sia per la traduzione delle etichette: una sola configurazione.
-            </div>
-            <button class="btn btn-primary" style="width:100%; padding:12px;" onclick="document.getElementById('modal-gemini-trial').remove()">Ho capito</button>
+            <p style="color:var(--text-secondary); font-size:0.8rem; margin:0 0 14px;">La chiave resta solo su questo dispositivo. Il tetto dell'app è una stima: non può leggere il credito vero.</p>
+            <button class="btn btn-primary" style="width:100%; min-height:44px;" onclick="document.getElementById('modal-gemini-trial').remove()">Ho capito</button>
         </div>`;
     document.body.appendChild(modal);
 };
@@ -550,7 +511,7 @@ window.openPollinationsGenerator = (itemIndex) => {
     const hasPixabay = !!getPixabayApiKey();
     const hasCloudflare = !!getCloudflareWorkerUrl();
     const hasPollinations = !!getPollinationsApiKey();
-    const hasGeminiKey = typeof getGeminiApiKey === 'function' && !!getGeminiApiKey();
+    const hasGeminiKey = typeof getGeminiImgKey === 'function' && !!getGeminiImgKey();
     const hasNvidiaKey = typeof getNvidiaApiKey === 'function' && !!getNvidiaApiKey();
     const hasAppleUrl = !!getAppleImageServerUrl();
 
@@ -695,18 +656,18 @@ window.openPollinationsGenerator = (itemIndex) => {
                 </div>
             </div>
 
-            <!-- Gemini (Nano Banana 2 Lite) tab -->
+            <!-- Gemini (Nano Banana) tab -->
             <div id="img-tab-gemini" style="${_imgGenTab !== 'gemini' ? 'display:none;' : ''}">
-                <div style="background:rgba(66,133,244,0.1); border:1px solid rgba(66,133,244,0.3); border-radius:10px; padding:6px 10px; margin-bottom:10px; font-size:0.74rem; color:#8ab4f8;">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i> Google <b>Nano Banana 2 Lite</b> &mdash; a pagamento (chiave Gemini con fatturazione attiva): ~0,034$ a immagine (~0,017$ in batch).
-                </div>
-                <label style="font-size:0.8rem; color:#aaa;">Prompt</label>
-                <textarea id="gemini-prompt" rows="2" style="width:100%; padding:10px; border-radius:10px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.95rem; resize:vertical; font-family:inherit; margin-bottom:6px;">${escapeHtml(item.label)}</textarea>
-                <label style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:#aaa; margin-bottom:10px; cursor:pointer;">
-                    <input type="checkbox" id="gemini-autotranslate" checked style="width:15px; height:15px; accent-color:var(--accent-color);">
+                ${hasGeminiKey && window.GeminiDallEditor ? `<p class="gi-nota">Google Gemini, a pagamento. ${window.GeminiDallEditor.rigaSpesa()}</p>
+                <label class="gi-etichetta" for="gemini-img-modello-singola">Modello</label>${window.GeminiDallEditor.selettoreModello('gemini-img-modello-singola')}`
+        : '<p class="gi-nota gi-avvertenza">Per usare Gemini serve la <b>chiave per le immagini</b> di questo dispositivo (Impostazioni › API). La chiave dei testi non viene usata.</p>'}
+                <label style="font-size:0.8rem; color:var(--text-secondary);" for="gemini-img-prompt">Prompt</label>
+                <textarea id="gemini-img-prompt" rows="2" style="width:100%; padding:10px; border-radius:10px; background:rgba(var(--shade-rgb),0.3); border:1px solid var(--glass-border); color:var(--text-primary); font-size:0.95rem; resize:vertical; font-family:inherit; margin-bottom:6px;">${escapeHtml(item.label)}</textarea>
+                <label style="display:flex; align-items:center; gap:6px; font-size:0.78rem; color:var(--text-secondary); margin-bottom:10px; cursor:pointer; min-height:44px;">
+                    <input type="checkbox" id="gemini-img-autotranslate" checked style="width:15px; height:15px; accent-color:var(--accent-color);">
                     Traduci automaticamente in inglese prima di generare
                 </label>
-                <label style="font-size:0.8rem; color:#aaa;">Stile</label>
+                <label style="font-size:0.8rem; color:var(--text-secondary);">Stile</label>
                 <div id="gemini-styles" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;">
                     ${POLL_STYLES.map(s => `
                         <div class="poll-style-btn" data-style-id="${s.id}" onclick="selectPollStyle(this)"
@@ -1068,10 +1029,10 @@ window.runImageGeneration = async (itemIndex) => {
     const isNvidia = tab === 'nvidia';
     const isApple = tab === 'apple';
     const isPoll = tab === 'pollinations';
-    const promptEl = document.getElementById(isGemini ? 'gemini-prompt' : isNvidia ? 'nvidia-prompt' : isApple ? 'apple-prompt' : isPoll ? 'pollinations-prompt' : 'cloudflare-prompt');
+    const promptEl = document.getElementById(isGemini ? 'gemini-img-prompt' : isNvidia ? 'nvidia-prompt' : isApple ? 'apple-prompt' : isPoll ? 'pollinations-prompt' : 'cloudflare-prompt');
     const prompt = promptEl?.value?.trim();
     if (!prompt) { alert('Inserisci un prompt.'); return; }
-    const autoTranslate = document.getElementById(isGemini ? 'gemini-autotranslate' : isNvidia ? 'nvidia-autotranslate' : isApple ? 'apple-autotranslate' : isPoll ? 'pollinations-autotranslate' : 'cf-autotranslate')?.checked !== false;
+    const autoTranslate = document.getElementById(isGemini ? 'gemini-img-autotranslate' : isNvidia ? 'nvidia-autotranslate' : isApple ? 'apple-autotranslate' : isPoll ? 'pollinations-autotranslate' : 'cf-autotranslate')?.checked !== false;
     if (isApple) {
         const inp = document.getElementById('apple-server-url');
         if (inp) saveAppleImageServerUrl(inp.value);
@@ -1092,7 +1053,7 @@ window.runImageGeneration = async (itemIndex) => {
 
     try {
         const finalPrompt = autoTranslate ? await translateSingleLabel(prompt) : prompt;
-        document.getElementById('poll-status-text').textContent = `Generazione in corso (${isGemini ? 'Nano Banana 2 Lite' : isNvidia ? 'NVIDIA' : isApple ? 'Apple Mac' : isPoll ? 'Pollinations' : 'Cloudflare Flux'})...`;
+        document.getElementById('poll-status-text').textContent = `Generazione in corso (${isGemini ? 'Gemini' : isNvidia ? 'NVIDIA' : isApple ? 'Apple Mac' : isPoll ? 'Pollinations' : 'Cloudflare Flux'})...`;
 
         const imageUrl = isGemini
             ? await generateGeminiImage(finalPrompt, _pollSelectedStyle)
@@ -1174,7 +1135,7 @@ window.openBulkPollinations = () => {
     const hasPixabay = !!getPixabayApiKey();
     const hasCloudflare = !!getCloudflareWorkerUrl();
     const hasPollinations = !!getPollinationsApiKey();
-    const hasGeminiKey = typeof getGeminiApiKey === 'function' && !!getGeminiApiKey();
+    const hasGeminiKey = typeof getGeminiImgKey === 'function' && !!getGeminiImgKey() && !!window.GeminiDallEditor;
     const hasNvidiaKey = typeof getNvidiaApiKey === 'function' && !!getNvidiaApiKey();
     const hasAppleUrl = !!getAppleImageServerUrl();
     const bulkDefaultEngine = hasCloudflare ? 'cloudflare' : hasPollinations ? 'pollinations' : hasGeminiKey ? 'gemini' : hasNvidiaKey ? 'nvidia' : hasPixabay ? 'pixabay' : 'arasaac';
@@ -1191,7 +1152,7 @@ window.openBulkPollinations = () => {
             <div style="display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap;">
                 ${hasCloudflare ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'cloudflare' ? 'selected' : ''}" data-engine="cloudflare" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-cloud"></i> Cloudflare Flux</button>` : ''}
                 ${hasPollinations ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'pollinations' ? 'selected' : ''}" data-engine="pollinations" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-seedling"></i> Pollinations</button>` : ''}
-                ${hasGeminiKey ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'gemini' ? 'selected' : ''}" data-engine="gemini" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Gratis con i crediti di prova Google (~8.800 immagini). Vedi guida in Impostazioni > API."><i class="fa-solid fa-wand-magic-sparkles"></i> Nano Banana</button>` : ''}
+                ${hasGeminiKey ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'gemini' ? 'selected' : ''}" data-engine="gemini" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Google Gemini, a pagamento (chiave per le immagini)"><i class="fa-solid fa-wand-magic-sparkles"></i> Nano Banana</button>` : ''}
                 ${hasNvidiaKey ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'nvidia' ? 'selected' : ''}" data-engine="nvidia" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="NVIDIA build.nvidia.com — gratis, ~40 immagini/min. Modello scelto in Impostazioni > API (consigliati: FLUX.2 Klein 4B veloce, FLUX.3 Image Klein qualità)."><i class="fa-solid fa-microchip"></i> NVIDIA</button>` : ''}
                 ${hasAppleUrl ? `<button class="btn btn-ghost bulk-engine-btn" data-engine="apple" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;" title="Apple ImageCreator locale su Mac"><i class="fa-brands fa-apple"></i> Apple Mac</button>` : ''}
                 ${hasPixabay ? `<button class="btn btn-ghost bulk-engine-btn ${bulkDefaultEngine === 'pixabay' ? 'selected' : ''}" data-engine="pixabay" onclick="selectBulkEngine(this)" style="flex:1; padding:6px; font-size:0.8rem;"><i class="fa-solid fa-search"></i> Pixabay</button>` : ''}
@@ -1208,6 +1169,12 @@ window.openBulkPollinations = () => {
                 <label style="font-size:0.8rem; color:#aaa;">Modello Pollinations</label>
                 ${_pollModelSelectHtml('poll-model-bulk')}
             </div>
+
+            ${hasGeminiKey ? `<div id="bulk-gemini-section" style="${bulkDefaultEngine === 'gemini' ? '' : 'display:none;'}">
+                <label class="gi-etichetta" for="gemini-img-modello-blocco">Modello Gemini</label>${window.GeminiDallEditor.selettoreModello('gemini-img-modello-blocco')}
+                ${window.GeminiDallEditor.sceltaModo('blocco')}
+                <p class="gi-nota" id="bulk-gemini-stima" aria-live="polite"></p>
+            </div>` : (window.GeminiDallEditor ? '<p class="gi-nota">Nano Banana (a pagamento) compare qui dopo aver messo la chiave per le immagini in Impostazioni › API.</p>' : '')}
 
             <label style="font-size:0.8rem; color:#aaa;">Quali item?</label>
             <div style="display:flex; gap:8px; margin-bottom:12px;">
@@ -1261,7 +1228,33 @@ window.openBulkPollinations = () => {
     `;
 
     document.body.appendChild(modal);
+    if (hasGeminiKey) {
+        window.GeminiDallEditor.legaModo(modal, _bulkGeminiStima);
+        modal.querySelector('#gemini-img-modello-blocco').addEventListener('change', _bulkGeminiStima);
+        _bulkGeminiStima();
+    }
 };
+
+// Gemini in blocco: numero di immagini, costo previsto, quanto resta. In Economico solo le carte senza immagine
+// (all'arrivo una foto già presente non si sovrascrive).
+function _bulkGeminiStima() {
+    const box = document.getElementById('bulk-gemini-stima');
+    if (!box) return;
+    const batch = getGeminiImgModo() === 'batch';
+    const tutti = document.querySelector('.bulk-poll-target[data-target="all"]');
+    const gemini = document.querySelector('.bulk-engine-btn.selected')?.dataset.engine === 'gemini';
+    if (tutti) {
+        tutti.disabled = gemini && batch;
+        if (tutti.disabled && tutti.classList.contains('selected')) {
+            tutti.classList.remove('selected');
+            document.querySelector('.bulk-poll-target[data-target="missing"]').classList.add('selected');
+        }
+    }
+    const tv = typeof state._editingVariant === 'number' ? state._editingVariant : 0;
+    const scelti = document.querySelector('.bulk-poll-target.selected')?.dataset.target || 'missing';
+    const n = state.editingItems.filter(it => !it.hidden && (scelti === 'all' || !hasOwnVariantImage(it, tv))).length;
+    box.innerHTML = window.GeminiDallEditor.stima(n, getGeminiImgModello(), getGeminiImgModo()) + (batch ? '<br>' + window.GeminiDallEditor.avviso : '');
+}
 
 window.selectBulkEngine = (el) => {
     document.querySelectorAll('.bulk-engine-btn').forEach(b => b.classList.remove('selected'));
@@ -1276,6 +1269,9 @@ window.selectBulkEngine = (el) => {
     if (pollSection) pollSection.style.display = isPoll ? '' : 'none';
     const stylesSection = document.getElementById('bulk-styles-section');
     if (stylesSection) stylesSection.style.display = usesStyles ? '' : 'none';
+    const gem = document.getElementById('bulk-gemini-section');
+    if (gem) gem.style.display = engine === 'gemini' ? '' : 'none';
+    _bulkGeminiStima();
 };
 
 window.closeBulkPollinations = () => {
@@ -1287,6 +1283,7 @@ window.closeBulkPollinations = () => {
 window.selectBulkPollTarget = (el) => {
     document.querySelectorAll('.bulk-poll-target').forEach(b => b.classList.remove('selected'));
     el.classList.add('selected');
+    _bulkGeminiStima();
 };
 
 window.runBulkPollGeneration = async () => {
@@ -1316,6 +1313,22 @@ window.runBulkPollGeneration = async () => {
 
     if (items.length === 0) {
         alert('Nessun item da generare.');
+        return;
+    }
+
+    if (engine === 'gemini' && getGeminiImgModo() === 'batch') {
+        const btn = document.getElementById('bulk-poll-generate-btn');
+        btn.disabled = true;
+        let testo = '';
+        try { testo = await window.GeminiDallEditor.blocco(items.map(x => x.idx), _tv, selectedStyles); }
+        catch (e) { testo = e.message || String(e); }
+        btn.disabled = false;
+        _bulkGeminiStima();
+        if (testo) {
+            document.getElementById('bulk-poll-progress').style.display = 'block';
+            document.getElementById('bulk-poll-progress-text').textContent = testo;
+            document.getElementById('bulk-poll-progress-count').textContent = '';
+        }
         return;
     }
 

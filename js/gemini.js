@@ -263,6 +263,7 @@ window.switchSettingsTab = (tab) => {
     });
     if (tab === 'theme') { renderThemePicker(); renderOrariPicker(); }
     if (tab === 'api' && typeof populateNvidiaSettings === 'function') populateNvidiaSettings();
+    if (tab === 'api' && typeof populateGeminiImgSettings === 'function') populateGeminiImgSettings();
     if (tab === 'images' && typeof populateAiEngineSettings === 'function') populateAiEngineSettings();
     if (tab === 'images' && typeof populateAiStudioStyles === 'function') populateAiStudioStyles();
 };
@@ -318,7 +319,9 @@ window.openSettings = () => {
 };
 
 window.closeSettings = () => {
-    document.getElementById('modal-settings').style.display = 'none';
+    const m = document.getElementById('modal-settings');
+    m.style.display = 'none';
+    m.style.zIndex = '2000';
 };
 
 window.saveAllSettings = () => {

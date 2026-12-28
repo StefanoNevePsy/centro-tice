@@ -26,7 +26,7 @@
         if (typeof getCloudflareWorkerUrl === 'function' && getCloudflareWorkerUrl()) m.push({ id: 'cloudflare', nome: 'Cloudflare' });
         if (typeof getPollinationsApiKey === 'function' && getPollinationsApiKey()) m.push({ id: 'pollinations', nome: 'Pollinations (Z-Image)' });
         if (typeof getNvidiaApiKey === 'function' && getNvidiaApiKey()) m.push({ id: 'nvidia', nome: 'NVIDIA' });
-        if (typeof getGeminiApiKey === 'function' && getGeminiApiKey()) m.push({ id: 'gemini', nome: 'Gemini (Nano Banana)' });
+        if (typeof getGeminiImgKey === 'function' && getGeminiImgKey() && window.GeminiDallEditor) m.push({ id: 'gemini', nome: 'Gemini (Nano Banana, a pagamento)' });
         if (typeof getAppleImageServerUrl === 'function' && getAppleImageServerUrl()) m.push({ id: 'apple', nome: 'Apple Mac (locale)' });
         return m;
     }
@@ -43,9 +43,9 @@
         if (motore === 'apple') {
             return [{ id: 'image-creator', etichetta: 'Apple ImageCreator (locale su Mac — Illustrazione / 3D / Schizzo)', ruolo: 'veloce', riferimento: false, neuroni: 0 }];
         }
-        return [{ id: 'gemini', etichetta: 'Nano Banana 2 Lite (a pagamento)', ruolo: null, riferimento: false, neuroni: 0 }];
+        return window.GeminiBatch.MODELLI.map((m) => ({ id: m.id, etichetta: m.etichetta, ruolo: null, riferimento: false, neuroni: 0 }));
     }
-    const modelloCorrente = (motore) => (motore === 'cloudflare' ? getCloudflareModel() : motore === 'pollinations' ? getPollinationsModel() : motore === 'nvidia' ? getNvidiaImageModel() : motore === 'apple' ? 'image-creator' : 'gemini');
+    const modelloCorrente = (motore) => (motore === 'cloudflare' ? getCloudflareModel() : motore === 'pollinations' ? getPollinationsModel() : motore === 'nvidia' ? getNvidiaImageModel() : motore === 'apple' ? 'image-creator' : getGeminiImgModello());
 
     // ---- gruppi (una carta ciascuno) -------------------------------------------------------------
     function gruppiDa(indiciPerGruppo) {
@@ -119,8 +119,9 @@
                         <select id="vai-stile" style="${inp} margin-top:3px;"><option value="">Come descritto</option><option value="__random__"${pref.stile === '__random__' ? ' selected' : ''}>Casuale (uno stile a caso per variante)</option>${(typeof POLL_STYLES !== 'undefined' ? POLL_STYLES : []).map((s) => `<option value="${s.id}"${pref.stile === s.id ? ' selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
                     ${typeof removeBackground === 'function' ? `<label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:var(--text-primary); cursor:pointer;"><input type="checkbox" id="vai-scontorno" style="width:16px; height:16px; accent-color:var(--accent-color);"> Scontorna dopo</label>` : ''}
                 </div>
+                ${motori.some((m) => m.id === 'gemini') ? `<div id="vai-gemini" style="display:none;">${window.GeminiDallEditor.sceltaModo('varianti')}</div>` : ''}
                 <p id="vai-stima" style="font-size:0.74rem; color:var(--text-secondary); margin:10px 0 0; min-height:1em;"></p>
-            </div>` : `<p style="color:var(--warning-color); font-size:0.85rem;"><i class="fa-solid fa-triangle-exclamation"></i> Nessun generatore configurato: aggiungi l&rsquo;URL del Worker Cloudflare o una chiave Pollinations/NVIDIA/Gemini in Impostazioni.</p>`}
+            </div>` : `<p style="color:var(--warning-color); font-size:0.85rem;"><i class="fa-solid fa-triangle-exclamation"></i> Nessun generatore configurato: aggiungi in Impostazioni l&rsquo;URL del Worker Cloudflare, una chiave Pollinations o NVIDIA, oppure la chiave Gemini per le immagini.</p>`}
             <div id="vai-avanz" style="display:none; margin-top:12px;">
                 <div style="display:flex; justify-content:space-between; font-size:0.85rem; color:var(--text-primary); margin-bottom:6px;"><span id="vai-avanz-testo">Generazione in corso...</span><span id="vai-avanz-n">0/0</span></div>
                 <div style="width:100%; height:6px; background:rgba(var(--ink-rgb),0.1); border-radius:3px; overflow:hidden;"><div id="vai-barra" style="width:0%; height:100%; background:var(--accent-color); transition:width 0.3s;"></div></div>
@@ -222,7 +223,15 @@
             if (m.neuroni) s += ' · circa ' + (n * m.neuroni) + ' neuroni Cloudflare su 10.000 al giorno' + (rif.checked ? ' (più il riferimento in ingresso)' : '');
             if (n > 12) s += ' · ci vorrà un po’: puoi annullare, le immagini già pronte restano';
             $('vai-stima').textContent = s;
+            const gem = $('vai-motore').value === 'gemini';
+            if ($('vai-gemini')) $('vai-gemini').style.display = gem ? '' : 'none';
+            if (gem) {
+                const batch = getGeminiImgModo() === 'batch';
+                $('vai-stima').innerHTML = window.GeminiDallEditor.stima(n, m.id, getGeminiImgModo()) + (batch ? '<br>' + window.GeminiDallEditor.avviso : '');
+                if ($('vai-scontorno')) { $('vai-scontorno').disabled = batch; if (batch) $('vai-scontorno').checked = false; }
+            } else if ($('vai-scontorno')) $('vai-scontorno').disabled = false;
         };
+        if ($('vai-gemini')) window.GeminiDallEditor.legaModo(modal, aggiorna);
         $('vai-motore').onchange = riempiModelli;
         $('vai-modello').onchange = aggiorna;
         $('vai-n').oninput = aggiorna;
@@ -281,6 +290,27 @@
         const basi = gruppi.map((g) => A.testoCarta(items[g.indici[0]]));
         if (basi.some((b) => !b)) { alert('Una delle carte non ha etichetta né azione: scrivila prima di generare varianti.'); return; }
         if (testiGruppi.some((r) => r.some((t) => !String(t || '').trim()))) { alert('Una descrizione è vuota: scrivila oppure usa «Altre idee».'); return; }
+
+        if (motore === 'gemini') window.setGeminiImgModello(modello);
+        if (motore === 'gemini' && getGeminiImgModo() === 'batch') {
+            const bottone = $('vai-avvia');
+            bottone.disabled = true;
+            let testo = '';
+            try {
+                const trad = (testoLibero && typeof translateLabelsForImageGen === 'function') ? await translateLabelsForImageGen([testoLibero]) : {};
+                const comune = testoLibero ? (trad[testoLibero] || testoLibero) : '';
+                const compiti = A.pianifica(gruppi, n, { riferimento: false, testi: testiGruppi })
+                    .map((c) => ({ base: c.base, testo: String(c.testo || '').trim() + (comune ? ', ' + comune : '') }));
+                const stilePrompt = () => {
+                    const id = stile === '__random__' ? POLL_STYLES[Math.floor(Math.random() * POLL_STYLES.length)].id : stile;
+                    return (POLL_STYLES.find((x) => x.id === id) || {}).prompt || '';
+                };
+                testo = await window.GeminiDallEditor.varianti(compiti, v, modello, stilePrompt, document.getElementById('edit-set-name').value);
+            } catch (e) { testo = e.message || String(e); }
+            bottone.disabled = false;
+            $('vai-stima').textContent = testo;
+            return;
+        }
 
         $('vai-form').style.display = 'none';
         $('vai-avvia').style.display = 'none';
@@ -344,7 +374,7 @@
                     if (motore === 'pollinations') return generatePollinationsImage(testo, idStile, { model: modello, seed: c.seme });
                     if (motore === 'nvidia') return generateNvidiaImage(testo, idStile, { model: modello, seed: c.seme });
                     if (motore === 'apple') return generateAppleImage(testo, idStile);
-                    return generateGeminiImage(testo, idStile);
+                    return generateGeminiImage(testo, idStile, { model: modello });
                 },
                 salva: async (dataUrl, c) => {
                     const origine = items[c.base];

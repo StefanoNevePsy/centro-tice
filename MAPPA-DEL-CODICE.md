@@ -57,7 +57,7 @@ Le righe sono quelle dei tag `<script>` (da 1205 a 1277). **Non c'è bundler**: 
 | 1205–1206 | Firebase 9.23.0 compat (CDN gstatic: `firebase-app-compat`, `firebase-database-compat`) | Solo per `firebase-sync.js` dell'app personale (Realtime Database); **non** è la corsia veloce |
 | 1209 | PeerJS (CDN unpkg) | Per `p2p-sync.js` |
 | 1210–1213 | `vendor/js/` `qrcode`, `html5-qrcode`, `pako`, `jszip` | Usati da condivisioni, backup, `tice-cifra`/import |
-| 1216–1239 | App personale: `orario`, `db`, `state`, `patients`, `dataviz`, `dataviz-extra`, `dataviz-tice`, `scc`, `scc-grafico`, `scc-viz`, `editor`, `scontorno`, `ai-engine`, `mask-editor`, `game-modes`, `backup`, `p2p-sync`, `offline-share`, `quick-share`, `immagini-ai`, `nvidia`, `gemini`, `pollinations`, `varianti-ai` | `state.js` definisce `state`, `BUILTIN_MODES`, `MODES_CONFIG`; `dataviz.js` definisce `window._vizApi` che le tre estensioni successive usano; `immagini-ai` (puro) precede i generatori che lo usano |
+| 1216–1239 | App personale: `orario`, `db`, `state`, `patients`, `dataviz`, `dataviz-extra`, `dataviz-tice`, `scc`, `scc-grafico`, `scc-viz`, `editor`, `scontorno`, `ai-engine`, `mask-editor`, `game-modes`, `backup`, `p2p-sync`, `offline-share`, `quick-share`, `immagini-ai`, `gemini-spesa`, `gemini-batch`, `nvidia`, `gemini`, `pollinations`, `varianti-ai`, `gemini-ui` | `state.js` definisce `state`, `BUILTIN_MODES`, `MODES_CONFIG`; `dataviz.js` definisce `window._vizApi` che le tre estensioni successive usano; `immagini-ai` (puro) precede i generatori che lo usano |
 | 1240–1242 | `tice-gioco`, `tice-azioni`, `tice-intensive` | Puri, **prima di `app.js`**: li usano il gioco (`app.js`, `game-modes.js`, `editor.js`) |
 | 1243 | `app.js` | Inizializzazione generale dell'app personale; definisce `window.staScrivendo` |
 | 1244 | `tice-config.js` | Definisce `window.TICE_CONFIG` prima di `tice-sync.js` |
@@ -239,6 +239,7 @@ Il ramo contiene ancora l'app «Ampliamento Lessicale» (giochi con set di carte
 | `orario.js` | Vedi §3 | — |
 | `ai-engine.js` (1146), `scontorno.js` (263), `mask-editor.js` (679) | Modelli AI nel browser, scontorno, editor di maschere | — |
 | `gemini.js` (633), `nvidia.js` (403), `pollinations.js` (1497), `varianti-ai.js` (365) | Generazione immagini e testi, «Genera N varianti» | Provider in §14 «nuovo generatore di immagini» |
+| `gemini-spesa.js`, `gemini-batch.js`, `gemini-ui.js` | Immagini Gemini a pagamento: tetto di spesa, lavori in batch sulle foto mancanti, schermate e consegna nei set | HANDOFF §8.9; test `test-gemini-batch.js`, `test-gemini-browser.js` |
 | `p2p-sync.js` (761), `offline-share.js` (573), `quick-share.js` (416) | Condivisioni dirette dell'app personale | Non disponibili alle tirocinanti |
 | `firebase-sync.js` (251) | Sincronizzazione storica con Realtime Database dell'app personale | **Non è la corsia veloce** (HANDOFF §5, §15) |
 

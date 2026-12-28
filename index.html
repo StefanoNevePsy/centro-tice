@@ -318,6 +318,8 @@
                 <button class="btn btn-primary" onclick="createEmptySet()"><i class="fa-solid fa-plus"></i> Nuovo set</button>
                 <button type="button" class="btn btn-ghost" onclick="createLibFolder()"><i class="fa-solid fa-folder-plus"></i> Nuova cartella</button>
                 <button class="btn btn-ghost" onclick="openGeminiGenerator()"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera con AI</button>
+                <button type="button" class="btn btn-ghost" id="lib-gemini-mancanti" onclick="apriMancanti()"><i class="fa-solid fa-images"></i> Genera foto mancanti</button>
+                <button type="button" class="btn btn-ghost" id="lib-gemini-lavori" onclick="apriLavori()" hidden>Lavori immagini</button>
                 <div class="app-popover-wrap" data-popover-wrap>
                     <button type="button" class="btn btn-ghost" onclick="toggleAppPopover('lib-transfer-menu', event)">
                         <i class="fa-solid fa-arrow-right-arrow-left"></i> Importa / Condividi <i class="fa-solid fa-chevron-down" style="font-size:0.7em; opacity:0.65;"></i>
@@ -523,10 +525,27 @@
             <!-- TAB: API -->
             <div id="settings-tab-api" class="settings-tab-content">
                 <h4 style="margin:0 0 10px; color:var(--accent-color);"><i class="fa-solid fa-wand-magic-sparkles"></i> Gemini AI</h4>
-                <p style="color:var(--text-secondary); font-size:0.85rem; margin-bottom:10px;">Per generare set con AI (gratuito).<br>
+                <p style="color:var(--text-secondary); font-size:0.85rem; margin-bottom:10px;">Chiave per i <b>testi</b>: generare set e tradurre le etichette (piano gratuito). Non serve per le immagini.<br>
                 <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent-color);">Ottieni la chiave gratuita &rarr;</a></p>
                 <input type="password" id="api-key" placeholder="AIzaSy...">
-                <button class="btn btn-ghost" style="margin-top:8px; font-size:0.8rem; color:#34d399;" onclick="showGeminiBulkGuide()"><i class="fa-solid fa-images"></i> Generare immagini in blocco gratis (crediti di prova) &rarr;</button>
+
+                <div class="gi-impostazioni">
+                    <h4><i class="fa-solid fa-images"></i> Immagini con Gemini (a pagamento)</h4>
+                    <label class="gi-etichetta" for="gemini-img-key">Chiave Gemini per le immagini</label>
+                    <input type="password" id="gemini-img-key" class="gi-campo" placeholder="Chiave del progetto con fatturazione" autocomplete="off" onchange="salvaGeminiImg()">
+                    <p class="gi-nota">Resta <b>solo su questo dispositivo</b>: non va al centro, nei backup o nelle condivisioni.</p>
+                    <div class="gi-riga">
+                        <button type="button" class="btn btn-ghost" onclick="showGeminiBulkGuide()">Come ottenerla</button>
+                        <button type="button" class="btn btn-ghost" id="gemini-img-togli" onclick="togliGeminiImgKey()">Rimuovi la chiave</button>
+                    </div>
+                    <div class="gi-due">
+                        <label class="gi-etichetta">Tetto di spesa al mese ($)<input type="number" id="gemini-img-limite" class="gi-campo" min="0" step="0.5" inputmode="decimal" onchange="salvaGeminiImg()"></label>
+                        <label class="gi-etichetta">Giorno di rinnovo del credito<input type="number" id="gemini-img-giorno" class="gi-campo" min="1" max="31" step="1" inputmode="numeric" onchange="salvaGeminiImg()"></label>
+                    </div>
+                    <label class="gi-etichetta" for="gemini-img-modello">Modello per le immagini</label>
+                    <select id="gemini-img-modello" class="gi-campo" onchange="salvaGeminiImg()"></select>
+                    <p class="gi-nota" id="gemini-img-riepilogo"></p>
+                </div>
 
                 <label class="modal-label" style="margin-top:14px;">Modello Gemini</label>
                 <div style="display:flex; gap:6px; align-items:center; margin-top:4px;">
@@ -1328,10 +1347,13 @@
     <script src="js/offline-share.js"></script>
     <script src="js/quick-share.js"></script>
     <script src="js/immagini-ai.js"></script>
+    <script src="js/gemini-spesa.js"></script>
+    <script src="js/gemini-batch.js"></script>
     <script src="js/nvidia.js"></script>
     <script src="js/gemini.js"></script>
     <script src="js/pollinations.js"></script>
     <script src="js/varianti-ai.js"></script>
+    <script src="js/gemini-ui.js"></script>
     <script src="js/tice-gioco.js"></script>
     <script src="js/tice-azioni.js"></script>
     <script src="js/tice-intensive.js"></script>
