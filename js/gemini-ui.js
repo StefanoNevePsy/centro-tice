@@ -104,6 +104,9 @@
         if (togli(set.items)) { await DB.saveSet(set); await dopoSalvataggio(set); }
     });
 
+    // per gli strumenti che correggono le immagini dei set (js/pulisci-immagini.js)
+    window.SetImmagini = { puoModificare, dopoSalvataggio, inFila: unoAllaVolta, stessaImmagine: (a, b) => a === b || (!!mediaDi(a) && mediaDi(a) === mediaDi(b)), ridisegnaArchivio: () => ridisegnaArchivio() };
+
     function ridisegnaArchivio() {
         const m = document.getElementById('modal-library');
         if (m && m.classList.contains('open') && typeof refreshLibraryView === 'function') refreshLibraryView();
@@ -127,6 +130,22 @@
         if (window.ImmaginiAI && (it.soggetto || it.azione || ord > 0)) return window.ImmaginiAI.descriviConcetto(it, ord, { ingl: ing, senzaLuogo: true });
         return ing(String(it.label || '').trim());
     };
+    // Le parole semplici («triste», «correre», «pesca») diventano una scena chiara in inglese: il modello di testo riceve anche
+    // categoria e altre parole del set, che così non finiscono nel prompt dell'immagine. Se non c'è, resta la traduzione.
+    async function chiarisciSenso(richieste) {
+        if (typeof canCallTextModel !== 'function' || !canCallTextModel() || typeof callTextJSON !== 'function') return;
+        const semplici = richieste.filter((r) => r.ctx && r.ctx.parola && !r.ctx.soggetto && !r.ctx.azione && !G.eSegno(r.ctx.parola) && !r.destinazioni[0].ord);
+        for (let i = 0; i < semplici.length; i += 40) {
+            const parte = semplici.slice(i, i + 40);
+            const dati = parte.map((r, k) => ({ id: String(k), parola: r.ctx.parola, categoria: r.ctx.categoria || '', altre: r.ctx.vicine || [] }));
+            try {
+                const out = await callTextJSON('Each item is an Italian word that will be illustrated for a young child. Use "categoria" and "altre" (other words of the same group) ONLY to choose the right sense. '
+                    + 'Return ONLY a JSON object mapping each id to one short English visual description (max 20 words) of what to draw: objects and animals = just that one thing; actions = one person clearly doing it, with only the object needed; emotions and qualities = one person or object that makes it obvious; places, weather, time = one small simple vignette. '
+                    + 'Never mention words, text, cards, categories or background.\n\n' + JSON.stringify(dati), typeof getEffectiveTranslationModel === 'function' ? getEffectiveTranslationModel() : undefined);
+                parte.forEach((r, k) => { const t = out && out[String(k)]; if (typeof t === 'string' && t.trim().length > 2) { r.base = t.trim().slice(0, 300); r.prompt = G.componiPrompt(r.base, r.stilePrompt, r.ctx); } });
+            } catch (e) { return; /* si usa la traduzione semplice */ }
+        }
+    }
     const stiliDa = (ids) => POLL_STYLES.filter((s) => ids.includes(s.id)).map((s) => ({ id: s.id, prompt: s.prompt }));
 
     // ---- pezzi di interfaccia -----------------------------------------------------------------------
@@ -247,6 +266,8 @@
                 const p = piano(sets, await traduzioni(sets));
                 const richieste = p.richieste.slice(0, Sp.quante(spesa.riepilogo(m).disponibile, m, md));
                 if (!richieste.length) { avanz.textContent = 'Niente da generare.'; return; }
+                await chiarisciSenso(richieste);
+                avanz.textContent = '';
                 if (!await rivediDescrizioni(richieste, m, md)) { avanz.textContent = ''; return; }
                 if (md === 'batch') {
                     avanz.textContent = 'Invio a Gemini...';
@@ -334,6 +355,7 @@
             if (!ci) return 'Tetto di spesa raggiunto (Impostazioni › API).';
             p = G.pianifica([pseudo()], Object.assign({ testo: testoPer(await traduzioni([pseudo()])) }, opz));
             const richieste = p.richieste.slice(0, ci);
+            await chiarisciSenso(richieste);
             if (!await rivediDescrizioni(richieste, m, 'batch')) return '';
             return this.invia(richieste, m, 'Set: ' + pseudo().name);
         },

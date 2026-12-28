@@ -1315,6 +1315,7 @@
                 const esistente = setLocali().find((s) => s.centro && s.centro.id === id);
                 locale.id = esistente ? esistente.id : id;
                 locale.centro = { id, versione, aggiornato };
+                cambiaElenco(MAT_TOLTI_KEY, id, false);               // ripreso a mano: torna ad aggiornarsi da solo
                 await DB.saveSet(locale);
                 if (assenti.length) falliti.push({ nome: locale.name, errore: `Scaricato, ma ${assenti.length === 1 ? 'un\'immagine non c\'è' : assenti.length + ' immagini non ci sono'} nel Drive del centro: chi l'ha pubblicato può ripubblicarlo.` });
                 else fatti.push(locale.name);
@@ -1531,6 +1532,64 @@
         return (s.centro && s.centro.id) || String(s.id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
     }
 
+    // Set tolti da QUESTO dispositivo ma ancora nel centro: il controllo automatico non deve riportarli.
+    // Set eliminati dal centro che qui si è scelto di tenere: non si ripubblicano e non si richiede più.
+    const MAT_TOLTI_KEY = 'tice_materiali_tolti', MAT_TENUTI_KEY = 'tice_materiali_tenuti';
+    const leggiElenco = (k) => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return new Set(Array.isArray(a) ? a.map(String) : []); } catch (e) { return new Set(); } };
+    function cambiaElenco(k, id, si) { const s = leggiElenco(k); if (si) s.add(String(id)); else s.delete(String(id)); try { localStorage.setItem(k, JSON.stringify([...s])); } catch (e) { /* storage non disponibile */ } }
+    // Toglie il set da qui e lo ricorda, così il controllo automatico non lo riporta (salvo che un'altra copia locale sia legata allo stesso set del centro).
+    async function toglieLocale(set) {
+        if (set.centro && set.centro.id && !setLocali().some((s) => s.id !== set.id && s.centro && s.centro.id === set.centro.id)) cambiaElenco(MAT_TOLTI_KEY, set.centro.id, true);
+        salvaCodaMateriali(leggiCodaMateriali().filter((x) => x !== set.id));
+        await DB.deleteSet(set.id);
+    }
+    // Il set si rilegge: una pubblicazione appena finita può averlo legato al centro nel frattempo.
+    const eliminaLocale = (id) => daSolo(async () => toglieLocale((await DB.getSet(id)) || { id }));
+    // Aspetta che un giro di sincronizzazione finisca (potrebbe riscrivere il set appena eliminato) e lavora da solo.
+    async function daSolo(fn) {
+        for (let i = 0; _autoSyncInCorso && i < 150; i++) await new Promise((r) => setTimeout(r, 200));
+        if (_autoSyncInCorso) throw new Error('È in corso una sincronizzazione dei set: riprova fra poco.');
+        _autoSyncInCorso = true;
+        try { return await fn(); } finally { _autoSyncInCorso = false; }
+    }
+    /** Eliminazione dall'archivio di un set che sta anche nel centro: solo qui, o per tutti. → true se eliminato */
+    async function eliminaSet(id) {
+        const set = setLocali().find((s) => s.id === id);
+        if (!set || !set.centro || !Y.attivo() || setLocali().some((s) => s.id !== id && s.centro && s.centro.id === set.centro.id)) return null;                 // non è del centro: decide l'archivio
+        const idCentro = idCentroDi(set), perTutti = Y.puo('eliminaMateriali');
+        const scelta = await new Promise((fine) => {
+            const v = document.createElement('div'); v.className = 'gi-velo'; v.id = 'modal-elimina-set';
+            v.innerHTML = `<div class="gi-foglio" role="alertdialog" aria-modal="true" aria-label="Elimina set"><div class="gi-testa"><h3>Elimina «${escapeHtml(set.name || 'set')}»</h3></div>
+                <div class="gi-corpo"><p class="gi-nota">Questo set è condiviso con il centro.${perTutti ? '' : ' Puoi toglierlo solo da questo dispositivo: per eliminarlo dal centro serve un amministratore.'}</p>
+                <button type="button" class="btn btn-ghost el-scelta" data-el="qui"><b>Solo da questo dispositivo</b><small>Per i colleghi non cambia niente. Lo riprendi da «Materiali del centro».</small></button>
+                ${perTutti ? '<button type="button" class="btn btn-ghost el-scelta pericolo" data-el="tutti"><b>Da tutto il centro</b><small>Nessuno potrà più scaricarlo. Ai colleghi che ce l\'hanno già l\'app chiede se toglierlo.</small></button>' : ''}</div>
+                <div class="gi-piede"><button type="button" class="btn btn-ghost" data-el="">Annulla</button></div></div>`;
+            const chiudi = (r) => { v.remove(); fine(r); };
+            v.addEventListener('click', (e) => { const b = e.target.closest('[data-el]'); if (b) chiudi(b.dataset.el); else if (e.target === v) chiudi(''); });
+            v.addEventListener('keydown', (e) => { if (e.key === 'Escape') chiudi(''); });
+            document.body.appendChild(v); v.querySelector('[data-el=""]').focus();
+        });
+        if (!scelta) return false;
+        await daSolo(async () => {
+            if (scelta === 'tutti') {
+                if (!Y.pronto() || navigator.onLine === false) throw new Error('Per eliminarlo dal centro serve la connessione. Puoi toglierlo solo da questo dispositivo.');
+                try { await chiamaM('materiali.elimina', { id: idCentro }); } catch (e) { if (!e || e.codice !== 'non-trovato') throw e; }
+                T.indiceMateriali = null;
+            }
+            await toglieLocale(set);
+        });
+        return true;
+    }
+    // All'apertura dell'archivio: set che qui ci sono ma che qualcuno ha eliminato dal centro. Si chiede una volta sola.
+    async function chiediRimossi(remSets) {
+        const via = window.TiceMaterialiMerge.rimossiDalCentro(remSets, setLocali(), leggiElenco(MAT_TENUTI_KEY)).filter((s) => !setApertoInEditor(s.id));
+        if (!via.length || typeof themedConfirm !== 'function') return;
+        const nomi = via.slice(0, 5).map((s) => '«' + escapeHtml(s.name || 'set') + '»').join(', ') + (via.length > 5 ? ` e altri ${via.length - 5}` : '');
+        const togli = await themedConfirm(`${nomi}: ${via.length === 1 ? 'questo set è stato eliminato' : 'questi set sono stati eliminati'} dal centro. ${via.length === 1 ? 'Lo tolgo' : 'Li tolgo'} anche da questo dispositivo?`);
+        for (const s of via) { if (togli) await toglieLocale(s); else cambiaElenco(MAT_TENUTI_KEY, idCentroDi(s), true); }
+        if (togli) await ricaricaSet();
+    }
+
     async function inviaCodaAuto() {
         if (!Y.pronto() || !Y.puo('pubblicaMateriali')) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) { aggiornaBadgeSync('', 'warn'); return; }
@@ -1563,6 +1622,8 @@
                 const idCentro = idCentroDi(locale);
                 const remInfo = indSets[idCentro];
                 const verLocale = (locale.centro && locale.centro.versione) || 0;
+                // eliminato dal centro da qualcuno: una modifica fatta qui non deve farlo tornare a tutti
+                if (!remInfo && verLocale) { nuoviCoda.delete(orig.id); continue; }
                 // Se il centro ha una versione più recente, fondi prima di pubblicare
                 if (remInfo && remInfo.versione > verLocale && mergeFn) {
                     const rem = await scaricaSingolo(idCentro, presi, apiKey);
@@ -1630,12 +1691,8 @@
             const remSets = (indice && indice.sets) || {};
             const locali = setLocali();
             const codaSet = new Set(leggiCodaMateriali());
-            const daScaricare = Object.keys(remSets).filter((id) => {
-                const loc = locali.find((s) => s.centro && s.centro.id === id);
-                if (!loc) return true;
-                if (setApertoInEditor(loc.id)) return false;
-                return remSets[id].versione > (loc.centro.versione || 0);
-            });
+            const daScaricare = window.TiceMaterialiMerge.daScaricare(remSets, locali, leggiElenco(MAT_TOLTI_KEY), (s) => setApertoInEditor(s.id));
+            if (opz && opz.daArchivio) await chiediRimossi(remSets);
             if (!daScaricare.length) {
                 aggiornaBadgeSync('');
                 return 0;
@@ -1714,7 +1771,7 @@
     }
 
     window.TiceMaterialiSync = {
-        segnalaModifica,
+        segnalaModifica, eliminaSet, eliminaLocale,
         controllaAggiornamenti: (opz) => controllaAggiornamenti(Object.assign({ daArchivio: true }, opz || {})),
         sincronizzaAuto
     };

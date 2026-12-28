@@ -25,26 +25,20 @@
 
   // ---- richieste ----------------------------------------------------------------------------------
   const imageConfig = (modello) => (/flash-lite/.test(modello) ? { aspectRatio: '1:1' } : { aspectRatio: '1:1', imageSize: '1K' });
-  // Il testo per Gemini: una carta da mostrare a un bambino, che si capisce al primo sguardo. Parole come «triste»,
-  // «correre» o «pesca» da sole sono ambigue: si danno anche la parola italiana, la categoria e altre carte del set.
-  // ctx (facoltativo): { parola, soggetto, azione, categoria, vicine: [] }. Mai il nome del set (può contenere un nome proprio).
+  // Il testo per Gemini descrive SOLO ciò che si vede. Niente «carta», «parola», categoria o altre etichette del set:
+  // il modello le scriveva sull'immagine. L'API immagini non ha un prompt negativo a parte: il divieto sta nel testo.
+  // Il senso di una parola ambigua si risolve prima, con il modello di testo (gemini-ui.js, usando `ctx`).
   const breve = (t, n) => String(t == null ? '' : t).replace(/["\s]+/g, ' ').trim().slice(0, n || 120);
+  const eSegno = (t) => /^\s*([a-zà-ù]|\d{1,3})\s*$/i.test(String(t || ''));     // la carta È una lettera o un numero
   function componiPrompt(testo, stile, ctx) {
-    const c = ctx || {}, senso = [];
-    if (breve(c.parola)) senso.push('Italian word on the card: "' + breve(c.parola) + '"');
-    if (breve(c.soggetto)) senso.push('who or what: "' + breve(c.soggetto) + '"');
-    if (breve(c.azione)) senso.push('action: "' + breve(c.azione) + '"');
-    if (breve(c.categoria)) senso.push('category: "' + breve(c.categoria) + '"');
-    const vicine = (c.vicine || []).map((t) => breve(t)).filter(Boolean).slice(0, 6);
-    if (vicine.length) senso.push('other cards of the same group: ' + vicine.join(', '));
+    const segno = eSegno(ctx && ctx.parola);
     return [
-      'Create a picture card for a young child that clearly shows: ' + breve(testo, 400).replace(/\.+$/, '') + '.',
-      senso.length ? 'Meaning, only to choose the right sense (do not draw the other cards): ' + senso.join('; ') + '.' : '',
-      'If it is an object or animal, show that one alone. If it is an action, show one person clearly doing it, with only the object needed. If it is an emotion or quality, make it obvious through one person or object. If it is a place, weather or time, show one small self-contained vignette.',
+      breve(testo, 400).replace(/\.+$/, '') + '.',
       stile ? 'Style: ' + stile + '.' : '',
-      'Whole subject visible and not cropped, centered, filling most of the square frame, with nothing extra that could distract.',
-      'Background: plain pure white (#FFFFFF), with no scenery, floor, border or cast shadow.',
-      'No text, letters, numbers, labels, logos or watermarks, unless the word itself is a letter or a number.'
+      'One clear subject, instantly recognizable, whole and not cropped, centered, filling most of the square frame.',
+      'Plain pure white (#FFFFFF) background, with no scenery, floor, border, frame or cast shadow.',
+      segno ? 'Show only that character, with no other words, captions, logos, icons or emoji.'
+        : 'Purely visual image, completely free of writing: no text, words, letters, numbers, captions, titles, labels, logos, icons, emoji, stickers, speech bubbles or watermarks anywhere.'
     ].filter(Boolean).join(' ');
   }
   function contesto(set, item) {
@@ -510,7 +504,7 @@
   }
 
   return {
-    BASE, MODELLI, PREDEFINITO, PER_BLOCCO, MARGINE_INCERTO, ATTIVI, modelloValido, errore, imageConfig, componiPrompt, contesto, corpoSubito, corpoBatch,
+    BASE, MODELLI, PREDEFINITO, PER_BLOCCO, MARGINE_INCERTO, ATTIVI, modelloValido, errore, imageConfig, componiPrompt, contesto, eSegno, corpoSubito, corpoBatch,
     leggiImmagine, erroreHttp, statoDi, risultatiDi, fileDi, leggiJsonl, chiaveItem, chiaveDest, haFoto, mancanti, destinazione, pianifica, blocchi, trovaItem, applica, serve, crea
   };
 });

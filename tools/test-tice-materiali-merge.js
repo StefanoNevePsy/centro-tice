@@ -110,4 +110,14 @@ prova('caso nullo: ritorna copia dell altro set', () => {
     assert.deepStrictEqual(unisciSet(a, null), a);
 });
 
+prova('set eliminati: non si riscaricano e si riconoscono quelli spariti dal centro', () => {
+    const { daScaricare, rimossiDalCentro } = require('../js/tice-materiali-merge.js');
+    const rem = { a: { versione: 2 }, b: { versione: 1 }, c: { versione: 1 } }, loc = [{ id: '1', centro: { id: 'a', versione: 1 } }, { id: '2', centro: { id: 'z', versione: 3 } }, { id: '3' }];
+    assert.deepStrictEqual(daScaricare(rem, loc, new Set(['b'])), ['a', 'c']);
+    assert.deepStrictEqual(daScaricare(rem, loc, new Set(), (s) => s.id === '1'), ['b', 'c']);
+    assert.deepStrictEqual(rimossiDalCentro(rem, loc, new Set()).map((s) => s.id), ['2']);
+    assert.deepStrictEqual(rimossiDalCentro(rem, loc, new Set(['z'])), []);
+    assert.deepStrictEqual(rimossiDalCentro({}, loc, new Set()), [], 'indice vuoto: non si propone niente');
+});
+
 console.log(`\n${ok} prove superate, 0 fallite`);

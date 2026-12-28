@@ -2298,3 +2298,21 @@ input[type="text"] { width: 100%; padding: 10px; background: rgba(var(--shade-rg
 .gi-impostazioni h4 { margin: 0 0 4px; color: var(--accent-color); }
 .gi-due { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .gi-due .gi-etichetta { flex: 1 1 150px; }
+
+/* Togli scritte e difetti (js/pulisci-immagini.js) */
+.pu-foglio { max-width: 720px; }
+.pu-area { display: flex; justify-content: center; margin: 8px 0; }
+#pu-tela { max-width: 100%; max-height: 52vh; border-radius: 12px; border: 1px solid var(--glass-border); touch-action: none; cursor: crosshair; background: repeating-conic-gradient(#ddd 0% 25%, #fff 0% 50%) 50%/16px 16px; }
+.pu-strumenti { flex-wrap: wrap; }
+.pu-strumenti .btn[aria-pressed="true"] { border-color: var(--accent-color) !important; color: var(--accent-color) !important; box-shadow: inset 0 0 0 1px var(--accent-color); font-weight: 700; }
+.pu-misura { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.85rem; }
+.pu-misura[hidden] { display: none; }
+.pu-misura input { flex: 1; }
+#pu-prima { user-select: none; touch-action: none; }
+.pu-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.pu-coppia { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.pu-coppia figure { margin: 0; text-align: center; font-size: 0.75rem; color: var(--text-secondary); }
+.pu-coppia img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #fff; border-radius: 8px; border: 1px solid var(--glass-border); }
+.el-scelta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; margin: 8px 0; padding: 10px 14px; text-align: left; white-space: normal; }
+.el-scelta small { color: var(--text-secondary); font-weight: 400; }
+.el-scelta.pericolo b { color: var(--danger-color); }

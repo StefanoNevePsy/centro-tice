@@ -184,5 +184,21 @@
         return out;
     }
 
-    return { unisciSet };
+    // --- quali set scaricare e quali sono spariti dal centro (js/tice-centro.js) ---
+    // tolti = id eliminati apposta da questo dispositivo: non si riscaricano da soli. aperto(set) = in modifica adesso.
+    function daScaricare(remoti, locali, tolti, aperto) {
+        return Object.keys(remoti || {}).filter((id) => {
+            const loc = locali.find((s) => s.centro && s.centro.id === id);
+            if (!loc) return !tolti.has(id);
+            if (aperto && aperto(loc)) return false;
+            return remoti[id].versione > (loc.centro.versione || 0);
+        });
+    }
+    // Set che erano nel centro e non ci sono più. Un indice vuoto potrebbe essere un errore: allora non si propone niente.
+    function rimossiDalCentro(remoti, locali, tenuti) {
+        if (!Object.keys(remoti || {}).length) return [];
+        return locali.filter((s) => s.centro && s.centro.id && s.centro.versione > 0 && !remoti[s.centro.id] && !tenuti.has(String(s.centro.id)));
+    }
+
+    return { unisciSet, daScaricare, rimossiDalCentro };
 });

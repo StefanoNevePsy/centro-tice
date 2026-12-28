@@ -240,6 +240,7 @@ Il ramo contiene ancora l'app «Ampliamento Lessicale» (giochi con set di carte
 | `ai-engine.js` (1146), `scontorno.js` (263), `mask-editor.js` (679) | Modelli AI nel browser, scontorno, editor di maschere | — |
 | `gemini.js` (633), `nvidia.js` (403), `pollinations.js` (1497), `varianti-ai.js` (365) | Generazione immagini e testi, «Genera N varianti» | Provider in §14 «nuovo generatore di immagini» |
 | `gemini-spesa.js`, `gemini-batch.js`, `gemini-ui.js` | Immagini Gemini a pagamento: tetto di spesa, lavori in batch sulle foto mancanti, schermate e consegna nei set | HANDOFF §8.9; test `test-gemini-batch.js`, `test-gemini-browser.js` |
+| `pulisci-immagini.js` | Toglie scritte e difetti dalle immagini dei set: riconoscimento, pennello, ricerca su più set | HANDOFF §8.9 |
 | `p2p-sync.js` (761), `offline-share.js` (573), `quick-share.js` (416) | Condivisioni dirette dell'app personale | Non disponibili alle tirocinanti |
 | `firebase-sync.js` (251) | Sincronizzazione storica con Realtime Database dell'app personale | **Non è la corsia veloce** (HANDOFF §5, §15) |
 

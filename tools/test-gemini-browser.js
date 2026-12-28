@@ -124,7 +124,7 @@ function png(i) {
     await p.waitForFunction(() => GeminiLavori.lavori()[0].blocchi[0].stato === 'inviato');
     ok(google.batch.length === 1 && google.batch[0].richieste.length === 5 && /gemini-nano-banana-3:/.test(google.batch[0].modello), 'un batch con 5 richieste');
     const testo1 = google.batch[0].richieste[0].request.contents[0].parts[0].text;
-    ok(/clearly shows: un cane marrone seduto\./.test(testo1) && /pure white/.test(testo1) && /No text/.test(testo1) && /realistic photograph/.test(testo1), 'parte la descrizione corretta, con sfondo bianco, stile e niente scritte');
+    ok(/^un cane marrone seduto\./.test(testo1) && /pure white/.test(testo1) && /no text, words/.test(testo1) && /realistic photograph/.test(testo1), 'parte la descrizione corretta, con sfondo bianco, stile e niente scritte');
     ok(google.chiamate.every((c) => c.chiave === 'CHIAVE-IMG-FINTA'), 'con la chiave delle immagini');
     ok(google.batch[0].richieste[0].request.generation_config.imageConfig.imageSize === '1K', '1K, 1:1');
     ok(await p.evaluate(() => !localStorage.getItem('gemini_img_lavori').includes('iVBOR')), 'nel registro solo testi');

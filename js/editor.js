@@ -471,6 +471,7 @@ function renderEditorList() {
                         <button type="button" class="btn-varianti-ai" onclick="closeAppPopovers(); variantiAIRiga(${idx})"><i class="fa-solid fa-clone"></i> Genera N varianti AI</button>
                         <button type="button" onclick="closeAppPopovers(); openAiStudioPrompt(${idx})"><i class="fa-solid fa-clipboard"></i> Prompt per AI Studio</button>
                         <button type="button" onclick="closeAppPopovers(); scontornaEditorItem(${idx})"><i class="fa-solid fa-eraser"></i> ${itemMasked ? 'Rifinisci scontorno' : 'Scontorna sfondo'}</button>
+                        <button type="button" onclick="closeAppPopovers(); pulisciEditorItem(${idx})"><i class="fa-solid fa-broom"></i> Togli scritte e difetti</button>
                         <button type="button" onclick="closeAppPopovers(); triggerAudioUpload(${idx})"><i class="fa-solid fa-music"></i> ${item.audio ? 'Cambia audio' : 'Aggiungi audio'}</button>
                         <button type="button" onclick="closeAppPopovers(); highlightEditorItem(${idx})"><i class="fa-solid fa-highlighter"></i> ${hasHigh ? 'Modifica evidenziazione' : 'Evidenzia soggetto'}</button>
                         <button type="button" onclick="closeAppPopovers(); openZoomEditor(${idx})"><i class="fa-solid fa-crop"></i> Area Zoom</button>
@@ -783,6 +784,7 @@ function chiCosaEditorListHtml() {
                 <button type="button" onclick="triggerItemUpload(${mainIdx})" title="Carica/sostituisci foto principale"><i class="fa-solid fa-upload"></i></button>
                 <button type="button" onclick="openPollinationsGenerator(${mainIdx})" title="Genera con AI"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
                 <button type="button" onclick="scontornaEditorItem(${mainIdx})" title="${main.masked ? 'Rifinisci scontorno' : 'Scontorna'}"><i class="fa-solid fa-eraser"></i></button>
+                <button type="button" onclick="pulisciEditorItem(${mainIdx})" title="Togli scritte e difetti"><i class="fa-solid fa-broom"></i></button>
                 <button type="button" class="del" onclick="deleteEditorItem(${mainIdx})" title="Elimina immagine"><i class="fa-solid fa-xmark"></i></button>
             </div>
         </div>`;
@@ -798,6 +800,7 @@ function chiCosaEditorListHtml() {
                     <button type="button" onclick="ccImpostaPrincipale(${arg(indici)}, ${idx})" title="Imposta come immagine principale"><i class="fa-solid fa-star"></i></button>
                     <button type="button" onclick="openPollinationsGenerator(${idx})" title="Genera con AI"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
                     <button type="button" onclick="scontornaEditorItem(${idx})" title="${v.masked ? 'Rifinisci scontorno' : 'Scontorna'}"><i class="fa-solid fa-eraser"></i></button>
+                    <button type="button" onclick="pulisciEditorItem(${idx})" title="Togli scritte e difetti"><i class="fa-solid fa-broom"></i></button>
                     <button type="button" class="del" onclick="deleteEditorItem(${idx})" title="Elimina variante"><i class="fa-solid fa-xmark"></i></button>
                 </div>
             </div>`;

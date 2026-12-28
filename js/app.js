@@ -3003,6 +3003,7 @@ function renderLibBulkBar() {
             ${visCount > n ? `<button type="button" class="btn btn-ghost" onclick="selectAllVisibleLibSets()">Seleziona tutti (${visCount})</button>` : ''}
             <button type="button" class="btn btn-primary" onclick="openMoveSelectedSetsPicker()"><i class="fa-solid fa-folder-open"></i> Sposta in…</button>
             <button type="button" class="btn btn-ghost" onclick="apriMancanti([...state._libSelected])"><i class="fa-solid fa-wand-magic-sparkles"></i> Genera foto mancanti</button>
+            <button type="button" class="btn btn-ghost" onclick="pulisciScritteSet([...state._libSelected])"><i class="fa-solid fa-text-slash"></i> Togli scritte</button>
             <button type="button" class="btn btn-ghost" onclick="clearLibSelection()">Deseleziona</button>
         </div>`;
 }
@@ -4046,6 +4047,7 @@ window.duplicateSet = async (setId) => {
     };
     if (res.folder) cloned.folder = res.folder;
     else delete cloned.folder;
+    delete cloned.centro;   // la copia è un set nuovo: non deve sovrascrivere l'originale del centro
     if (Array.isArray(s.variantNames)) cloned.variantNames = [...s.variantNames];
     await DB.saveSet(cloned);
     if (window.TiceMaterialiSync && window.TiceMaterialiSync.segnalaModifica) window.TiceMaterialiSync.segnalaModifica(cloned.id);
@@ -4053,10 +4055,14 @@ window.duplicateSet = async (setId) => {
 };
 
 window.deleteSet = async (id) => {
-    if (await themedConfirm("Eliminare definitivamente?")) {
-        await DB.deleteSet(id);
-        await reloadLibrary();
-    }
+    // Un set del centro va eliminato anche lì (o segnato come tolto da qui), altrimenti la sincronizzazione lo riscarica
+    const M = window.TiceMaterialiSync;
+    try {
+        const r = M && M.eliminaSet ? await M.eliminaSet(id) : null;
+        if (r === false) return;
+        if (r === null) { if (!await themedConfirm("Eliminare definitivamente?")) return; await (M && M.eliminaLocale ? M.eliminaLocale(id) : DB.deleteSet(id)); }
+    } catch (e) { alert('Set non eliminato: ' + (e.message || e)); return; }
+    await reloadLibrary();
 };
 
 // --- MODE ICONS MAP ---
